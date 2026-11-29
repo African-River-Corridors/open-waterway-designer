@@ -61,4 +61,18 @@ describe("the Chrome launcher", () => {
     assert.ok(driver, "the error names the driver the launcher started");
     assert.throws(() => process.kill(driver, 0), { code: "ESRCH" }, "the driver has ended");
   });
+
+  it("a Chrome whose driver ends with the session open leaves no process and no folder", async () => {
+    // The folders the leftover check in run-web.sh counts. A Chrome that outlives its driver wrote its
+    // profile again after the folder was removed, and chromedriver's scoped_dir for the session stayed.
+    const counted = () => fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith("owd-e2e-chrome-") || f.startsWith("org.chromium.Chromium.scoped_dir."));
+    const before = new Set(counted());
+    const b = await launch({ webgl: false });
+    const [dir] = counted().filter((f) => !before.has(f) && f.startsWith("owd-e2e-chrome-"));
+    assert.ok(dir, "the Chrome has a folder of its own");
+    for (const pid of children()) process.kill(pid, "SIGKILL");
+    await b.deleteSession().catch(() => {});
+    assert.throws(() => execFileSync("pgrep", ["-f", "--", path.join(os.tmpdir(), dir)]), { status: 1 }, "no process runs on the Chrome's folder");
+    assert.deepEqual(counted().filter((f) => !before.has(f)), [], "the Chrome left no folder");
+  });
 });

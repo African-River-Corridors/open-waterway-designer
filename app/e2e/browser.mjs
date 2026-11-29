@@ -29,11 +29,34 @@ export function chrome({ size = "1500,950", args = [], webgl = true, ...options 
   };
 }
 
-/** The profile folders of the Chromes still open, each with its driver's process id once started. Without its
- * own folder, each Chrome leaves one org.chromium.Chromium.scoped_dir.* folder (10 to 100 MB) in the temp
- * folder; they filled the disk. */
+/** The folders of the Chromes still open, each with its driver's process id once started. Each Chrome has a
+ * folder of its own: its profile, and the temp folder its chromedriver and it write to. Without its own
+ * profile, each Chrome leaves one org.chromium.Chromium.scoped_dir.* folder (10 to 100 MB) in the temp
+ * folder; they filled the disk. chromedriver also keeps a scoped_dir in its temp folder for each session,
+ * and removes it only when the session ends cleanly. */
 const profiles = new Map();
-/** Remove a profile folder. A Chrome still closing may write into it for a moment: try again then. */
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Whether a process of the Chrome on folder `dir` is still running: the folder is on each one's command line. */
+const running = (dir) => {
+  try {
+    execFileSync("pgrep", ["-f", "--", dir]);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** Wait (up to 5 s) for the Chrome on folder `dir` to end, then stop what is left of it (up to 5 s more). A
+ * Chrome that outlives its driver writes its profile again after the folder is removed. Only processes on
+ * this folder are stopped, so no other Chrome is touched. */
+async function endChrome(dir) {
+  for (let i = 0; i < 50 && running(dir); i++) await pause(100);
+  if (!running(dir)) return;
+  try {
+    execFileSync("pkill", ["-KILL", "-f", "--", dir]);
+  } catch {}
+  for (let i = 0; i < 50 && running(dir); i++) await pause(100);
+}
+/** Remove a Chrome's folder. A Chrome still closing may write into it for a moment: try again then. */
 const removeProfile = (dir) => {
   profiles.delete(dir);
   try {
@@ -51,20 +74,11 @@ process.on("exit", () => {
         process.kill(driver);
       } catch {}
     }
-    const mine = ["-f", "--", `--user-data-dir=${dir}`];
-    const alive = () => {
-      try {
-        execFileSync("pgrep", mine);
-        return true;
-      } catch {
-        return false;
-      }
-    };
     try {
-      execFileSync("pkill", mine);
+      execFileSync("pkill", ["-f", "--", dir]);
     } catch {}
     // Chrome writes to its folder while it closes: wait for it (up to 10 s), then remove the folder.
-    for (let i = 0; i < 100 && alive(); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    for (let i = 0; i < 100 && running(dir); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     removeProfile(dir);
   }
 });
@@ -80,27 +94,34 @@ async function stopDriver(driver) {
   clearTimeout(timer);
 }
 
-/** Start one Chrome (see `chrome`) with a profile folder of its own. The caller closes it with
- * `deleteSession`, which also removes the folder and stops the driver, whether the session ends cleanly or
+/** Start one Chrome (see `chrome`) with a folder of its own: its profile, and the temp folder of its driver
+ * and of Chrome. The caller closes it with `deleteSession`, which also stops the driver, waits for the
+ * Chrome to end (stopping it if it does not) and removes the folder, whether the session ends cleanly or
  * not. The launcher starts the chromedriver itself, so it holds the driver's process: a Chrome that fails
  * to start stops that driver before the call rejects (the error's `driverPID` names it). A driver left
  * running kept its test file from ending after its last test. */
 export async function launch(options = {}) {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "owd-e2e-chrome-"));
-  profiles.set(profile, null);
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "owd-e2e-chrome-"));
+  profiles.set(folder, null);
+  const [profile, tmp] = ["profile", "tmp"].map((f) => path.join(folder, f));
+  for (const f of [profile, tmp]) fs.mkdirSync(f);
   const capabilities = chrome({ ...options, args: [...(options.args ?? []), `--user-data-dir=${profile}`] });
-  const where = { capabilities };
+  // The driver's options go to the driver only, not into the session the page sees.
+  const driverOptions = { spawnOpts: { env: { ...process.env, NODE_OPTIONS: "", TMPDIR: tmp } } };
+  const where = { capabilities: { ...capabilities, "wdio:chromedriverOptions": driverOptions } };
   let driver, b;
   try {
     driver = await startWebDriver(where);
-    profiles.set(profile, driver.pid);
-    b = await remote({ logLevel: "warn", strictSelectors: false, hostname: where.hostname, port: where.port, capabilities });
+    profiles.set(folder, driver.pid);
+    const { "wdio:chromedriverOptions": _, ...session } = where.capabilities;
+    b = await remote({ logLevel: "warn", strictSelectors: false, hostname: where.hostname, port: where.port, capabilities: session });
   } catch (e) {
     if (driver) {
       await stopDriver(driver);
       e.driverPID = driver.pid;
     }
-    removeProfile(profile);
+    await endChrome(folder);
+    removeProfile(folder);
     throw e;
   }
   b.overwriteCommand("deleteSession", async function (end, ...args) {
@@ -108,7 +129,8 @@ export async function launch(options = {}) {
       return await end(...args);
     } finally {
       await stopDriver(driver);
-      removeProfile(profile);
+      await endChrome(folder);
+      removeProfile(folder);
     }
   });
   return b;

@@ -24,10 +24,18 @@ web() {
   local tmp rc=0 left
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/owd-e2e-web.XXXXXX")"
   TMPDIR="$tmp" node --test "$@" || rc=$?
-  left="$(find "$tmp" -maxdepth 1 \( -name 'org.chromium.Chromium.scoped_dir.*' -o -name 'owd-e2e-chrome-*' \) | wc -l | tr -d ' ')"
+  left="$(find "$tmp" -maxdepth 1 \( -name 'org.chromium.Chromium.scoped_dir.*' -o -name 'owd-e2e-chrome-*' \))"
+  # Name each folder left and the files in it, so a log says which Chrome left it and what wrote there.
+  [ -z "$left" ] || {
+    echo "e2e-web: ${*: -1} left $(echo "$left" | wc -l | tr -d ' ') Chrome profile folder(s) behind:" >&2
+    while IFS= read -r dir; do
+      echo "  $(basename "$dir"):" >&2
+      (cd "$dir" && find . -mindepth 1 | sort | head -n 50 | sed 's/^/    /') >&2
+    done <<<"$left"
+  }
   rm -rf "$tmp"
   [ "$rc" = 0 ] || return "$rc"
-  [ "$left" = 0 ] || { echo "e2e-web: ${*: -1} left $left Chrome profile folder(s) behind" >&2; return 1; }
+  [ -z "$left" ] || return 1
 }
 web --test-timeout=120000 e2e/web-launch.test.mjs
 web --test-timeout=300000 e2e/web-smoke.test.mjs
