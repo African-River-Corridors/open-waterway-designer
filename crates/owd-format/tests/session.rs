@@ -10,6 +10,8 @@ use owd_format::design::crs::Utm;
 use owd_format::design::{DesignError, Role, Session, Stage, StageStatus};
 use serde_json::{Value, json};
 
+mod common;
+
 const UTM30: &str = r#","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 
 fn line_json(pts: &[[f64; 2]], crs: &str) -> String {
@@ -251,7 +253,7 @@ fn the_dem_warning_names_a_missing_or_changed_file() {
         "sha256": owd_format::design::hash::sha256_hex(b"abc"),
         "crs": "EPSG:4326", "nodata": -32768
     });
-    let s = Session::open(&serde_json::to_string(&doc).unwrap()).unwrap();
+    let s = Session::open(&common::one_option_text(&doc)).unwrap();
     assert_eq!(s.dem_warning(Some(b"abc")), None);
     assert!(s.dem_warning(None::<&[u8]>).unwrap().contains("missing"));
     assert!(s.dem_warning(Some(b"abd")).unwrap().contains("changed"));
@@ -273,7 +275,7 @@ fn open_refuses_text_that_is_not_json_and_names_each_schema_break() {
     // Not a version number at all: the schema names it.
     doc["format_version"] = json!("3");
     doc["project"].as_object_mut().unwrap().remove("title");
-    let Err(DesignError::Document(errs)) = Session::open(&doc.to_string()) else {
+    let Err(DesignError::Document(errs)) = Session::open(&common::one_option_text(&doc)) else {
         panic!()
     };
     assert!(
@@ -392,21 +394,20 @@ fn the_sizing_choices_list_rule_sets_with_their_inputs_and_vessel_classes_with_l
     assert!(c["vessels"][0]["label"].as_str().unwrap().contains("LOA"));
 }
 
-/// A study saved before the shared catalogue names its class by an old id (`CEMT_IV`): it opens with
-/// its sizing fresh, the same sizing, and saves the catalogue id (spec 0015 T0). The file is format
-/// 0.3; its alignment and volumes were up to date when it was saved, so they open fresh too (the
-/// owner's rule for old files, 20 November 2026).
+/// A study that names its class by an old id (`CEMT_IV`, from before the shared catalogue) opens with
+/// the catalogue id and the same sizing, and saves the catalogue id (spec 0015 T0). Format 0.6 opens
+/// no older file (spec 0033), so the study is a 0.6 file with the old id written into it by hand.
 #[test]
-fn a_study_with_an_old_class_id_opens_fresh_and_saves_the_catalogue_id() {
-    let text = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/format-0.3-example.owd"),
-    )
-    .unwrap();
+fn a_study_with_an_old_class_id_opens_with_the_catalogue_id_and_saves_it() {
+    let mut before = imported().document().clone();
+    for part in ["settings", "results"] {
+        before["stages"]["sizing"][part]["vessel_standard_id"] = json!("CEMT_IV");
+    }
+    let text = common::one_option_text(&before);
     assert!(
-        text.contains(r#""vessel_standard_id": "CEMT_IV""#),
-        "the fixture holds the old id"
+        text.contains(r#""vessel_standard_id":"CEMT_IV""#),
+        "the old id is in the file"
     );
-    let before: serde_json::Value = serde_json::from_str(&text).unwrap();
     let s = Session::open(&text).unwrap();
     let doc = s.document();
     assert_eq!(
@@ -417,14 +418,6 @@ fn a_study_with_an_old_class_id_opens_fresh_and_saves_the_catalogue_id() {
         doc["stages"]["sizing"]["results"]["vessel_standard_id"],
         "CEMT-IV"
     );
-    assert_eq!(
-        s.stage_status(Stage::Sizing),
-        StageStatus::Fresh,
-        "the sizing was fresh in the file and stays fresh"
-    );
-    for stage in [Stage::Alignment, Stage::Volumes] {
-        assert_eq!(s.stage_status(stage), StageStatus::Fresh, "{stage:?}");
-    }
     for k in [
         "bottom_width_straight_m",
         "min_bend_radius_m",

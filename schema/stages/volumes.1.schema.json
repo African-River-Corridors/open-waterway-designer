@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "StageRecord",
-  "description": "One stage as the document stores it.",
+  "description": "One stage's contract: its settings and its output. A design file does not store this record: it\nkeeps the output as `results` and the engine's version as `engine_version` (see\n`schema/owd.schema.json`).",
   "type": "object",
   "properties": {
     "version": {
@@ -346,6 +346,13 @@
           "type": "number",
           "format": "double",
           "default": 25.0
+        },
+        "locks": {
+          "description": "Where the locks stand on the design line (spec 0050), one for each step between two\npools, from the mouth. Given, the design line's level steps at each lock and not where its\nstations' projection on the river crosses the weir. Empty: no locks, and the input hashes\nas it did before.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LockStep"
+          }
         }
       },
       "required": [
@@ -430,6 +437,19 @@
         }
       ]
     },
+    "LockStep": {
+      "description": "A lock on the design line, where the line's level steps from one pool to the next.",
+      "type": "object",
+      "properties": {
+        "chainage": {
+          "description": "Design-line chainage of the lock.",
+          "$ref": "#/$defs/Chainage"
+        }
+      },
+      "required": [
+        "chainage"
+      ]
+    },
     "RiverPolygon": {
       "description": "The river as water: an outer ring and the islands cut out of it. A ring is a [`Polyline`] that is\nclosed by implication (the last point joins the first).",
       "type": "object",
@@ -501,7 +521,7 @@
       "type": "object",
       "properties": {
         "station_m": {
-          "description": "The station step, metres: each station stands for this length.",
+          "description": "The station step of the kept walk, metres.",
           "type": "number",
           "format": "double"
         },
@@ -839,7 +859,7 @@
       ]
     },
     "VolumeTotals": {
-      "description": "The totals over every station.",
+      "description": "The totals over the line: the volumes of the walks at every place, the tallest face and the\nstations of the walk that is kept.",
       "type": "object",
       "properties": {
         "dredge_m3": {
@@ -896,6 +916,17 @@
             "null"
           ],
           "format": "double"
+        },
+        "sampling": {
+          "description": "How much where the stations fall can move the totals. Absent in a document written before\nthe totals were the mean of the walks at every place: there the totals are one walk's.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sampling"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -907,6 +938,45 @@
         "cut_through_m3",
         "max_face_h_m",
         "stations"
+      ]
+    },
+    "Sampling": {
+      "description": "How much where the stations fall can move the totals. The totals are the mean of `walks` walks of\nthe stations, each moved on from the last by the station step over `walks`; one walk alone reads\nthe line only where its stations fall.",
+      "type": "object",
+      "properties": {
+        "walks": {
+          "description": "The walks the totals are the mean of.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "slice_m": {
+          "description": "The length of line each section of the walks stands for, metres.",
+          "type": "number",
+          "format": "double"
+        },
+        "band_m3": {
+          "description": "The total cut can be out by this much either way: half the gap between the mean of the walks\nat even places and the mean of those at odd places.",
+          "type": "number",
+          "format": "double"
+        },
+        "one_walk_min_m3": {
+          "description": "The lowest total cut of one walk alone.",
+          "type": "number",
+          "format": "double"
+        },
+        "one_walk_max_m3": {
+          "description": "The highest total cut of one walk alone.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "walks",
+        "slice_m",
+        "band_m3",
+        "one_walk_min_m3",
+        "one_walk_max_m3"
       ]
     }
   }

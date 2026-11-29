@@ -370,3 +370,48 @@ fn the_cache_stays_within_its_budget_while_a_long_line_is_sampled() {
         "the line crosses 32 tiles: {st:?}"
     );
 }
+
+#[test]
+fn a_dem_and_the_kept_heights_share_one_memory_and_the_oldest_go_first() {
+    use owd_format::sectioned::memory::Memory;
+    // 128 x 32 cells in 32 x 32 tiles of f32: four tiles of 4 kB each.
+    let mut s = spec(128, 32, SampleType::F32, Compression::None, 1);
+    s.overviews = Some(0);
+    let sec = open(write_to_vec(&s, ground).unwrap());
+    // Room for three tiles in all, blocks and heights together.
+    let memory = Memory::new(3 * 4096 + 1024);
+    sec.share_memory(&memory);
+    assert_eq!(sec.cache_budget(), 3 * 4096 + 1024, "one limit");
+    let at = |c: usize| sec.sample_bilinear(500_001.0 + 2.0 * c as f64, 599_999.0);
+    at(0);
+    at(32);
+    assert_eq!(memory.held().blocks, 2 * 4096);
+    // Heights kept beside them count against the same limit.
+    let key = [7u8; 32];
+    assert!(memory.keep_heights(key, Arc::new((vec![1.0; 64], None))));
+    assert_eq!(memory.held().heights, 8 * 64 + 128);
+    assert!(memory.heights(&key).is_some());
+    // A third tile still fits; a fourth makes the oldest tile go, not the newer heights.
+    at(64);
+    at(96);
+    let st = memory.stats();
+    assert!(st.peak_bytes <= memory.budget(), "{st:?}");
+    assert_eq!(st.evictions, 1, "{st:?}");
+    assert_eq!(memory.held().blocks, 3 * 4096, "the first tile went");
+    assert!(
+        memory.heights(&key).is_some(),
+        "the heights were used after the first tile"
+    );
+    // Heights larger than the whole limit are not kept.
+    assert!(!memory.keep_heights([8u8; 32], Arc::new((vec![1.0; 4096], None))));
+    // Forgetting the heights leaves the blocks; a DEM that goes takes its blocks with it.
+    memory.forget_heights();
+    assert_eq!(memory.held().heights, 0);
+    assert!(memory.held().blocks > 0);
+    drop(sec);
+    assert_eq!(
+        memory.held().blocks,
+        0,
+        "the blocks of a closed DEM are let go"
+    );
+}

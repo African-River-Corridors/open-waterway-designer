@@ -178,7 +178,7 @@ fn the_steps_after_a_failed_check_still_run() {
         case["steps"].as_array_mut().unwrap().push(again);
         case["expect"].as_array_mut().unwrap().push(json!({
             "name": "draught_m",
-            "read": {"pointer": "/stages/sizing/settings/draught_m"},
+            "read": {"pointer": "/options/0/stages/sizing/settings/draught_m"},
             "value": 3.0,
             "class": "exact",
             "tolerance": {"absolute": 0},
@@ -229,7 +229,7 @@ fn a_custom_vessel_with_a_classs_figures_sizes_as_the_class_on_both_surfaces() {
         size.insert("custom_vessel".into(), class_figures());
         case["expect"].as_array_mut().unwrap().push(json!({
             "name": "custom_vessel_loa_m",
-            "read": {"pointer": "/stages/sizing/settings/custom_vessel/loa_m"},
+            "read": {"pointer": "/options/0/stages/sizing/settings/custom_vessel/loa_m"},
             "value": 85.0,
             "class": "exact",
             "tolerance": {"absolute": 0},

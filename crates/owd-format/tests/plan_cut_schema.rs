@@ -1,4 +1,5 @@
-//! The plan cut has a place in the published schema: `stages.plan_cut`, optional.
+//! The plan cut has a place in the published schema: each option's `stages.plan_cut`, optional
+//! (format 0.6, spec 0033).
 //!
 //! Label: property
 
@@ -8,7 +9,7 @@ use serde_json::Value;
 #[test]
 fn the_schema_has_an_optional_plan_cut_member_under_stages() {
     let schema: Value = serde_json::from_str(Session::schema_text()).unwrap();
-    let stages = &schema["properties"]["stages"];
+    let stages = &schema["$defs"]["option"]["properties"]["stages"];
     assert!(
         stages["properties"]["plan_cut"].is_object(),
         "the schema has no `stages.plan_cut`"

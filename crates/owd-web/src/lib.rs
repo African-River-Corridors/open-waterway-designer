@@ -377,7 +377,7 @@ impl Session {
         self.edit(|s| s.load_inputs(&[(role, text)], &date))
     }
 
-    /// Load a feature file (BLD-1: `buildings`, `points_of_interest` or `settlements`): the design
+    /// Load a feature file (BLD-1: `buildings`, `points_of_interest` or `settlements`; `roads`): the design
     /// records it by path and hash, as `owd import --buildings` does. `name` is its path from the
     /// project folder (or its file name).
     pub fn load_features(&mut self, key: &str, name: &str, bytes: Vec<u8>) -> Js<String> {
@@ -396,6 +396,72 @@ impl Session {
     pub fn clear_features(&mut self, key: &str) -> Js<String> {
         let input = ok(feature_input(key))?;
         self.edit(|s| s.clear_features(input))
+    }
+
+    /// Load a structures layer (spec 0030): the design records it by path and hash. `name` is its
+    /// path from the project folder (or its file name).
+    pub fn load_structures_layer(&mut self, name: &str, bytes: Vec<u8>) -> Js<String> {
+        self.edit(|s| s.load_structures_layer(Path::new(name), &bytes))
+    }
+
+    /// Attach the structures layer the design names, from the bytes the page found at `name`. A
+    /// layer edited since the design saw it is read too, with the note "the structures changed".
+    pub fn attach_structures_layer(&mut self, name: &str, bytes: Vec<u8>) -> Js<String> {
+        self.edit(|s| s.attach_structures_layer(Some(Path::new(name)), &bytes))
+    }
+
+    /// Remove the structures layer from the design.
+    pub fn clear_structures_layer(&mut self) -> Js<String> {
+        self.edit(|s| s.clear_structures_layer())
+    }
+
+    /// Where the structures layer is, and each model it names, as paths from the project folder:
+    /// `{"layer": path | null, "models": {model path: file path}}`.
+    pub fn structures_paths(&self) -> String {
+        let models: serde_json::Map<String, Value> = self
+            .state
+            .structures_model_files()
+            .into_iter()
+            .map(|(m, f)| (m, json!(f.to_string_lossy().replace('\\', "/"))))
+            .collect();
+        json!({
+            "layer": self.state.structures_layer_file().map(|f| f.to_string_lossy().replace('\\', "/")),
+            "models": models,
+        })
+        .to_string()
+    }
+
+    /// Add a structure (`structure`: a GeoJSON Feature to the standard, in WGS84) with an optional
+    /// glTF model. Returns what the page writes into the project folder:
+    /// `{"layer_path", "layer_text", "model_path" | null}`. Nothing changes until the page has
+    /// written the model and then the layer, and calls [`Session::structure_written`].
+    pub fn add_structure(
+        &mut self,
+        structure: &str,
+        model_name: Option<String>,
+        model_bytes: Option<Vec<u8>>,
+    ) -> Js<String> {
+        let v: Value =
+            ok(serde_json::from_str(structure).map_err(|e| format!("not a structure: {e}")))?;
+        let model = model_name.as_deref().zip(model_bytes.as_deref());
+        let w = ok(self.state.add_structure(&v, model))?;
+        Ok(json!({
+            "layer_path": w.layer_file.to_string_lossy().replace('\\', "/"),
+            "layer_text": w.layer_text,
+            "model_path": w.model.as_ref().map(|(p, _)| p.to_string_lossy().replace('\\', "/")),
+        })
+        .to_string())
+    }
+
+    /// The page wrote the layer `layer_text` at `layer_path` (and its model before it): the design
+    /// records the new layer.
+    pub fn structure_written(&mut self, layer_path: &str, layer_text: String) -> Js<String> {
+        let w = owd_shell::state::StructureWrite {
+            layer_file: Path::new(layer_path).to_path_buf(),
+            layer_text,
+            model: None,
+        };
+        self.edit(|s| s.structure_written(&w))
     }
 
     /// Set the building filters, as JSON `{min_confidence, min_area_m2, near_cut_m}`.
@@ -452,6 +518,13 @@ impl Session {
             }
         }
         Ok(card.to_string())
+    }
+
+    /// The bridges the roads make, as JSON: each road tagged `bridge` that crosses the
+    /// river, its line in WGS84 and its deck level from the ground at its ends (see
+    /// `AppState::road_bridges`). An empty list with no roads.
+    pub fn road_bridges(&self) -> String {
+        self.state.road_bridges().to_string()
     }
 
     /// The buildings and the channel (BLD-1), as JSON: in the cut, near it, on land a cut-through
@@ -698,6 +771,11 @@ impl Session {
         self.edit(|s| s.set_mouth(mouth))
     }
 
+    /// Rename the study (spec 0019). No stage goes stale; an empty title is refused.
+    pub fn set_title(&mut self, title: &str) -> Js<String> {
+        self.edit(|s| s.set_title(title))
+    }
+
     /// Set the run inputs (spec 0017, ticket 11): the objective (`SENSE:MEASURE`), the limits (one
     /// `MEASURE<=VALUE` a line) and the target level, each empty for none, as `owd run-inputs`
     /// sets them, through the same session call.
@@ -744,12 +822,22 @@ impl Session {
         self.edit(|s| s.set_optimise_settings(&settings))
     }
 
+    /// Set refine settings (spec 0034): the switch, `enabled`, and the window settings, as JSON
+    /// text, as `owd refine` and `owd refine --off` do. Nothing runs.
+    pub fn set_refine_settings(&mut self, settings: &str) -> Js<String> {
+        let settings: Value =
+            ok(serde_json::from_str(settings).map_err(|e| format!("not refine settings: {e}")))?;
+        self.edit(|s| s.set_refine_settings(&settings))
+    }
+
     pub fn set_water(&mut self, level: &str, fall: &str) -> Js<String> {
         self.edit(|s| s.set_water_text(level, fall))
     }
 
-    /// Run one stage to its end. `progress`, when given, is called with the number of terrain reads
-    /// so far, at most four times a second. The reply is the snapshot, with `run` saying how it ended.
+    /// Run one stage to its end. `progress`, when given, is called with `{read, kept, line}` (the
+    /// terrain points read, those taken from the terrain kept from an earlier run, and the line to
+    /// show): at once, then at most four times a second. The reply is the snapshot, with `run`
+    /// saying how it ended.
     pub fn run_stage(
         &mut self,
         stage: &str,
@@ -762,13 +850,15 @@ impl Session {
         // SAFETY: nothing in this module ever starts a second thread.
         unsafe impl<T> Sync for OneThread<T> {}
         let progress = OneThread(progress);
-        let last = AtomicU64::new(js_sys::Date::now().to_bits());
-        let outcome = job.execute(&|n| {
+        // No progress yet: the first is shown at once.
+        let last = AtomicU64::new(0f64.to_bits());
+        let outcome = job.execute(&|p| {
             if let Some(f) = &progress.0 {
                 let now = js_sys::Date::now();
                 if now - f64::from_bits(last.load(Ordering::Relaxed)) >= 250.0 {
                     last.store(now.to_bits(), Ordering::Relaxed);
-                    let _ = f.call1(&JsValue::NULL, &JsValue::from_f64(n as f64));
+                    let shown = js_sys::JSON::parse(&p.to_json().to_string());
+                    let _ = f.call1(&JsValue::NULL, &shown.unwrap_or(JsValue::NULL));
                 }
             }
         });

@@ -13,6 +13,8 @@ use owd_format::types::TerrainSampler;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+mod common;
+
 /// `station_m`, misspelt.
 const WRONG: &str = "statoin_m";
 
@@ -53,10 +55,10 @@ fn a_setting_the_caller_gives_and_the_stage_does_not_know_is_refused_by_name() {
 fn a_setting_the_document_holds_and_the_stage_does_not_know_is_refused_by_name() {
     let (text, dem) = example();
     let terrain = dem_sampler(&dem, Some(32630)).unwrap();
-    let mut doc: Value = serde_json::from_str(&text).unwrap();
+    let mut doc: Value = common::view_of(&text);
     doc["stages"]["volumes"]["settings"][WRONG] = json!(50.0);
     // The door may refuse the document, or the stage may refuse to run. Either names the setting.
-    let said = match Session::open(&doc.to_string()) {
+    let said = match Session::open(&common::one_option_text(&doc)) {
         Err(e) => e.to_string(),
         Ok(mut s) => match s.run_volumes(&Value::Null, Some(&terrain as TerrainSampler)) {
             Err(e) => e.to_string(),

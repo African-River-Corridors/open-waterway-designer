@@ -13,6 +13,8 @@ use owd_shell::state::AppState;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
+mod common;
+
 const SET: &str = "pianc-wg141@0.9.0";
 
 fn web(name: &str) -> PathBuf {
@@ -63,7 +65,7 @@ fn the_shell_and_the_command_line_give_equal_documents() {
     std::fs::write(&doc, &text).unwrap();
 
     let mut shell = through_the_shell(&doc, &text, &dem, &rule_set());
-    let from_shell: Value = serde_json::from_str(&shell.save_text_for(&doc)).unwrap();
+    let from_shell: Value = common::view_of(&shell.save_text_for(&doc));
 
     // The command line: `owd size d.owd --rule-set-file mine.json --rule-set pianc-wg141@0.9.0
     // --set-input se_quality=B`, then `owd run d.owd --rule-set-file mine.json`.
@@ -79,7 +81,7 @@ fn the_shell_and_the_command_line_give_equal_documents() {
     };
     assert!(size(&d_str, flags, &None, true).is_ok(), "owd size failed");
     let _ = run(&d_str, &None, true);
-    let from_cli: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let from_cli: Value = common::read_view(&doc);
 
     let s = &from_cli["stages"]["sizing"]["results"];
     assert_eq!(
@@ -102,8 +104,7 @@ fn without_the_file_the_shell_names_the_set_and_its_control() {
     let dem = std::fs::read(web("river-dem.tif")).unwrap();
     let mut sized = through_the_shell(&doc, &text, &dem, &rule_set());
     let sized_text = sized.save_text_for(&doc);
-    let hash = serde_json::from_str::<Value>(&sized_text).unwrap()["stages"]["sizing"]["settings"]
-        ["rule_sets"]
+    let hash = common::view_of(&sized_text)["stages"]["sizing"]["settings"]["rule_sets"]
         .as_array()
         .unwrap()
         .iter()

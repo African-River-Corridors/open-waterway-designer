@@ -22,6 +22,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from set_setting import view  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent.parent
 OUT = HERE / "out"
@@ -75,6 +77,29 @@ def run_one(owd, spec, name, base_doc):
     call(owd, fill(spec["volumes"], doc), log)
     home = str(OUT) + "/"
     (RUNS / f"{name}.txt").write_text("".join(log).replace(home, ""), encoding="utf-8")
+
+
+def run_methods(owd, spec, name, base_doc):
+    """A run of section 8: its own commands, in order, from the setup's design."""
+    doc = OUT / f"{name}.owd"
+    shutil.copy(base_doc, doc)
+    log = []
+    start = OUT / f"{name}-start.owd"
+    for step in spec["methods"]["runs"][name]:
+        if step[0] == "volumes":
+            # The window optimiser's starting line measured by the volumes stage: the design as it
+            # stands before its volumes, with the refine stage switched off. Not printed in the
+            # document; its numbers are.
+            shutil.copy(doc, start)
+        log.append(f"$ {shown(step, name)}\n")
+        call(owd, fill(step, doc), log)
+    home = str(OUT) + "/"
+    (RUNS / f"{name}.txt").write_text("".join(log).replace(home, ""), encoding="utf-8")
+    for step in (["refine", "{doc}", "--off"], spec["volumes"]):
+        out = []
+        call(owd, fill(step, start), out)
+        if "cannot run" in "".join(out):
+            sys.exit(f"the starting line of {name}: {''.join(out)}")
 
 
 def setup(owd, spec):
@@ -142,8 +167,82 @@ def pins_of(doc):
     for i, j in enumerate(details["joins"]):
         for k in ("at_m", "measured_min_radius_m", "radius_ok"):
             pins.append((f"join{i + 1}.{k}", f"{line}/details/joins/{i}/{k}"))
+    # Where the lock and the weir of each chosen site stand (spec 0050).
+    for i, _ in enumerate(res.get("lineup", {}).get("weirs", [])):
+        for k in ("line_m", "on_straight", "offset_m"):
+            pins.append((f"lock{i + 1}.{k}", f"{o}/lineup/weirs/{i}/lock/{k}"))
+        pins.append((f"lock{i + 1}.weir_river_m", f"{o}/lineup/weirs/{i}/weir/river_m"))
     for k in ("dredge_m3", "excav_m3", "total_m3", "widening_m3", "cut_through_m3", "max_face_h_m", "stations"):
         pins.append((f"volumes.{k}", f"{v}/{k}"))
+    for k in ("walks", "slice_m", "band_m3", "one_walk_min_m3", "one_walk_max_m3"):
+        pins.append((f"volumes.sampling.{k}", f"{v}/sampling/{k}"))
+    return pins
+
+
+def pins_of_methods(doc):
+    """The pointers of a run of section 8: the river-following line, the optimise stage's line, the
+    window optimiser (the refine stage, spec 0034) and volumes."""
+    a, v = "/stages/alignment/results", "/stages/volumes/results"
+    p, o = "/stages/optimise/results/design_line", "/stages/refine/results/design_line"
+    rf = f"{a}/river_following"
+    pins = [(f"align.{k}", f"{a}/checks/{k}") for k in
+            ("r_min_m", "measured_min_radius_m", "radius_check_chord_m", "radius_ok", "river_following_ok")]
+    for k in ("bottom_width_m", "loa_m", "seed_tolerance_m", "r_clip_m", "r_cut_m", "r_shift_m", "min_straight_m",
+              "tight_reverse_r_m", "seed_presmooth_m", "cut_min_save_m", "cut_through_room_m", "off_river_min_m",
+              "check_chord_m"):
+        pins.append((f"rf.derived.{k}", f"{rf}/derived/{k}"))
+    pins.append(("rf.costed_on", f"{rf}/costed_on"))
+    for k in ("element_count", "arc_count", "least_radius_m", "gap_m", "settled"):
+        pins.append((f"rf.seed.{k}", f"{rf}/seed/{k}"))
+    rec = at(doc, rf)
+    for i, b in enumerate(rec["seed"]["bends"]):
+        for k in ("from", "to", "radius_m", "gap_m", "tight"):
+            pins.append((f"rf.bend{i + 1}.{k}", f"{rf}/seed/bends/{i}/{k}"))
+    for k in ("cut_through_candidates", "cut_throughs_accepted"):
+        pins.append((f"rf.{k}", f"{a}/details/{k}"))
+    for i, f in enumerate(rec["forced"]):
+        for k in ("id", "kind", "from", "to", "river_from", "river_to", "river_radius_m", "farthest_from_centreline_m"):
+            if k in f:
+                pins.append((f"rf.forced{i + 1}.{k}", f"{rf}/forced/{i}/{k}"))
+    for i, _ in enumerate(at(doc, f"{a}/details/permitted_stretches")):
+        for k in ("id", "kind", "from", "to", "room_m"):
+            pins.append((f"rf.permitted{i + 1}.{k}", f"{a}/details/permitted_stretches/{i}/{k}"))
+    for k in ("tangency_max_rad", "self_crossing", "largest_from_centreline_m", "mean_from_centreline_m",
+              "share_outside", "ok"):
+        pins.append((f"rf.checks.{k}", f"{rf}/checks/{k}"))
+    pins.append(("rf.checks.short_reversals", f"{rf}/checks/short_reversals"))
+    for k in ("station_m", "offset_step_m", "reach_m", "max_slope", "cost_zero", "cost", "largest_offset_m",
+              "share_moved", "held_stations", "dropped", "rebuilt", "tracking_gap_m"):
+        pins.append((f"rf.shift.{k}", f"{rf}/shift/{k}"))
+    pins.append(("opt.line.n_replaced", f"{p}/details/n_replaced"))
+    for k in ("measured_min_radius_m", "radius_ok"):
+        pins.append((f"opt.line.{k}", f"{p}/checks/{k}"))
+    for k in ("n_windows", "n_adopted", "optimised_on", "stay_in_river"):
+        pins.append((f"win.{k}", f"{o}/details/{k}"))
+    for side in ("start", "result"):
+        for k in ("cost", "dredge_m3", "excav_m3", "land_m2", "length_m", "max_face_h_m"):
+            pins.append((f"win.totals.{side}.{k}", f"{o}/details/totals/{side}/{k}"))
+    for k in ("saving", "saving_pct", "window_saving_sum", "agree"):
+        pins.append((f"win.totals.{k}", f"{o}/details/totals/{k}"))
+    for i, s_ in enumerate(at(doc, f"{o}/details/seams")):
+        for k in ("at_m", "kind"):
+            pins.append((f"win.seam{i + 1}.{k}", f"{o}/details/seams/{i}/{k}"))
+    for i, w in enumerate(at(doc, f"{o}/details/windows")):
+        for k in ("pass", "start_m", "end_m", "gain_pct", "adopted", "reason", "min_radius_m", "short_straights"):
+            if k in w:
+                pins.append((f"win.window{i + 1}.{k}", f"{o}/details/windows/{i}/{k}"))
+        for part in ("full_start", "full_found"):
+            if w.get(part):
+                pins.append((f"win.window{i + 1}.{part}.cost", f"{o}/details/windows/{i}/{part}/cost"))
+    for k in ("r_min_m", "measured_min_radius_m", "radius_ok"):
+        pins.append((f"win.line.{k}", f"{o}/checks/{k}"))
+    pins.append(("win.line.no_self_crossing", f"{o}/checks/no_self_crossing/ok"))
+    pins.append(("win.line.min_straight_required_m", f"{o}/checks/min_straight/required_m"))
+    pins.append(("win.line.short_straights", f"{o}/checks/min_straight/short"))
+    for k in ("dredge_m3", "excav_m3", "total_m3", "widening_m3", "cut_through_m3", "max_face_h_m", "stations"):
+        pins.append((f"volumes.{k}", f"{v}/{k}"))
+    for k in ("walks", "slice_m", "band_m3", "one_walk_min_m3", "one_walk_max_m3"):
+        pins.append((f"volumes.sampling.{k}", f"{v}/sampling/{k}"))
     return pins
 
 
@@ -209,7 +308,7 @@ def collect(spec):
         numbers[key] = {"value": value, **how}
 
     for name in spec["runs"]:
-        doc = json.loads((OUT / f"{name}.owd").read_text(encoding="utf-8"))
+        doc = view(json.loads((OUT / f"{name}.owd").read_text(encoding="utf-8")))
         for key, pointer in pins_of(doc):
             put(f"{name}.{key}", at(doc, pointer), run=name, pointer=pointer)
         res = doc["stages"]["optimise"]["results"]
@@ -230,7 +329,7 @@ def collect(spec):
             put(f"{name}.flood.worst_above_bank_m", max(p["max_above_bank_m"] for p in flood["pools"]),
                 derived="the greatest height of a pool above bank-full")
 
-    base = json.loads((OUT / "base.owd").read_text(encoding="utf-8"))
+    base = view(json.loads((OUT / "base.owd").read_text(encoding="utf-8")))
     base_dry = at(base, "/stages/volumes/results/excav_m3")
     for name in spec["runs"]:
         e = numbers[f"{name}.volumes.dry_change_pct"]
@@ -312,6 +411,13 @@ def collect(spec):
     put("base.volumes.station_spacing_m", line_len / (n_st - 1), derived="design line length / (stations - 1)")
     put("base.volumes.length_counted_m", n_st * 25.0, derived="stations x 25 m")
     put("base.volumes.length_over_pct", 100.0 * (n_st * 25.0 / line_len - 1.0), derived="stations x 25 m over the line length, less one, in percent")
+    g = lambda k: numbers[k]["value"]
+    put("base.volumes.walk_step_m", g("base.volumes.sampling.slice_m") * g("base.volumes.sampling.walks"),
+        derived="the station step of each walk of the totals: the section spacing x the walks")
+    lo, hi = g("base.volumes.sampling.one_walk_min_m3"), g("base.volumes.sampling.one_walk_max_m3")
+    put("base.volumes.one_walk_spread_m3", hi - lo, derived="the highest total of one walk less the lowest")
+    put("base.volumes.one_walk_spread_pct", 100.0 * (hi - lo) / g("base.volumes.total_m3"),
+        derived="that spread over the total, in percent")
     put("base.cascade.structures", sum(numbers[f"base.weir{i}.structure_cost"]["value"] for i in range(1, 5)), derived="the sum of the four structure costs")
     g = lambda k: numbers[k]["value"]
     saved = g("base.flood.flooded_ha") - g("flood-20000.flood.flooded_ha")
@@ -319,10 +425,54 @@ def collect(spec):
         derived="the weir search's cut at 20,000 per ha less the base run's")
     put("flood-20000.flooded_saved_ha", saved, derived="flooded land of the base run less that of the run at 20,000 per ha")
     put("flood-3000.saving_if_lowered", 3000.0 * saved, derived="3,000 x the hectares saved")
-    total_saved = g("base.volumes.total_m3") - g("free-seams-0.volumes.total_m3")
-    put("free-seams-0.volumes.total_saved_m3", total_saved, derived="total cut of the base run less that of the run with free seams and no weir straight")
-    put("free-seams-0.volumes.total_saved_pct", 100.0 * total_saved / g("base.volumes.total_m3"), derived="that saving over the base run's total cut, in percent")
+    total_added = g("free-seams-0.volumes.total_m3") - g("base.volumes.total_m3")
+    put("free-seams-0.volumes.total_added_m3", total_added, derived="total cut of the run with free seams and no weir straight less that of the base run")
+    put("free-seams-0.volumes.total_added_pct", 100.0 * total_added / g("base.volumes.total_m3"), derived="that change over the base run's total cut, in percent")
+    put("free-seams-0.volumes.total_added_band_m3", g("free-seams-0.volumes.sampling.band_m3") + g("base.volumes.sampling.band_m3"),
+        derived="the sampling bands of the run with free seams and no weir straight and of the base run, added")
     put("flood-20000.saving_if_lowered", 20000.0 * saved, derived="20,000 x the hectares saved")
+    put("base.lock.pool4_on_line_m", g("base.lock4.line_m") - g("base.lock3.line_m"),
+        derived="the design line between the locks of weirs 3 and 4: the pool at 6.0 m on the line")
+    # Section 8: the river-following line, the optimise stage on it, then the window optimiser.
+    for name in spec["methods"]["runs"]:
+        doc = view(json.loads((OUT / f"{name}.owd").read_text(encoding="utf-8")))
+        for key, pointer in pins_of_methods(doc):
+            put(f"{name}.{key}", at(doc, pointer), run=name, pointer=pointer)
+        a = doc["stages"]["alignment"]["results"]
+        put(f"{name}.rf.length_m", length(a["line"]["coordinates"]),
+            derived="the length of the river-following line's polyline")
+        forced = a["river_following"]["forced"]
+        for kind in ("tight_bend", "straight", "off_river"):
+            put(f"{name}.rf.forced.{kind}", sum(1 for f in forced if f["kind"] == kind),
+                derived=f"the number of forced stretches of kind {kind}")
+        put(f"{name}.opt.length_m", length(doc["stages"]["optimise"]["results"]["design_line"]["line"]["coordinates"]),
+            derived="the length of the optimise stage's line, the window optimiser's starting line")
+        put(f"{name}.win.length_m", length(doc["stages"]["refine"]["results"]["design_line"]["line"]["coordinates"]),
+            derived="the length of the refine stage's line")
+        details = doc["stages"]["refine"]["results"]["design_line"]["details"]
+        windows = details["windows"]
+        for reason in sorted({w["reason"] for w in windows}):
+            put(f"{name}.win.reason.{reason}", sum(1 for w in windows if w["reason"] == reason),
+                derived=f"the number of windows with the reason {reason}")
+        put(f"{name}.win.best_gain_pct", max(w["gain_pct"] for w in windows if w.get("gain_pct") is not None),
+            derived="the largest gain of a found line over its starting stretch, of all windows")
+        put(f"{name}.win.short_straight_count", len(doc["stages"]["refine"]["results"]["design_line"]["checks"]["min_straight"]["short"]),
+            derived="the straights between opposite curves shorter than the minimum straight, on the refined line")
+        put(f"{name}.win.weir_seams", sum(1 for s_ in details["seams"] if s_["kind"] == "weir"),
+            derived="the seams of kind weir: where the water level along the line steps")
+        put(f"{name}.align_vs_rc_m", length(a["line"]["coordinates"]) - numbers["align.length_m"]["value"],
+            derived="the river-following line's length less the rolling circle's")
+        # The volumes stage on the starting line (the refine stage off) and on the refined line.
+        start = view(json.loads((OUT / f"{name}-start.owd").read_text(encoding="utf-8")))
+        v = "/stages/volumes/results"
+        for k in ("total_m3", "sampling/band_m3", "sampling/one_walk_min_m3", "sampling/one_walk_max_m3"):
+            put(f"{name}.start.volumes.{k.replace('/', '.')}", at(start, f"{v}/{k}"),
+                derived=f"the volumes stage's {k} on the starting line: the run's design with `owd refine --off`")
+        saving = at(start, f"{v}/total_m3") - at(doc, f"{v}/total_m3")
+        put(f"{name}.volumes.saving_m3", saving,
+            derived="the volumes stage's total cut of the starting line less that of the refined line")
+        put(f"{name}.volumes.saving_band_m3", at(start, f"{v}/sampling/band_m3") + at(doc, f"{v}/sampling/band_m3"),
+            derived="the two lines' sampling bands added")
     import derivations
     for k, v in derivations.curvature_check().items():
         put(f"curvature.{k}", v, derived="derivations.py: the curvature of a shifted line, formula against finite differences")
@@ -344,6 +494,10 @@ def main():
         if not args.collect and args.only in (None, name):
             print(f"run {name} ...", flush=True)
             run_one(owd, spec, name, base_doc)
+    for name in spec["methods"]["runs"]:
+        if not args.collect and args.only in (None, name):
+            print(f"run {name} ...", flush=True)
+            run_methods(owd, spec, name, base_doc)
     numbers = collect(spec)
     print(f"{len(numbers)} numbers written to numbers.json")
     if not args.no_figures and (HERE / "figures.py").exists():

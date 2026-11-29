@@ -4,6 +4,7 @@
 pub mod design_line;
 pub mod import;
 pub mod input;
+pub mod kept;
 pub mod plan_cut;
 pub mod project;
 pub mod projects;

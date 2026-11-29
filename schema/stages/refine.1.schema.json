@@ -1,0 +1,1457 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StageRecord",
+  "description": "One stage's contract: its settings and its output. A design file does not store this record: it\nkeeps the output as `results` and the engine's version as `engine_version` (see\n`schema/owd.schema.json`).",
+  "type": "object",
+  "properties": {
+    "version": {
+      "description": "The version of the stage's contract: which schema its settings and output follow.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "depends_on": {
+      "description": "The hash of the input the stage read, so staleness can be worked out on load. Absent until\nthe stage has run.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "settings": {
+      "description": "The settings the stage ran with (or will run with).",
+      "$ref": "#/$defs/RefineIn"
+    },
+    "output": {
+      "description": "What the stage returned. Absent until the stage has run.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RefineResult"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "version",
+    "settings"
+  ],
+  "$defs": {
+    "RefineIn": {
+      "description": "What the refine stage reads. Its hash is the stage's `depends_on`.",
+      "type": "object",
+      "properties": {
+        "optimise_depends_on": {
+          "description": "The hash of what the optimise stage depends on now: the inputs (the DEM by its hash), the\nsizing, the alignment and the optimise settings.",
+          "type": "string"
+        },
+        "start_line": {
+          "description": "The line it starts from: the optimise stage's design line.",
+          "$ref": "#/$defs/Polyline"
+        },
+        "weirs_m": {
+          "description": "The weir sites, in metres along the start line: fixed seams.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "pools": {
+          "description": "The optimise stage's pools, `[start_m, end_m, level_m]` on its baseline: fixed levels.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "weights": {
+          "description": "The optimise stage's objective.",
+          "$ref": "#/$defs/RefineWeights"
+        },
+        "section": {
+          "description": "The volumes stage's settings, its defaults filled in: the section the search prices."
+        },
+        "bed": {
+          "description": "The bed model and the axis it is centred on, when the design has one."
+        },
+        "windows": {
+          "description": "The window settings (the switch is not read: it decides only who reads the result).",
+          "$ref": "#/$defs/WindowSettings"
+        }
+      },
+      "required": [
+        "optimise_depends_on",
+        "start_line",
+        "weirs_m",
+        "pools",
+        "weights",
+        "section",
+        "windows"
+      ]
+    },
+    "Polyline": {
+      "description": "A line in the project CRS: `[x, y]` points in order.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "format": "double"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      }
+    },
+    "RefineWeights": {
+      "description": "The optimise stage's objective, as the refine stage reads it (spec 0028): the same weights.",
+      "type": "object",
+      "properties": {
+        "wet": {
+          "type": "number",
+          "format": "double"
+        },
+        "dry": {
+          "type": "number",
+          "format": "double"
+        },
+        "land": {
+          "type": "number",
+          "format": "double"
+        },
+        "length": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "wet",
+        "dry",
+        "land",
+        "length"
+      ]
+    },
+    "WindowSettings": {
+      "description": "The window optimiser's settings (OPT-5 3.3). A setting left `null` takes its default from the\nsizing (R_min, the vessel's length, the bottom width), as the spec gives it.",
+      "type": "object",
+      "properties": {
+        "window_target_m": {
+          "description": "The preferred window length (m).",
+          "type": "number",
+          "format": "double",
+          "default": 1500.0
+        },
+        "window_min_m": {
+          "description": "The shortest window between free seams (m).",
+          "type": "number",
+          "format": "double",
+          "default": 800.0
+        },
+        "window_max_m": {
+          "description": "The longest window (m).",
+          "type": "number",
+          "format": "double",
+          "default": 2500.0
+        },
+        "seam_step_m": {
+          "description": "Seam candidates every this many metres of the line.",
+          "type": "number",
+          "format": "double",
+          "default": 20.0
+        },
+        "seam_max_offset_m": {
+          "description": "A free seam stands where the line is within this of the river centreline (m); null: a\nquarter of the bottom width, at least 10 m.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "seam_scales_m": {
+          "description": "The chords the line's radius is read on at a seam (m); null: R_min / 6, / 3, x 2/3, x 4/3.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": null
+        },
+        "second_pass": {
+          "description": "Search windows over the first pass's seams as well.",
+          "type": "boolean",
+          "default": true
+        },
+        "pitch_m": {
+          "type": "number",
+          "format": "double",
+          "default": 12.0
+        },
+        "n_heading": {
+          "type": "integer",
+          "format": "int64",
+          "default": 64
+        },
+        "radii_mode": {
+          "description": "`geometric`, `multiples` or `list`.",
+          "type": "string",
+          "default": "geometric"
+        },
+        "n_radii": {
+          "type": "integer",
+          "format": "int64",
+          "default": 12
+        },
+        "radius_max_factor": {
+          "type": "number",
+          "format": "double",
+          "default": 8.0
+        },
+        "radius_multiples": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": [
+            1.0,
+            1.5,
+            3.0
+          ]
+        },
+        "radii_m": {
+          "description": "The radii of `list` mode (m); R_min is added and any under R_min dropped.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": null
+        },
+        "nominal_arc_m": {
+          "type": "number",
+          "format": "double",
+          "default": 80.0
+        },
+        "straight_len_m": {
+          "description": "null: two pitches.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "min_straight_m": {
+          "description": "The straight between opposite curves (m); null: one vessel length.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "corridor_half_m": {
+          "type": "number",
+          "format": "double",
+          "default": 350.0
+        },
+        "corridor_limit": {
+          "type": "boolean",
+          "default": true
+        },
+        "cell_m": {
+          "type": "number",
+          "format": "double",
+          "default": 2.0
+        },
+        "stay_in_river": {
+          "description": "`auto`, `on` or `off`: the line may not leave the river except on its recorded cut-throughs.",
+          "type": "string",
+          "default": "auto"
+        },
+        "in_river_margin_m": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "cut_through_room_m": {
+          "description": "null: two bottom widths.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "heuristic": {
+          "type": "string",
+          "default": "c_min"
+        },
+        "max_expand": {
+          "type": "integer",
+          "format": "int64",
+          "default": 2000000
+        },
+        "max_states": {
+          "type": "integer",
+          "format": "int64",
+          "default": 2000000
+        },
+        "window_time_s": {
+          "description": "A wall-clock limit per window (s); null (the default) is none: the work caps bound a window,\nso a loaded machine gives the same answer as an idle one, only later.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "polish": {
+          "type": "boolean",
+          "default": true
+        },
+        "polish_spacings_m": {
+          "description": "null: R_min / 3.6, / 3, / 2.4, / 1.8 and / 1.44.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": null
+        },
+        "polish_max_shift_m": {
+          "description": "null: half the bottom width, at least 15 m.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "polish_station_m": {
+          "type": "number",
+          "format": "double",
+          "default": 20.0
+        },
+        "polish_radius_margin_m": {
+          "description": "null: the larger of 20 m and 6 % of R_min.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "adopt_threshold": {
+          "type": "number",
+          "format": "double",
+          "default": 0.01
+        },
+        "turn_limit_deg": {
+          "type": "number",
+          "format": "double",
+          "default": 1080.0
+        },
+        "length_ratio_limit": {
+          "type": "number",
+          "format": "double",
+          "default": 3.0
+        },
+        "search_rake_step_m": {
+          "type": "number",
+          "format": "double",
+          "default": 2.0
+        },
+        "search_ds_m": {
+          "type": "number",
+          "format": "double",
+          "default": 8.0
+        },
+        "threads": {
+          "description": "Windows searched at once; null: every core (always 1 in the browser).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        },
+        "memory_budget_mb": {
+          "description": "The memory the windows in flight may hold at once (MB).",
+          "type": "number",
+          "format": "double",
+          "default": 8192.0
+        }
+      },
+      "additionalProperties": false
+    },
+    "RefineResult": {
+      "description": "What the refine stage returns, as the document keeps it.",
+      "type": "object",
+      "properties": {
+        "design_line": {
+          "description": "The refined line, method `windows`; its details hold the window records.",
+          "$ref": "#/$defs/DesignLine"
+        },
+        "weirs_m": {
+          "description": "The weir sites, in metres along the start line: where the refined line keeps its seams.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "pools": {
+          "description": "The pools it held, as the optimise stage stored them.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          }
+        }
+      },
+      "required": [
+        "design_line",
+        "weirs_m",
+        "pools"
+      ]
+    },
+    "DesignLine": {
+      "description": "What the alignment stage returns: the one design line, how it was made and what it does.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "A short id: `rolling-circle`, `reroute`, `centreline`, `river-following`, `lattice` or\n`given-<name>`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "A name for people.",
+          "type": "string"
+        },
+        "method": {
+          "description": "The method: `rolling_circle`, `reroute`, `centreline`, `river_following`, `given` or\n`lattice`.",
+          "type": "string"
+        },
+        "settings": {
+          "description": "The method's settings, as used."
+        },
+        "line": {
+          "description": "The line, from the mouth when the design states one: a GeoJSON `LineString` in the project\nCRS, as every line of the document is.",
+          "$ref": "#/$defs/LineString"
+        },
+        "checks": {
+          "description": "The checks of the line: `r_min_m`, `radius_ok`, `measured_min_radius_m`,\n`radius_check_chord_m`, and `fits_in_water`, `feasible` and `join_guard` where they apply.\n`no_go_clear` (`{ok, footprint_width_m, note}`) when the run has constraints: `ok` is false when\nthe footprint enters a no-go area or hard-exclusion ground."
+        },
+        "details": {
+          "description": "What the method reports about its own work.",
+          "default": null
+        },
+        "sanity": {
+          "description": "The design sanity check of the line: `{checked, warnings}`.",
+          "default": null
+        },
+        "widening_floor": {
+          "description": "How a bend of this line widens, when not by the rules (`none` for the river centreline).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bends": {
+          "description": "The bends, in chainage order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Bend"
+          }
+        },
+        "cut_offs": {
+          "description": "Where the line leaves the river's water: a list, empty when it never leaves it. Spec 0017\nwrites `cut_offs[]`; this is `null` instead of a list when they were not worked out (no river\npolygon to tell water from land, or a line moved from a 0.4 file), so \"none\" and \"not known\"\nnever read the same.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/CutOff"
+          }
+        },
+        "constraints_touched": {
+          "description": "The no-go areas and the hard-exclusion ground (multiplier at or above 1e6) the line's channel\nfootprint enters (ticket 13), each with the chainage from and to, the area touched and the\nfootprint width tested. The footprint is the straight bottom width only: the cut slopes and\nbend widening are not tested. Empty when it enters none, or the run has none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConstraintTouched"
+          }
+        },
+        "river_following": {
+          "description": "What a river-following line (OPT-4) records about itself: its seed, its cut-throughs, its\nforced stretches and its shift. Absent for a line of any other method.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RiverFollowingRecord"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "method",
+        "settings",
+        "line",
+        "checks",
+        "bends",
+        "constraints_touched"
+      ]
+    },
+    "LineString": {
+      "description": "A GeoJSON `LineString`.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "Always `LineString`.",
+          "type": "string"
+        },
+        "coordinates": {
+          "description": "The points.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      },
+      "required": [
+        "type",
+        "coordinates"
+      ]
+    },
+    "Bend": {
+      "description": "One bend of a design line.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "Design-line chainage where the bend starts.",
+          "$ref": "#/$defs/Chainage"
+        },
+        "to": {
+          "description": "Design-line chainage where the bend ends.",
+          "$ref": "#/$defs/Chainage"
+        },
+        "radius_m": {
+          "description": "The least radius in the bend, in metres, read the way the radius check reads it.",
+          "type": "number",
+          "format": "double"
+        },
+        "r_min_m": {
+          "description": "The minimum radius the sizing allows, in metres.",
+          "type": "number",
+          "format": "double"
+        },
+        "pass": {
+          "description": "True when the radius meets R_min (within the radius check's tolerance).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "radius_m",
+        "r_min_m",
+        "pass"
+      ]
+    },
+    "Chainage": {
+      "description": "Distance along a river or a design line, in metres. Chainage 0 is at the river mouth when the river\nstates one (spec 0017); with no mouth stated, it is at the start of the line as it was given.",
+      "type": "number",
+      "format": "double"
+    },
+    "CutOff": {
+      "description": "One stretch where the design line leaves the river's water: a cut-off of the river reach between.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "Design-line chainage where the line leaves the water.",
+          "$ref": "#/$defs/Chainage"
+        },
+        "to": {
+          "description": "Design-line chainage where it comes back.",
+          "$ref": "#/$defs/Chainage"
+        },
+        "river_from": {
+          "description": "River chainage where it leaves the river.",
+          "$ref": "#/$defs/Chainage"
+        },
+        "river_to": {
+          "description": "River chainage where it rejoins the river.",
+          "$ref": "#/$defs/Chainage"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "river_from",
+        "river_to"
+      ]
+    },
+    "ConstraintTouched": {
+      "description": "One no-go area, or one stretch of hard-exclusion ground, a design line's footprint enters: where\nalong the line, and how much of the footprint is in it. A line that enters one area twice touches\nit twice. The footprint is the channel's straight bottom width only, `footprint_width_m` wide,\ncentred on the line: the cut slopes and bend widening are not tested.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The no-go area's name; for hard-exclusion ground, the multiplier raster's path.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "The no-go area's kind; `hard_exclusion` for multiplier cells at or above 1e6.",
+          "type": "string"
+        },
+        "from": {
+          "description": "Design-line chainage where the footprint enters it.",
+          "$ref": "#/$defs/Chainage"
+        },
+        "to": {
+          "description": "Design-line chainage where the footprint leaves it.",
+          "$ref": "#/$defs/Chainage"
+        },
+        "area_m2": {
+          "description": "The area of the footprint inside it, m². A no-go area is sampled every [`TOUCH_STEP_M`]\nalong the line and [`TOUCH_ACROSS_M`] across it; hard-exclusion ground every half cell of\nthe raster both ways.",
+          "type": "number",
+          "format": "double"
+        },
+        "footprint_width_m": {
+          "description": "The width of the footprint tested, metres: the channel's straight bottom width only. The cut\nslopes and bend widening are not tested.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "from",
+        "to",
+        "area_m2",
+        "footprint_width_m"
+      ]
+    },
+    "RiverFollowingRecord": {
+      "description": "What the river-following line records about itself (spec OPT-4, section 6). The window optimiser\n(OPT-5) reads [`RiverFollowingRecord::permitted_stretches`] from it for its permitted ground.",
+      "type": "object",
+      "properties": {
+        "settings": {
+          "description": "The settings, every one as used."
+        },
+        "derived": {
+          "description": "The lengths worked out from the sizing.",
+          "$ref": "#/$defs/Derived"
+        },
+        "costed_on": {
+          "description": "`volume` (a ground model) or `plan_area` (none).",
+          "type": "string"
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedRecord"
+        },
+        "cut_throughs": {
+          "description": "Every cut-through candidate, in chainage order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CutThroughRecord"
+          }
+        },
+        "forced": {
+          "description": "The forced stretches of the delivered line, in chainage order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ForcedStretch"
+          }
+        },
+        "shift": {
+          "description": "The shift, when it ran.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShiftRecord"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "elements": {
+          "description": "The delivered line's elements.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ElementRecord"
+          }
+        },
+        "checks": {
+          "$ref": "#/$defs/RiverChecks"
+        },
+        "low_line_mismatch": {
+          "description": "Where the river polygon and the ground's low line disagree (with a DEM).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LowLineMismatch"
+          }
+        },
+        "warnings": {
+          "description": "Warnings in words.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "settings",
+        "derived",
+        "costed_on",
+        "seed",
+        "cut_throughs",
+        "forced",
+        "elements",
+        "checks",
+        "low_line_mismatch",
+        "warnings"
+      ]
+    },
+    "Derived": {
+      "description": "The lengths the method used, worked out from the sizing stage and the settings. The line\nrecords them, so a reader sees that each came from R_min, the vessel or the bottom width.",
+      "type": "object",
+      "properties": {
+        "r_min_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "loa_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "bottom_width_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "seed_tolerance_m": {
+          "description": "The seed's tolerance to the centreline.",
+          "type": "number",
+          "format": "double"
+        },
+        "r_clip_m": {
+          "description": "The seed's least radius.",
+          "type": "number",
+          "format": "double"
+        },
+        "r_cut_m": {
+          "description": "The radius of a cut-through's arcs.",
+          "type": "number",
+          "format": "double"
+        },
+        "r_shift_m": {
+          "description": "The shift's radius limit.",
+          "type": "number",
+          "format": "double"
+        },
+        "min_straight_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "tight_reverse_r_m": {
+          "description": "Opposite arcs tighter than this need the minimum straight (2 R_min).",
+          "type": "number",
+          "format": "double"
+        },
+        "seed_presmooth_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "seed_step_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "curve_threshold_per_m": {
+          "description": "A bend of the river curves at least this much, 1/m (1 / 8 R_min).",
+          "type": "number",
+          "format": "double"
+        },
+        "cut_min_save_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "cut_through_room_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "off_river_min_m": {
+          "description": "A stretch of the line out of the river is recorded when at least this long (2 × LOA).",
+          "type": "number",
+          "format": "double"
+        },
+        "check_chord_m": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "r_min_m",
+        "loa_m",
+        "bottom_width_m",
+        "seed_tolerance_m",
+        "r_clip_m",
+        "r_cut_m",
+        "r_shift_m",
+        "min_straight_m",
+        "tight_reverse_r_m",
+        "seed_presmooth_m",
+        "seed_step_m",
+        "curve_threshold_per_m",
+        "cut_min_save_m",
+        "cut_through_room_m",
+        "off_river_min_m",
+        "check_chord_m"
+      ]
+    },
+    "SeedRecord": {
+      "description": "The seed, as the line records it.",
+      "type": "object",
+      "properties": {
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ElementRecord"
+          }
+        },
+        "element_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "arc_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "least_radius_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "gap_m": {
+          "description": "The largest gap from the river centreline (smoothed) outside the tight bends, m.",
+          "type": "number",
+          "format": "double"
+        },
+        "gap_all_m": {
+          "description": "The largest gap anywhere, the tight bends too, m.",
+          "type": "number",
+          "format": "double"
+        },
+        "passes": {
+          "description": "Refinement passes, and whether the gap outside the tight bends is within the tolerance.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "settled": {
+          "type": "boolean"
+        },
+        "bends": {
+          "description": "Each bend: its arc, its radius, its gap to the centreline, and whether it is a tight bend\nheld at the seed's least radius.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BendRecord"
+          }
+        }
+      },
+      "required": [
+        "elements",
+        "element_count",
+        "arc_count",
+        "gap_m",
+        "gap_all_m",
+        "passes",
+        "settled",
+        "bends"
+      ]
+    },
+    "ElementRecord": {
+      "description": "One element of a line: a straight or an arc.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "`straight` or `arc`.",
+          "type": "string"
+        },
+        "start": {
+          "description": "Design-line chainage of its start, m.",
+          "$ref": "#/$defs/Chainage"
+        },
+        "length_m": {
+          "description": "Its length, m.",
+          "type": "number",
+          "format": "double"
+        },
+        "radius_m": {
+          "description": "Its radius, m; null for a straight.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "hand": {
+          "description": "`left`, `right`, or null for a straight.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start_point": {
+          "description": "Its start point and heading (degrees counter-clockwise from +x).",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "start_heading_deg": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "kind",
+        "start",
+        "length_m",
+        "start_point",
+        "start_heading_deg"
+      ]
+    },
+    "BendRecord": {
+      "description": "One bend of the seed, for the app's list.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "Seed chainage of the arc, from and to.",
+          "$ref": "#/$defs/Chainage"
+        },
+        "to": {
+          "$ref": "#/$defs/Chainage"
+        },
+        "radius_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "hand": {
+          "description": "`left` or `right`.",
+          "type": "string"
+        },
+        "gap_m": {
+          "description": "The largest gap of the line from the centreline round the bend, m.",
+          "type": "number",
+          "format": "double"
+        },
+        "tight": {
+          "description": "Held at the seed's least radius because the river is tighter (or moved to hold the minimum\nstraight).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "radius_m",
+        "hand",
+        "gap_m",
+        "tight"
+      ]
+    },
+    "CutThroughRecord": {
+      "description": "A cut-through candidate, accepted or refused, with both sets of numbers.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "A stable id from the river chainage of its two ends, to 100 m: `cut-AAAAA-BBBBB` in\nhectometres. A force list names it.",
+          "type": "string"
+        },
+        "seed_from": {
+          "description": "Seed chainage of its two ends.",
+          "$ref": "#/$defs/Chainage"
+        },
+        "seed_to": {
+          "$ref": "#/$defs/Chainage"
+        },
+        "river_from": {
+          "description": "River chainage of its two ends.",
+          "$ref": "#/$defs/Chainage"
+        },
+        "river_to": {
+          "$ref": "#/$defs/Chainage"
+        },
+        "stay": {
+          "description": "Staying in the river over the stretch.",
+          "$ref": "#/$defs/Numbers"
+        },
+        "options": {
+          "description": "The radii tried: the cut-through radius, then wider ones.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CutOptionRecord"
+          }
+        },
+        "offered": {
+          "description": "The option offered (an index into `options`).",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "passes": {
+          "description": "True when the offered option passes the rule.",
+          "type": "boolean"
+        },
+        "accepted": {
+          "type": "boolean"
+        },
+        "decided_by": {
+          "description": "`rule`, `forced on` or `forced off`.",
+          "type": "string"
+        },
+        "refused_because": {
+          "description": "Why it was not taken, in words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "Design-line chainage of the cut, when accepted.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Chainage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Chainage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "seed_from",
+        "seed_to",
+        "river_from",
+        "river_to",
+        "stay",
+        "options",
+        "offered",
+        "passes",
+        "accepted",
+        "decided_by"
+      ]
+    },
+    "Numbers": {
+      "description": "The numbers of one way through a stretch (staying in the river, or a cut-through).",
+      "type": "object",
+      "properties": {
+        "length_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "wet_m3": {
+          "description": "Dredge (cut below the water level), m³.",
+          "type": "number",
+          "format": "double"
+        },
+        "dry_m3": {
+          "description": "Dry cut, m³.",
+          "type": "number",
+          "format": "double"
+        },
+        "plain_m3": {
+          "description": "Wet and dry, m³.",
+          "type": "number",
+          "format": "double"
+        },
+        "cost": {
+          "description": "The weighted cost, as the scorer weighs it.",
+          "type": "number",
+          "format": "double"
+        },
+        "land_m2": {
+          "description": "The channel's water surface outside the river polygon, m².",
+          "type": "number",
+          "format": "double"
+        },
+        "face_max_m": {
+          "description": "The tallest cut face above the water, m.",
+          "type": "number",
+          "format": "double"
+        },
+        "stations_over_face": {
+          "description": "Stations whose face is over `face_max_m` of the settings.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "length_m",
+        "wet_m3",
+        "dry_m3",
+        "plain_m3",
+        "cost",
+        "land_m2",
+        "face_max_m",
+        "stations_over_face"
+      ]
+    },
+    "CutOptionRecord": {
+      "description": "One radius a cut-through was tried at.",
+      "type": "object",
+      "properties": {
+        "radius_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "length_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "saved_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "ratio": {
+          "description": "The river stretch's length over the cut's.",
+          "type": "number",
+          "format": "double"
+        },
+        "numbers": {
+          "$ref": "#/$defs/Numbers"
+        },
+        "line": {
+          "description": "The cut's centre line, for the map.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      },
+      "required": [
+        "radius_m",
+        "length_m",
+        "saved_m",
+        "ratio",
+        "numbers",
+        "line"
+      ]
+    },
+    "ForcedStretch": {
+      "description": "A stretch of the line the river forces: a bend tighter than the seed may follow, or a\nstretch out of the river not chosen as a cut-through.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "A stable name: `forced-` and the river chainage of its middle, to 100 m.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "`tight_bend`: the river is tighter than R_min allows; `straight`: the seed left the river\nto hold the minimum straight between opposite arcs; `off_river`: the line's centre is out\nof the river (with the margin) for at least `off_river_min_m`.",
+          "type": "string"
+        },
+        "from": {
+          "description": "Design-line chainage, from and to.",
+          "$ref": "#/$defs/Chainage"
+        },
+        "to": {
+          "$ref": "#/$defs/Chainage"
+        },
+        "river_from": {
+          "description": "River chainage, from and to.",
+          "$ref": "#/$defs/Chainage"
+        },
+        "river_to": {
+          "$ref": "#/$defs/Chainage"
+        },
+        "river_radius_m": {
+          "description": "The river's tightest radius there (a tight bend), m.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "farthest_from_centreline_m": {
+          "description": "The farthest the line is from the river centreline in the stretch, m.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "from",
+        "to",
+        "river_from",
+        "river_to",
+        "farthest_from_centreline_m"
+      ]
+    },
+    "ShiftRecord": {
+      "description": "The sideways shift, as the line records it.",
+      "type": "object",
+      "properties": {
+        "station_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "offset_step_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "reach_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "max_slope": {
+          "type": "number",
+          "format": "double"
+        },
+        "offsets": {
+          "description": "The offset at each station, m (+ left).",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "cost_zero": {
+          "description": "The search cost at zero shift, and after.",
+          "type": "number",
+          "format": "double"
+        },
+        "cost": {
+          "type": "number",
+          "format": "double"
+        },
+        "largest_offset_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "mean_offset_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "share_moved": {
+          "description": "The share of stations moved by at least half an offset step.",
+          "type": "number",
+          "format": "double"
+        },
+        "closed": {
+          "description": "True when the end closed at zero offset and zero slope.",
+          "type": "boolean"
+        },
+        "refined_passes": {
+          "description": "The refinement's passes that moved the line.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "tracking_gap_m": {
+          "description": "The largest gap between the shifted line and the delivered arcs, m.",
+          "type": "number",
+          "format": "double"
+        },
+        "rebuilt": {
+          "description": "True when the shifted line was built again (the shift moved it and saved cost).",
+          "type": "boolean"
+        },
+        "tracked": {
+          "description": "True when it was built in exact 5 m steps, because its arcs missed it by more than the\ntolerance.",
+          "type": "boolean"
+        },
+        "held_stations": {
+          "description": "Stations where the shift was held at zero because the arcs could not follow it there.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "dropped": {
+          "description": "True when the shift was not delivered: its arcs could not follow it even held.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "station_m",
+        "offset_step_m",
+        "reach_m",
+        "max_slope",
+        "offsets",
+        "cost_zero",
+        "cost",
+        "largest_offset_m",
+        "mean_offset_m",
+        "share_moved",
+        "closed",
+        "refined_passes",
+        "tracking_gap_m",
+        "rebuilt",
+        "tracked",
+        "held_stations",
+        "dropped"
+      ]
+    },
+    "RiverChecks": {
+      "description": "The checks of section 7, each read from the line and the polygon.",
+      "type": "object",
+      "properties": {
+        "tangency_max_rad": {
+          "description": "The largest heading jump at an element join, rad.",
+          "type": "number",
+          "format": "double"
+        },
+        "short_reversals": {
+          "description": "Opposite arcs either tighter than 2 R_min with a straight shorter than the minimum:\n`[chainage, straight length]`.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "off_river_unexplained": {
+          "description": "Stretches out of the river (with the margin) at least `off_river_min_m` long that no\naccepted cut-through or forced stretch holds: `[from, to]` chainage. Empty: the check\npasses. Null when the design has no river polygon.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "self_crossing": {
+          "description": "The line crosses itself.",
+          "type": "boolean"
+        },
+        "largest_from_centreline_m": {
+          "description": "The largest and the mean distance of the line from the river centreline, m.",
+          "type": "number",
+          "format": "double"
+        },
+        "mean_from_centreline_m": {
+          "type": "number",
+          "format": "double"
+        },
+        "share_outside": {
+          "description": "The share of the line's length whose centre is out of the river (with the margin).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "tracking_gap_ok": {
+          "description": "The tracking gap within the tolerance.",
+          "type": "boolean"
+        },
+        "force_unmatched": {
+          "description": "Forced ids that matched no candidate.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ok": {
+          "description": "Every check passes.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tangency_max_rad",
+        "short_reversals",
+        "self_crossing",
+        "largest_from_centreline_m",
+        "mean_from_centreline_m",
+        "tracking_gap_ok",
+        "force_unmatched",
+        "ok"
+      ]
+    },
+    "LowLineMismatch": {
+      "description": "The data check: stretches where the river polygon's middle and the ground's low line are more\nthan half a bottom width apart (spec 8). A warning, never a move of the line.",
+      "type": "object",
+      "properties": {
+        "river_from": {
+          "description": "River chainage, from and to.",
+          "$ref": "#/$defs/Chainage"
+        },
+        "river_to": {
+          "$ref": "#/$defs/Chainage"
+        },
+        "largest_m": {
+          "description": "The largest distance between the two, m.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "river_from",
+        "river_to",
+        "largest_m"
+      ]
+    }
+  }
+}

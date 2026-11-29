@@ -78,5 +78,5 @@ stage contracts). The standard's fields are chosen so these can come without a n
 
 ## Open question
 
-How the 3D bridges now being built (the bridges lane) fit this standard: their data should be
-written as `kind: bridge` structures. The coordinator settles it with that lane.
+How the 3D bridges now being built fit this standard: their data should be written as
+`kind: bridge` structures. This is settled with the bridges work.

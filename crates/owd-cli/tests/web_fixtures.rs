@@ -14,6 +14,8 @@
 //!
 //! Label: property
 
+mod common;
+
 use owd_core::geom::Pt;
 use owd_core::synthetic::{RiverParams, synthetic_river};
 use serde_json::{Value, json};
@@ -25,6 +27,8 @@ use tiff::encoder::{Compression, TiffEncoder, colortype};
 use tiff::tags::Tag;
 
 const SHIFT: Pt = [500_000.0, 600_000.0];
+/// The example's weir sites, a CSV written beside the fixtures while they are built.
+const SITES: &str = "weir-sites.csv";
 const UTM30: &str = r#","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 
 /// A short river, so the pool search stays under a minute in a browser.
@@ -118,6 +122,7 @@ fn build(dir: &Path, name: &str, title: &str, steps: &[&[&str]], stale: bool) {
     let (c, p) = river_inputs(dir);
     let doc = dir.join(name).to_str().unwrap().to_string();
     let dem = dir.join("river-dem.tif").to_str().unwrap().to_string();
+    let sites = dir.join(SITES).to_str().unwrap().to_string();
     let _ = std::fs::remove_file(&doc);
     owd(&["new", &doc, "--title", title, "--date", "2026-10-21"]);
     owd(&[
@@ -148,11 +153,11 @@ fn build(dir: &Path, name: &str, title: &str, steps: &[&[&str]], stale: bool) {
     ]);
     for s in steps {
         let mut args = vec![s[0], doc.as_str()];
-        args.extend(
-            s[1..]
-                .iter()
-                .map(|a| if *a == "@dem" { dem.as_str() } else { a }),
-        );
+        args.extend(s[1..].iter().map(|a| match *a {
+            "@dem" => dem.as_str(),
+            "@sites" => sites.as_str(),
+            _ => a,
+        }));
         owd(&args);
     }
     if stale {
@@ -208,15 +213,27 @@ fn write_the_web_fixtures() {
         ],
         true,
     );
-    // The example the web app opens: every stage is fresh, so a visitor sees results at once.
+    // The example the web app opens: every stage is fresh, so a visitor sees results at once. Its
+    // weir sites (spec 0029) are a candidate every 500 m of river, as OWD made them before, so the
+    // weir search has sites to search.
+    std::fs::write(
+        dir.join(SITES),
+        "id,river_km,use\nW1,0.5,candidate\nW2,1.0,candidate\nW3,1.5,candidate\n\
+         W4,2.0,candidate\nW5,2.5,candidate\nW6,3.0,candidate\n",
+    )
+    .unwrap();
     build(
         &dir,
         "river-example.owd",
         "Synthetic river: the example",
-        &[&["align", "--method", "rolling-circle"], &["volumes"]],
+        &[
+            &["align", "--method", "rolling-circle"],
+            &["volumes"],
+            &["import", "--weir-sites", "@sites"],
+        ],
         false,
     );
-    for f in ["centreline.geojson", "polygon.geojson"] {
+    for f in ["centreline.geojson", "polygon.geojson", SITES] {
         let _ = std::fs::remove_file(dir.join(f));
     }
 }
@@ -247,4 +264,12 @@ fn the_web_fixtures_hold_the_dem_they_name_and_validate() {
             .unwrap();
         assert!(status.success(), "{name} validates");
     }
+    // The example has weir sites (spec 0029), so its weir search, and a flood cost, can run.
+    // They are an option input (spec 0033): read the active option's run view.
+    let sites = common::read_view(dir.join("river-example.owd"))["inputs"]["weir_sites"].clone();
+    assert_eq!(
+        sites.as_array().map(Vec::len),
+        Some(6),
+        "the example's weir sites: {sites}"
+    );
 }

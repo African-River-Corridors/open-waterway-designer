@@ -1,6 +1,6 @@
 // The desktop adapter: the Tauri commands, unchanged.
 import { invoke } from "@tauri-apps/api/core";
-import type { Platform, ReachProgress } from "./types";
+import type { Platform, ReachProgress, StageProgress } from "./types";
 
 export const tauriPlatform: Platform = {
   kind: "tauri",
@@ -8,7 +8,7 @@ export const tauriPlatform: Platform = {
   // Outside the Tauri window (a browser, a test) these have nothing to listen to and reject.
   onProgress: async (handler) => {
     const { listen } = await import("@tauri-apps/api/event");
-    return listen<number>("stage-progress", (e) => handler(e.payload));
+    return listen<StageProgress>("stage-progress", (e) => handler(e.payload));
   },
   onReachProgress: async (handler) => {
     const { listen } = await import("@tauri-apps/api/event");

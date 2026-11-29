@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/African-River-Corridors/open-waterway-designer/schema/owd-structures-layer.schema.json",
+  "title": "OWD Structures Layer standard 1.0",
+  "description": "One layer file of structures (bridges, quays, control structures, navigation aids, transshipment points and others) for a waterway study, as a GeoJSON FeatureCollection. The standard is docs/standards/structures-layer.md. A member this schema does not name is allowed, and a tool that reads the file keeps it when it writes the file again.",
+  "type": "object",
+  "required": ["type", "owd_structures_layer", "features"],
+  "properties": {
+    "type": { "const": "FeatureCollection" },
+    "owd_structures_layer": {
+      "description": "The version of the standard the file follows.",
+      "const": "1.0"
+    },
+    "crs": {
+      "description": "Optional. The CRS of every position, as in GeoJSON 2008: WGS 84 (EPSG:4326, the default when absent) or a WGS 84 / UTM zone (EPSG:326xx or 327xx).",
+      "type": "object",
+      "required": ["type", "properties"],
+      "properties": {
+        "type": { "const": "name" },
+        "properties": {
+          "type": "object",
+          "required": ["name"],
+          "properties": { "name": { "type": "string", "minLength": 1 } }
+        }
+      }
+    },
+    "features": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/structure" }
+    }
+  },
+  "$defs": {
+    "position": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 3,
+      "items": { "type": "number" }
+    },
+    "line": {
+      "type": "array",
+      "minItems": 2,
+      "items": { "$ref": "#/$defs/position" }
+    },
+    "point_geometry": {
+      "type": "object",
+      "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "Point" },
+        "coordinates": { "$ref": "#/$defs/position" }
+      }
+    },
+    "line_geometry": {
+      "type": "object",
+      "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "LineString" },
+        "coordinates": { "$ref": "#/$defs/line" }
+      }
+    },
+    "polygon_geometry": {
+      "type": "object",
+      "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "Polygon" },
+        "coordinates": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 4,
+            "items": { "$ref": "#/$defs/position" }
+          }
+        }
+      }
+    },
+    "positive_metres": { "type": "number", "minimum": 0 },
+    "structure": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "properties": {
+        "type": { "const": "Feature" },
+        "id": { "type": "string", "minLength": 1 },
+        "geometry": {
+          "description": "A point (with properties.heading_deg), a line (a bridge axis, a quay face) or a footprint polygon.",
+          "oneOf": [
+            { "$ref": "#/$defs/point_geometry" },
+            { "$ref": "#/$defs/line_geometry" },
+            { "$ref": "#/$defs/polygon_geometry" }
+          ]
+        },
+        "properties": { "$ref": "#/$defs/structure_properties" }
+      }
+    },
+    "structure_properties": {
+      "type": "object",
+      "required": ["id", "name", "kind", "status", "source", "checked"],
+      "properties": {
+        "id": {
+          "description": "The structure's key, unique in the file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "kind": {
+          "description": "control_structure: an existing weir, lock, barrage or culvert.",
+          "enum": ["bridge", "quay", "control_structure", "navigation_aid", "transshipment_point", "other"]
+        },
+        "status": { "enum": ["existing", "proposed"] },
+        "heading_deg": {
+          "description": "Optional. The direction of the structure's long axis, degrees clockwise from north. For a point; a line has its own.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360
+        },
+        "level_m": {
+          "description": "Optional. The level of its top where it has one (a bridge deck, a quay top, a crest), metres in the design's vertical datum.",
+          "type": "number"
+        },
+        "model": {
+          "description": "Optional. A glTF file (.glb or .gltf) in the project's models/ folder, its path from the layer file's folder.",
+          "type": "object",
+          "required": ["path"],
+          "properties": {
+            "path": { "type": "string", "minLength": 1 },
+            "at": {
+              "description": "Optional. The insertion point of the model's origin, in the file's CRS. Absent: the point, the middle of the line or the centre of the footprint.",
+              "$ref": "#/$defs/position"
+            },
+            "heading_deg": {
+              "description": "Optional. The turn of the model about its up axis, degrees clockwise from north. Absent: the structure's heading.",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 360
+            },
+            "scale": {
+              "description": "Optional. Model units to metres. Absent: 1 (glTF is in metres).",
+              "type": "number",
+              "minimum": 0
+            },
+            "base_m": {
+              "description": "Optional. The level of the model's origin, metres. Absent: the ground.",
+              "type": "number"
+            },
+            "sha256": {
+              "description": "Optional. The SHA-256 of the model file, 64 hex characters.",
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        },
+        "dimensions": {
+          "description": "Optional. The size of the structure, metres. A bridge may give its span and its clearance above a stated level.",
+          "type": "object",
+          "properties": {
+            "length_m": { "$ref": "#/$defs/positive_metres" },
+            "width_m": { "$ref": "#/$defs/positive_metres" },
+            "height_m": { "$ref": "#/$defs/positive_metres" },
+            "span_m": { "$ref": "#/$defs/positive_metres" },
+            "clearance_m": { "$ref": "#/$defs/positive_metres" },
+            "clearance_above": {
+              "description": "The level the clearance is measured from, in words (for example \"high navigable water level, 12.40 m\").",
+              "type": "string"
+            }
+          }
+        },
+        "source": {
+          "description": "Where the data came from, and its date (YYYY-MM-DD).",
+          "type": "object",
+          "required": ["name"],
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "date": { "type": "string" }
+          }
+        },
+        "checked": {
+          "description": "Always false in version 1.0: OWD shows the structure; it does not check it.",
+          "const": false
+        }
+      }
+    }
+  }
+}

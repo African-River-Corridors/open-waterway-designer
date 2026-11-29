@@ -14,12 +14,20 @@ export interface ReachProgress {
   what: string;
 }
 
+/** How far a running stage has got: the terrain points read from the DEM, those taken from the terrain
+ * kept from an earlier run (spec 0034), and the engine's line to show (empty before the first read). */
+export interface StageProgress {
+  read: number;
+  kept: number;
+  line: string;
+}
+
 export interface Platform {
   kind: "tauri" | "web";
   /** Run one command. Rejects with the session's reason as a string. */
   call<T>(command: string, args?: Record<string, unknown>): Promise<T>;
-  /** The terrain reads a running stage has made so far. Resolves to an unsubscribe. */
-  onProgress(handler: (samples: number) => void): Promise<() => void>;
+  /** How far a running stage has got. Resolves to an unsubscribe. */
+  onProgress(handler: (p: StageProgress) => void): Promise<() => void>;
   /** Progress of the network step that is running (route, inputs, level, DEM). Resolves to an unsubscribe. */
   onReachProgress(handler: (p: ReachProgress) => void): Promise<() => void>;
   /** Files dropped on the window. Resolves to an unsubscribe. */

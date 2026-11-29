@@ -65,7 +65,8 @@ fn every_key_but_owd_project_is_optional() {
             "water_pools",
             "buildings",
             "points_of_interest",
-            "settlements"
+            "settlements",
+            "roads"
         ]
     );
     // A file with a byte-order mark, as some editors on Windows write, still reads.

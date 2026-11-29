@@ -185,6 +185,18 @@ impl Session {
         if let Some(v) = doc.pointer_mut("/inputs/bed_model/points") {
             turn_points(v, len);
         }
+        // The engineer's weir sites (spec 0029) are river chainages, kept in river order.
+        if let Some(sites) = doc
+            .pointer_mut("/inputs/weir_sites")
+            .and_then(Value::as_array_mut)
+        {
+            for s in sites.iter_mut() {
+                if let Some(c) = s["chainage_m"].as_f64() {
+                    s["chainage_m"] = json!(len - c);
+                }
+            }
+            sites.reverse();
+        }
         if let Some(v) = doc.pointer_mut("/inputs/waterway_reaches") {
             turn_stretches(v, "start_m", "end_m", len);
         }

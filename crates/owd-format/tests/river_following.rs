@@ -81,24 +81,27 @@ fn run(i: &AlignmentIn, terrain: Option<TerrainSampler>) -> DesignLine {
     alignment(i, terrain).unwrap()
 }
 
+/// The tests below take their R_min from `sized`: 4, 3 and 2 x LOA at quality A, B and C (PIANC
+/// WG 141 Table 5.7), and the bend widening at R_min at least c x LOA^2 / R_min, capped at LOA
+/// (5.3.3: c 0.6 at A, 0.5 at B and C). The channel is wider than the beam and deeper than the
+/// draught (2.5 m).
 #[test]
 fn sizes_of_the_test_vessels() {
-    for (loa, q) in [
-        (75.0, "A"),
-        (75.0, "B"),
-        (75.0, "C"),
-        (50.0, "C"),
-        (90.0, "A"),
-        (90.0, "C"),
+    for (loa, q, k, c) in [
+        (75.0, "A", 4.0, 0.6),
+        (75.0, "B", 3.0, 0.5),
+        (75.0, "C", 2.0, 0.5),
+        (50.0, "C", 2.0, 0.5),
+        (90.0, "A", 4.0, 0.6),
+        (90.0, "C", 2.0, 0.5),
     ] {
         let s = sized(loa, 11.4, q);
-        eprintln!(
-            "LOA {loa} quality {q}: R_min {} bottom {} depth {} widening {}",
-            s.min_bend_radius_m,
-            s.bottom_width_straight_m,
-            s.design_depth_m,
-            s.bend_widening_at_rmin_m
-        );
+        let at = format!("LOA {loa} quality {q}: {s:?}");
+        assert!((s.min_bend_radius_m - k * loa).abs() < 1e-9, "{at}");
+        let widening = (c * loa * loa / s.min_bend_radius_m).min(loa);
+        assert!(s.bend_widening_at_rmin_m >= widening - 1e-9, "{at}");
+        assert!(s.bottom_width_straight_m > 11.4, "{at}");
+        assert!(s.design_depth_m > 2.5, "{at}");
     }
 }
 

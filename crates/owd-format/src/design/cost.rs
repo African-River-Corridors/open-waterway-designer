@@ -224,6 +224,11 @@ pub struct CostIn {
     pub stations: Vec<CostStation>,
     /// True when the volumes stage is fresh: nothing it read has changed since it ran.
     pub volumes_fresh: bool,
+    /// True when the volumes by reach are the mean of the walks at every place of the stations (the
+    /// stored totals have `sampling`). The stations are then one walk: they spread a reach's haul
+    /// along it and do not add up to it. False: they add up to it, as before.
+    #[serde(default)]
+    pub every_place: bool,
     /// The rates table, if the run has one.
     #[serde(default)]
     pub rates: Option<RatesTable>,
@@ -247,7 +252,8 @@ pub struct ReachCost {
     pub from: Chainage,
     /// Design-line chainage where it ends.
     pub to: Chainage,
-    /// The reach's cut times its haul distance, summed station by station, m³·km.
+    /// The reach's cut times its haul distance, m³·km: summed station by station, and with the
+    /// volumes at every place scaled to the reach's cut.
     pub haul_m3_km: f64,
     pub items: CostItems,
     /// The output level this figure reached; set by the design measures stage (ticket 17).
@@ -297,7 +303,7 @@ fn items(d: f64, x: f64, p: f64, h: f64, currency: &str) -> CostItems {
 /// volumes by reach are stored), `COST_RATE_MISSING` (a rate, or a reach's haul distance, is not
 /// given), `COST_HAUL_UNCOVERED` (a station's chainage that no haul distance covers; at it),
 /// `COST_MIXED_CURRENCY`, `COST_RATE_INVALID`, and `COST_VOLUMES_INCONSISTENT` (the stations do not
-/// add up to the volumes by reach).
+/// add up to the volumes by reach, where they must: see [`CostIn::every_place`]).
 pub fn cost(input: &CostIn) -> Result<Cost, StageError> {
     let rates = input.rates.as_ref().ok_or_else(|| {
         refuse(
@@ -377,7 +383,16 @@ pub fn cost(input: &CostIn) -> Result<Cost, StageError> {
             haul_m3_km += v * rates.haul_km_at(Chainage(st.chainage_m))?;
         }
         let r_weighted = r.weighted_dredge_m3.unwrap_or(0.0) + r.weighted_excav_m3.unwrap_or(0.0);
-        if weighted && (weighted_m3 - r_weighted).abs() > 1e-9 * r_weighted.abs().max(1.0) {
+        if input.every_place {
+            // The stations are one walk of the walks the reach is the mean of: they place the
+            // reach's cut along it, and the reach gives how much there is.
+            haul_m3_km = if cut_m3 > 0.0 {
+                haul_m3_km * r.total_m3 / cut_m3
+            } else {
+                let mid = Chainage(0.5 * (r.from.0 + r.to.0));
+                r.total_m3 * rates.haul_km_at(mid)?
+            };
+        } else if weighted && (weighted_m3 - r_weighted).abs() > 1e-9 * r_weighted.abs().max(1.0) {
             return Err(inconsistent(format!(
                 "the stations of the reach from {} m to {} m hold {weighted_m3} weighted m³ but \
                  the reach holds {r_weighted}: run the volumes stage again",
@@ -385,7 +400,7 @@ pub fn cost(input: &CostIn) -> Result<Cost, StageError> {
             ))
             .at(r.from));
         }
-        if (cut_m3 - r.total_m3).abs() > 1e-9 * r.total_m3.abs().max(1.0) {
+        if !input.every_place && (cut_m3 - r.total_m3).abs() > 1e-9 * r.total_m3.abs().max(1.0) {
             return Err(refuse(
                 "COST_VOLUMES_INCONSISTENT",
                 format!(
@@ -504,6 +519,9 @@ impl Session {
             stations,
             volumes_fresh: self.stage_status(super::Stage::Volumes)
                 == super::session::StageStatus::Fresh,
+            every_place: sections["totals"]
+                .get("sampling")
+                .is_some_and(|v| !v.is_null()),
             rates: self.rates()?,
         })
     }

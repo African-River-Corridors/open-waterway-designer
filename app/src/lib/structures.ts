@@ -3,6 +3,7 @@
 // which the engine makes in this browser from the DEM in memory. Nothing here is kept in the design file.
 import type * as GeoJSON from "geojson";
 import type { LonLat, MapStructures, ModelPart, PoolReach, WaterAt, WeirSite } from "./api";
+import { boxOf, joinBoxes, type Box } from "./legend.ts";
 
 /** What every name of the block model carries. */
 export const PLACEHOLDER_NOTE = "placeholder model, not a design";
@@ -30,8 +31,14 @@ const m1 = (v: number) => v.toFixed(1);
 /** A chainage in kilometres, to 100 m: "km 110.3". */
 export const km = (chainage_m: number) => `km ${(chainage_m / 1000).toFixed(1)}`;
 
-/** The label of a weir: its number, where it is, the pool level it holds (upstream) and its lift. */
-export const weirLabel = (w: WeirSite) => `Weir ${w.number} · ${km(w.chainage_m)} · pool ${m1(w.upstream_level_m)} m · lift ${m1(w.lift_m)} m`;
+/** The label of a weir, as the session words it (spec 0029): its number, site id, river km and lift. */
+export const weirLabel = (w: WeirSite) => w.label;
+/** The engineer's weir sites that hold no weir: the map shows each as a small hollow mark with its id. */
+export const unusedSites = (s: MapStructures | null) => (s?.sites ?? []).filter((x) => !x.used);
+/** The box round all the structures layer draws: the weirs, their blocks and the site marks that hold no weir.
+ * The legend lists the layer when this box meets the view, so a design with sites alone has its legend. */
+export const structuresBox = (s: MapStructures | null): Box | null =>
+  joinBoxes([boxOf(s?.weirs.map((w) => w.position)), boxOf(partFeatures(s).map((f) => (f.geometry as GeoJSON.Polygon).coordinates)), boxOf(unusedSites(s).map((x) => x.position))]);
 /** The label of a pool, at the middle of its reach. */
 export const poolLabel = (p: PoolReach) => `Pool ${p.number} · ${m1(p.level_m)} m`;
 /** What a click on the pool water reads. */
@@ -45,11 +52,12 @@ export function stepsCheck(s: MapStructures | null): { text: string; ok: boolean
   return { text: `${n(steps, "level step", "level steps")}, ${n(weirs, "weir drawn", "weirs drawn")}`, ok: steps === weirs };
 }
 
-/** Where the water level changes at a weir, in words, for its card. The model has one site on the
- * design line: the level steps on the line across the design line there, and a bypassed river loop
- * the line has left is not modelled apart from it. */
+/** Where the water level changes at a weir, in words, for its card (spec 0050): on the design line at the
+ * lock, on the river at the weir. The pool water on the map still takes the level of the nearest point of
+ * the design line, so a bypassed loop's water is not drawn apart from it. */
 export function levelChangeText(w: WeirSite): string {
-  return `The water level steps from ${m1(w.downstream_level_m)} m to ${m1(w.upstream_level_m)} m on the line across the design line at ${km(w.chainage_m)}. Water away from the design line takes the level of its nearest point of the line, so a river loop the line has left (a bypassed meander) is not modelled apart: its water steps on the same line.`;
+  const cut = w.cut_through ? " The lock stands in a cut-through and the weir on the bypassed loop: the loop holds the upper pool behind its weir." : "";
+  return `The water level steps from ${m1(w.downstream_level_m)} m to ${m1(w.upstream_level_m)} m: on the design line at the lock, ${km(w.lock_chainage_m)}, and on the river at the weir, river km ${w.weir_river_km.toFixed(1)}.${cut} The pool water on the map takes the level of the nearest point of the design line, so the water of a river loop the line has left (a bypassed meander) is not drawn apart from it.`;
 }
 
 /** The lock chamber's size in words, or why there is no lock. */
@@ -61,9 +69,15 @@ export function chamberText(s: MapStructures): string {
 
 const feature = (geometry: GeoJSON.Geometry, properties: GeoJSON.GeoJsonProperties): GeoJSON.Feature => ({ type: "Feature", geometry, properties });
 
-/** The blocks of every weir and lock, flat: what the 2D map draws. */
+/** The blocks of every weir and lock, flat: what the 2D map draws. A site that does not fit (spec 0050) is
+ * marked `warn`, for the warning colour. */
 export function partFeatures(s: MapStructures | null): GeoJSON.Feature[] {
-  return (s?.weirs ?? []).flatMap((w) => w.parts.map((p) => feature({ type: "Polygon", coordinates: [p.ring] }, { weir: w.number, kind: p.kind })));
+  return (s?.weirs ?? []).flatMap((w) => w.parts.map((p) => feature({ type: "Polygon", coordinates: [p.ring] }, { weir: w.number, kind: p.kind, warn: !!w.warning })));
+}
+
+/** At a cut-through, the thin line from each lock to its weir on the loop (spec 0050). */
+export function linkFeatures(s: MapStructures | null): GeoJSON.Feature[] {
+  return (s?.weirs ?? []).filter((w) => w.link && w.link.length > 1).map((w) => feature({ type: "LineString", coordinates: w.link as LonLat[] }, { weir: w.number }));
 }
 
 /** Each pool's reach of the design line. */

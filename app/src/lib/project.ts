@@ -163,7 +163,7 @@ export type ItemState = "loaded" | "found" | "changed" | "set" | "missing" | "no
 export function itemState(key: string, path: string | null, there: boolean, inDesign: boolean, demChanged = false): ItemState {
   if (!path) return "none";
   if (!there) return "missing";
-  if ((key === "dem" || key === "buildings" || key === "points_of_interest" || key === "settlements") && demChanged) return "changed";
+  if ((key === "dem" || key === "buildings" || key === "points_of_interest" || key === "settlements" || key === "roads") && demChanged) return "changed";
   if (!inDesign) return "found";
   return key === "water_pools" ? "set" : "loaded";
 }

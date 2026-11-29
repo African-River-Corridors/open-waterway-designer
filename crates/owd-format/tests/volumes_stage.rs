@@ -72,6 +72,7 @@ fn water(pools: Vec<Pool>) -> WaterIn {
         pools,
         beyond_pools: Default::default(),
         step_m: 20.0,
+        locks: vec![],
     }
 }
 
@@ -118,8 +119,13 @@ fn a_prism_in_a_flat_raster_has_the_volume_worked_by_hand() {
         assert_eq!(st.excav_area_m2, 0.0, "all under water");
         assert_eq!(st.water_level_m, WATER_M);
     }
-    let n = out.stations.len() as f64;
-    assert!(close(out.totals.dredge_m3, n * area * out.station_m));
+    // The totals read a section every metre and count the line's own 2 km. Every walk reads the
+    // same, so the band is nothing.
+    assert!(close(out.totals.dredge_m3, 2000.0 * area));
+    let sampling = out.totals.sampling.as_ref().unwrap();
+    assert_eq!(sampling.walks, 25);
+    assert!(close(sampling.slice_m, 1.0));
+    assert!(sampling.band_m3.abs() <= 1e-9 * out.totals.dredge_m3);
     assert_eq!(out.totals.excav_m3, 0.0);
     assert_eq!(out.totals.stations, out.stations.len());
 }
@@ -307,7 +313,7 @@ fn a_station_with_part_of_its_section_off_the_raster_counts_and_is_not_refused()
             st.dredge_area_m2
         );
     }
-    assert!(close(out.totals.dredge_m3, 81.0 * area * out.station_m));
+    assert!(close(out.totals.dredge_m3, 2000.0 * area));
 }
 
 #[test]

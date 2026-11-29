@@ -12,6 +12,8 @@ use std::process::{Command, Output};
 use tiff::encoder::{TiffEncoder, colortype};
 use tiff::tags::Tag;
 
+mod common;
+
 const SHIFT: Pt = [500_000.0, 600_000.0];
 const UTM30: &str = r#","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 const LABEL: &str = "depth assumed, not measured";
@@ -141,7 +143,7 @@ fn build(name: &str) -> (PathBuf, String) {
 }
 
 fn read_doc(doc: &str) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(doc).unwrap()).unwrap()
+    common::read_view(doc)
 }
 
 fn volumes(doc: &str) -> Value {
@@ -185,12 +187,24 @@ fn a_straight_channel_with_a_known_depth_gives_the_hand_calculated_dredge() {
     );
     ok(&["bed", &doc, "--depth", "3", "--season", "dry"]);
     let row = volumes(&doc);
-    let stations = row["stations"].as_f64().unwrap();
-    let got = row["dredge_m3"].as_f64().unwrap() / (stations * 25.0);
+    // The volumes read a section every metre and count the line's own length.
+    let line = &read_doc(&doc)["stages"]["alignment"]["results"]["line"]["coordinates"];
+    let length: f64 = line
+        .as_array()
+        .unwrap()
+        .windows(2)
+        .map(|w| {
+            let (a, b) = (&w[0], &w[1]);
+            let dx = b[0].as_f64().unwrap() - a[0].as_f64().unwrap();
+            let dy = b[1].as_f64().unwrap() - a[1].as_f64().unwrap();
+            dx.hypot(dy)
+        })
+        .sum();
+    let got = row["dredge_m3"].as_f64().unwrap() / length;
     let want = expected_dredge_area(hb, depth);
     assert!(
         (got - want).abs() < 0.01 * want,
-        "dredge area per station {got} m2, by hand {want} m2 (hb {hb} m, design depth {depth} m)"
+        "dredge area per metre {got} m2, by hand {want} m2 (hb {hb} m, design depth {depth} m)"
     );
     assert_eq!(row["depth_basis"], LABEL);
 }

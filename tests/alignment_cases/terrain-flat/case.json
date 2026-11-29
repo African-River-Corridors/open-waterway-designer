@@ -28,7 +28,7 @@
   "expect": [
     {
       "name": "bottom_width_m",
-      "read": { "pointer": "/stages/sizing/results/bottom_width_straight_m" },
+      "read": { "pointer": "/options/0/stages/sizing/results/bottom_width_straight_m" },
       "value": 30.4,
       "class": "exact",
       "tolerance": { "absolute": 1e-9 },
@@ -36,7 +36,7 @@
     },
     {
       "name": "design_depth_m",
-      "read": { "pointer": "/stages/sizing/results/design_depth_m" },
+      "read": { "pointer": "/options/0/stages/sizing/results/design_depth_m" },
       "value": 3.25,
       "class": "exact",
       "tolerance": { "absolute": 1e-9 },
@@ -44,7 +44,7 @@
     },
     {
       "name": "dredge_m3",
-      "read": { "pointer": "/stages/volumes/results/dredge_m3" },
+      "read": { "pointer": "/options/0/stages/volumes/results/dredge_m3" },
       "value": 232960.0,
       "class": "outcome",
       "tolerance": { "relative": 0.02 },
@@ -52,7 +52,7 @@
     },
     {
       "name": "dry_cut_m3",
-      "read": { "pointer": "/stages/volumes/results/excav_m3" },
+      "read": { "pointer": "/options/0/stages/volumes/results/excav_m3" },
       "value": 0.0,
       "class": "outcome",
       "tolerance": { "absolute": 1.0 },
@@ -60,7 +60,7 @@
     },
     {
       "name": "tallest_face_m",
-      "read": { "pointer": "/stages/volumes/results/max_face_h_m" },
+      "read": { "pointer": "/options/0/stages/volumes/results/max_face_h_m" },
       "value": 0.0,
       "class": "outcome",
       "tolerance": { "absolute": 0.001 },

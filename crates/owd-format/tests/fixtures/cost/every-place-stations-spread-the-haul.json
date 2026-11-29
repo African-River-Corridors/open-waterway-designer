@@ -1,0 +1,162 @@
+{
+  "label": "Label: golden",
+  "why": "Volumes taken at every place of the stations: the reaches are the mean of the walks, and the stations, one walk, do not add up to them. Rates 10, 5, 2 USD per m3 and 1 USD per m3 km; 3 km for the run, 4 km from 200 to 500 m. Reach 0 to 500 m holds 1100 m3 of dredge; its stations hold 1.0 and 3.0 m2 (250 and 750 m3, 1000 in all). Its haul is the stations' 250 x 3 + 750 x 4 = 3750 m3 km, scaled to the reach's 1100 m3: 4125. Dredge 11000, disposal 2200, haul 4125; 17325. Reach 500 to 1000 m holds 100 m3 of dry cut and its stations none: the haul is 100 m3 at the reach's middle (750 m, 3 km), 300. Dry cut 500, disposal 200, haul 300; 1000. Totals 11000, 500, 2400, 4425; 18325.",
+  "input": {
+    "by_reach": [
+      {
+        "from": 0.0,
+        "to": 500.0,
+        "source": "given",
+        "stations": 2,
+        "dredge_m3": 1100.0,
+        "excav_m3": 0.0,
+        "total_m3": 1100.0
+      },
+      {
+        "from": 500.0,
+        "to": 1000.0,
+        "source": "given",
+        "stations": 2,
+        "dredge_m3": 0.0,
+        "excav_m3": 100.0,
+        "total_m3": 100.0
+      }
+    ],
+    "station_m": 250.0,
+    "stations": [
+      {
+        "chainage_m": 0.0,
+        "dredge_area_m2": 1.0,
+        "excav_area_m2": 0.0
+      },
+      {
+        "chainage_m": 250.0,
+        "dredge_area_m2": 3.0,
+        "excav_area_m2": 0.0
+      },
+      {
+        "chainage_m": 500.0,
+        "dredge_area_m2": 0.0,
+        "excav_area_m2": 0.0
+      },
+      {
+        "chainage_m": 750.0,
+        "dredge_area_m2": 0.0,
+        "excav_area_m2": 0.0
+      }
+    ],
+    "volumes_fresh": true,
+    "every_place": true,
+    "rates": {
+      "dredge_per_m3": {
+        "amount": 10.0,
+        "currency": "USD"
+      },
+      "dry_cut_per_m3": {
+        "amount": 5.0,
+        "currency": "USD"
+      },
+      "disposal_per_m3": {
+        "amount": 2.0,
+        "currency": "USD"
+      },
+      "haul_per_m3_km": {
+        "amount": 1.0,
+        "currency": "USD"
+      },
+      "haul_km": 3.0,
+      "haul_by_reach": [
+        {
+          "reach": {
+            "from": 200.0,
+            "to": 500.0
+          },
+          "km": 4.0
+        }
+      ]
+    }
+  },
+  "expect": {
+    "cost": {
+      "currency": "USD",
+      "by_reach": [
+        {
+          "from": 0.0,
+          "to": 500.0,
+          "haul_m3_km": 4125.0,
+          "items": {
+            "dredge": {
+              "amount": 11000.0,
+              "currency": "USD"
+            },
+            "dry_cut": {
+              "amount": 0.0,
+              "currency": "USD"
+            },
+            "disposal": {
+              "amount": 2200.0,
+              "currency": "USD"
+            },
+            "haul": {
+              "amount": 4125.0,
+              "currency": "USD"
+            },
+            "total": {
+              "amount": 17325.0,
+              "currency": "USD"
+            }
+          }
+        },
+        {
+          "from": 500.0,
+          "to": 1000.0,
+          "haul_m3_km": 300.0,
+          "items": {
+            "dredge": {
+              "amount": 0.0,
+              "currency": "USD"
+            },
+            "dry_cut": {
+              "amount": 500.0,
+              "currency": "USD"
+            },
+            "disposal": {
+              "amount": 200.0,
+              "currency": "USD"
+            },
+            "haul": {
+              "amount": 300.0,
+              "currency": "USD"
+            },
+            "total": {
+              "amount": 1000.0,
+              "currency": "USD"
+            }
+          }
+        }
+      ],
+      "totals": {
+        "dredge": {
+          "amount": 11000.0,
+          "currency": "USD"
+        },
+        "dry_cut": {
+          "amount": 500.0,
+          "currency": "USD"
+        },
+        "disposal": {
+          "amount": 2400.0,
+          "currency": "USD"
+        },
+        "haul": {
+          "amount": 4425.0,
+          "currency": "USD"
+        },
+        "total": {
+          "amount": 18325.0,
+          "currency": "USD"
+        }
+      }
+    }
+  }
+}

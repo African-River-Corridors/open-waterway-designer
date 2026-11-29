@@ -1,13 +1,17 @@
-//! The optimise stage's window method (OPT-5) on the `optimise_pools` example: a setting off by
-//! default that changes nothing when off, refused in plain words when wrong, and when on a design
-//! line made window by window that holds R_min, does not cross itself, is never dearer than the line
-//! it started from, records every window, and carries the pools of an earlier pool-lattice run.
+//! The window optimiser (OPT-5) on the `optimise_pools` example, run as the refine stage after the
+//! optimise stage (spec 0034): settings off by default, refused in plain words when wrong, and when
+//! run a design line made window by window that holds R_min, does not cross itself, is never dearer
+//! than the optimise stage's line it started from, records every window, and keeps the optimise
+//! stage's pools, its weirs as seams.
 //!
 //! Label: property
 
+use std::sync::OnceLock;
+
 use owd_core::geom::Pt;
-use owd_core::synthetic::{RiverParams, synthetic_river};
-use owd_format::design::{AlignMethod, OptimiseSettings, Role, Session, Stage, StageStatus};
+use owd_core::synthetic::{RiverParams, SyntheticRiver, synthetic_river};
+use owd_format::design::refine::WindowSettings;
+use owd_format::design::{AlignMethod, Role, Session, Stage, StageStatus};
 use owd_format::geotiff::Dem;
 use serde_json::{Value, json};
 
@@ -30,8 +34,40 @@ fn params() -> RiverParams {
     }
 }
 
+/// The river of the pull-request run: 1.6 km, one wave, its hill on the inside of the first bend.
+fn short_params() -> RiverParams {
+    RiverParams {
+        length_m: 1600.0,
+        wavelength_m: 1600.0,
+        amplitude_m: 80.0,
+        hill_at: [400.0, -40.0],
+        hill_height_m: 10.0,
+        hill_radius_m: 80.0,
+        ..RiverParams::default()
+    }
+}
+
+/// The synthetic river, built once for the file rather than on each call for the terrain.
+fn the_river() -> &'static SyntheticRiver {
+    static RIVER: OnceLock<SyntheticRiver> = OnceLock::new();
+    RIVER.get_or_init(|| synthetic_river(params()).unwrap())
+}
+
 fn terrain(xs: &[f64], ys: &[f64]) -> Vec<f64> {
-    let r = synthetic_river(params()).unwrap();
+    terrain_of(the_river(), xs, ys)
+}
+
+/// The short river's ground, its river made once (the search reads the ground many times).
+fn short_terrain(xs: &[f64], ys: &[f64]) -> Vec<f64> {
+    static RIVER: OnceLock<SyntheticRiver> = OnceLock::new();
+    terrain_of(
+        RIVER.get_or_init(|| synthetic_river(short_params()).unwrap()),
+        xs,
+        ys,
+    )
+}
+
+fn terrain_of(r: &SyntheticRiver, xs: &[f64], ys: &[f64]) -> Vec<f64> {
     xs.iter()
         .zip(ys)
         .map(|(&x, &y)| r.terrain(x - SHIFT[0], y - SHIFT[1]))
@@ -39,7 +75,11 @@ fn terrain(xs: &[f64], ys: &[f64]) -> Vec<f64> {
 }
 
 fn design() -> Session {
-    let r = synthetic_river(params()).unwrap();
+    design_of(params())
+}
+
+fn design_of(p: RiverParams) -> Session {
+    let r = synthetic_river(p).unwrap();
     let ring: Vec<Pt> = r.polygon.exterior.iter().map(shift).collect();
     let centre: Vec<Pt> = r.centreline.iter().map(shift).collect();
     let mut s = Session::new("Windows", "2026-11-26");
@@ -82,68 +122,125 @@ fn design() -> Session {
     s
 }
 
-/// A coarse window optimiser, so the test runs in seconds in a debug build.
+/// A coarse window optimiser, so the test runs in seconds in a debug build. No time limit on a
+/// window: the expansion cap bounds the search, so a loaded machine cannot change the result (a
+/// 600 s limit made a window time out in one of the two runs, and the runs then differed).
 fn coarse() -> Value {
     json!({
-        "method": "windows",
-        "length_weight": 2.0,
-        "windows": {
-            "n_heading": 32, "pitch_m": 16.0, "cell_m": 4.0, "n_radii": 6,
-            "search_rake_step_m": 4.0, "search_ds_m": 12.0,
-            "polish_spacings_m": [150.0, 300.0], "polish_station_m": 30.0,
-            "window_time_s": 600.0, "max_expand": 400000, "threads": 2,
-            "window_target_m": 1200.0, "window_min_m": 700.0,
-        },
+        "n_heading": 32, "pitch_m": 16.0, "cell_m": 4.0, "n_radii": 6,
+        "search_rake_step_m": 4.0, "search_ds_m": 12.0,
+        "polish_spacings_m": [150.0, 300.0], "polish_station_m": 30.0,
+        "max_expand": 400000, "threads": 2,
+        "window_target_m": 1200.0, "window_min_m": 700.0,
+    })
+}
+
+/// A coarse pool lattice with the length weight the window optimiser shares: the optimise stage the
+/// refine stage starts from. `sites` are candidate weir chainages (none: no weirs).
+fn lattice(sites: &[f64]) -> Value {
+    let mut v = json!({
+        "length_weight": 2.0, "lifts_m": [0.5], "terminal_min_level_m": 0.5,
+        "n_heading": 16, "pitch_m": 20.0, "cell_m": 5.0, "corridor_half_m": 180.0,
+        "rake_half_m": 80.0, "rake_step_m": 5.0, "ds_step_m": 10.0,
+    });
+    if !sites.is_empty() {
+        v["candidate_sites_m"] = json!(sites);
+    }
+    v
+}
+
+/// The optimise stage's line, the one the refine stage starts from.
+fn optimised_line(s: &Session) -> Vec<Pt> {
+    pts(&s.document()["stages"]["optimise"]["results"]["design_line"]["line"]["coordinates"])
+}
+
+fn pts(v: &Value) -> Vec<Pt> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|p| [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()])
+        .collect()
+}
+
+/// The pull-request twin of the run below: a 1.6 km river in windows of at most 1 km on a coarser
+/// lattice (one pass, one polish spacing), run once. The stage stores a line that holds R_min, has no
+/// short straight between opposite curves, does not cross itself and is never dearer. No time limit
+/// on a window, as in `coarse`: the expansion cap bounds the search.
+fn pr_sized() -> Value {
+    json!({
+        "n_heading": 32, "pitch_m": 16.0, "cell_m": 4.0, "n_radii": 4,
+        "search_rake_step_m": 4.0, "search_ds_m": 12.0, "second_pass": false,
+        "polish_spacings_m": [150.0], "polish_station_m": 30.0,
+        "max_expand": 200000, "threads": 2,
+        "window_target_m": 800.0, "window_min_m": 500.0, "window_max_m": 1000.0,
     })
 }
 
 #[test]
-fn the_method_is_lattice_by_default_and_the_window_settings_are_checked() {
+fn on_a_short_river_the_window_method_holds_the_four_guarantees() {
+    let mut s = design_of(short_params());
+    s.run_optimise(&lattice(&[]), Some(&short_terrain)).unwrap();
+    let start = optimised_line(&s);
+    s.run_refine(&pr_sized(), Some(&short_terrain)).unwrap();
+    assert_eq!(s.refine_status(), StageStatus::Fresh);
+    let res = &s.document()["stages"]["refine"]["results"];
+    let line = &res["design_line"];
+    assert_eq!(line["method"], json!("windows"));
+    let (c, d) = (&line["checks"], &line["details"]);
+    let windows = d["windows"].as_array().unwrap();
+    assert!(windows.len() >= 2, "{d}");
+    assert_eq!(c["radius_ok"], json!(true), "{c}");
+    assert_eq!(c["min_straight"]["short"], json!([]), "{c}");
+    assert_eq!(c["no_self_crossing"]["ok"], json!(true), "{c}");
+    let t = &d["totals"];
+    let (a, b) = (
+        t["start"]["cost"].as_f64().unwrap(),
+        t["result"]["cost"].as_f64().unwrap(),
+    );
+    assert!(b <= a * 1.005, "{a} -> {b}");
+    let got: Vec<Pt> = line["line"]["coordinates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()])
+        .collect();
+    assert!(dist(got[0], start[0]) < 1e-6);
+    assert!(dist(got[got.len() - 1], start[start.len() - 1]) < 1e-6);
+    let opened = Session::open(&s.to_text()).unwrap();
+    assert_eq!(opened.validate(), Vec::<String>::new());
+}
+
+#[test]
+fn the_refine_stage_is_off_by_default_and_its_settings_are_checked() {
     let s = design();
+    assert!(!s.refine_enabled());
     let mut t = s.clone();
-    t.set_optimise_settings(&json!({})).unwrap();
-    let st = &t.document()["stages"]["optimise"]["settings"];
-    assert!(st.get("method").is_none());
-    assert!(st.get("windows").is_none());
-    // Named at its default, still not written.
-    t.set_optimise_settings(&json!({"method": "lattice"}))
+    t.set_refine_settings(&json!({})).unwrap();
+    assert!(!t.refine_enabled());
+    // Every window setting is written, and the switch.
+    t.set_refine_settings(&json!({"window_target_m": 1200.0}))
         .unwrap();
+    let st = &t.document()["stages"]["refine"]["settings"];
+    assert_eq!(st["enabled"], json!(false));
+    assert_eq!(st["window_target_m"], json!(1200.0));
+    assert_eq!(st["n_heading"], json!(64));
+    assert_eq!(WindowSettings::default().window_max_m, 2500.0);
+    // The optimise stage's settings never hold them.
     assert!(
         t.document()["stages"]["optimise"]["settings"]
-            .get("method")
+            .get("windows")
             .is_none()
     );
-    // On, the method and every window setting are written.
-    t.set_optimise_settings(&json!({"method": "windows", "windows": {"window_target_m": 1200.0}}))
-        .unwrap();
-    let st = &t.document()["stages"]["optimise"]["settings"];
-    assert_eq!(st["method"], json!("windows"));
-    assert_eq!(st["windows"]["window_target_m"], json!(1200.0));
-    assert_eq!(st["windows"]["n_heading"], json!(64));
-    assert_eq!(OptimiseSettings::default().windows.window_max_m, 2500.0);
     // Refused by name, in plain words, changing nothing.
     for (bad, says) in [
-        (json!({"method": "chunks"}), "`method` must be `lattice`"),
-        (
-            json!({"windows": {"window_size": 3}}),
-            "no setting `window_size`",
-        ),
-        (json!({"windows": {"n_heading": "many"}}), "wrong kind"),
-        (
-            json!({"windows": {"window_target_m": 3000.0}}),
-            "window_min_m",
-        ),
-        (
-            json!({"windows": {"stay_in_river": "maybe"}}),
-            "`stay_in_river`",
-        ),
-        (
-            json!({"windows": {"adopt_threshold": 1.5}}),
-            "`adopt_threshold`",
-        ),
+        (json!({"window_size": 3}), "no setting `window_size`"),
+        (json!({"n_heading": "many"}), "wrong kind"),
+        (json!({"window_target_m": 3000.0}), "window_min_m"),
+        (json!({"stay_in_river": "maybe"}), "`stay_in_river`"),
+        (json!({"adopt_threshold": 1.5}), "`adopt_threshold`"),
     ] {
         let mut u = s.clone();
-        let e = u.set_optimise_settings(&bad).unwrap_err().to_string();
+        let e = u.set_refine_settings(&bad).unwrap_err().to_string();
         assert!(e.contains(says), "{bad}: {e}");
         assert_eq!(u.to_text(), s.to_text());
     }
@@ -152,15 +249,13 @@ fn the_method_is_lattice_by_default_and_the_window_settings_are_checked() {
 #[test]
 fn the_window_method_makes_a_line_that_holds_r_min_and_is_never_dearer() {
     let mut s = design();
-    let start: Vec<Pt> = owd_format::design::design_line::alignment_line_of(s.document())
-        .unwrap()
-        .line
-        .0;
-    s.run_optimise(&coarse(), Some(&terrain)).unwrap();
+    s.run_optimise(&lattice(&[]), Some(&terrain)).unwrap();
+    let start = optimised_line(&s);
+    s.run_refine(&coarse(), Some(&terrain)).unwrap();
+    assert_eq!(s.refine_status(), StageStatus::Fresh);
     assert_eq!(s.stage_status(Stage::Optimise), StageStatus::Fresh);
     let doc = s.document().clone();
-    let res = &doc["stages"]["optimise"]["results"];
-    assert_eq!(res["method"], json!("windows"));
+    let res = &doc["stages"]["refine"]["results"];
     let line = &res["design_line"];
     assert_eq!(line["method"], json!("windows"));
     assert_eq!(s.final_line().unwrap().method, "windows");
@@ -208,9 +303,10 @@ fn the_window_method_makes_a_line_that_holds_r_min_and_is_never_dearer() {
     );
     // Run again: the same document.
     let mut again = design();
-    again.run_optimise(&coarse(), Some(&terrain)).unwrap();
+    again.run_optimise(&lattice(&[]), Some(&terrain)).unwrap();
+    again.run_refine(&coarse(), Some(&terrain)).unwrap();
     let strip = |d: &Value| {
-        let mut d = d["stages"]["optimise"]["results"]["design_line"]["details"].clone();
+        let mut d = d["stages"]["refine"]["results"]["design_line"]["details"].clone();
         d["seconds"] = Value::Null;
         for w in d["windows"].as_array_mut().unwrap() {
             w["seconds"] = Value::Null;
@@ -223,29 +319,25 @@ fn the_window_method_makes_a_line_that_holds_r_min_and_is_never_dearer() {
 #[test]
 fn the_window_method_keeps_the_pools_of_a_fresh_lattice_run_and_its_weirs_are_seams() {
     let mut s = design();
-    s.run_optimise(
-        &json!({
-            "candidate_sites_m": [1500.0], "lifts_m": [0.5], "terminal_min_level_m": 0.5,
-            "n_heading": 16, "pitch_m": 20.0, "cell_m": 5.0, "corridor_half_m": 180.0,
-            "rake_half_m": 80.0, "rake_step_m": 5.0, "ds_step_m": 10.0,
-        }),
-        Some(&terrain),
-    )
-    .unwrap();
-    let before = s.document()["stages"]["optimise"]["results"].clone();
-    let weirs: Vec<f64> = before["cascade"]["weirs"]
+    s.run_optimise(&lattice(&[1500.0]), Some(&terrain)).unwrap();
+    let before = s.document()["stages"]["optimise"].clone();
+    let baseline = pts(&before["results"]["baseline"]["coordinates"]);
+    let start = optimised_line(&s);
+    // The weirs on the line the refine stage starts from.
+    let weirs: Vec<f64> = before["results"]["cascade"]["weirs"]
         .as_array()
         .unwrap()
         .iter()
         .map(|w| w["chainage_m"].as_f64().unwrap())
+        .map(|c| owd_core::geom::linear::interpolate(&baseline, c).unwrap())
+        .map(|p| owd_core::geom::linear::project(&start, p))
         .collect();
-    let mut settings = coarse();
-    settings["candidate_sites_m"] = json!([1500.0]);
-    settings["lifts_m"] = json!([0.5]);
-    s.run_optimise(&settings, Some(&terrain)).unwrap();
-    let after = &s.document()["stages"]["optimise"]["results"];
-    assert_eq!(after["pools"], before["pools"]);
-    assert_eq!(after["profile"], before["profile"]);
+    assert!(!weirs.is_empty());
+    s.run_refine(&coarse(), Some(&terrain)).unwrap();
+    // The optimise stage is as it was; the refine stage holds its pools.
+    assert_eq!(s.document()["stages"]["optimise"], before);
+    let after = &s.document()["stages"]["refine"]["results"];
+    assert_eq!(after["pools"], before["results"]["pools"]);
     let seams = after["design_line"]["details"]["seams"].as_array().unwrap();
     for w in &weirs {
         assert!(

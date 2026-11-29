@@ -109,7 +109,7 @@
   });
 </script>
 
-<div class="long" data-testid="long-section" data-stations={data?.chainage_m.length ?? 0}>
+<div class="long" data-testid="long-section" data-stations={data?.chainage_m.length ?? 0} data-station={station ?? ""}>
   <div class="plot" bind:this={host}></div>
 </div>
 

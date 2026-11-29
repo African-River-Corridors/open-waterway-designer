@@ -1,15 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/African-River-Corridors/open-waterway-designer/schema/owd.schema.json",
-  "title": "Open Waterway Designer document (.owd), format 0.5",
-  "description": "One screening study of one river reach for one vessel: its inputs, the choices made and the results of each stage. Each stage records a hash of what it depended on; a stage whose hash no longer matches is stale. Numbers are SI. Geometry is GeoJSON in the project CRS.",
+  "title": "Open Waterway Designer document (.owd), format 0.6",
+  "description": "One screening study of one river reach: the project data once, and one or more options, each a full run of steps 2 to 6 (spec 0028, spec 0033). Each stage records a hash of what it depended on; a stage whose hash no longer matches is stale. Numbers are SI. Geometry is GeoJSON in the project CRS.",
   "type": "object",
-  "required": ["format_version", "engine_version", "project", "inputs", "stages"],
+  "required": ["format_version", "engine_version", "project", "inputs", "options", "active_option"],
   "additionalProperties": false,
   "properties": {
     "format_version": {
-      "description": "The string \"0.5\" since spec 0017 ticket 6 (one design line per run). A 0.4 file opens and is saved as 0.5: its rolling-circle option (or the first other one) becomes the design line, its pool-lattice option the optimise stage's refined line, any other option is not kept, and its stages after sizing are marked stale. A file with the number 3 (format 0.3, spec 0007) opens the same way. An older file is refused, with no migration: rebuild the design.",
-      "const": "0.5"
+      "description": "The string \"0.6\" since spec 0033 task B3 (options). An older file (0.5, 0.4 or the number 3) is refused in one plain line, with no upgrade: rebuild the design in 0.6.",
+      "const": "0.6"
     },
     "engine_version": { "type": "string", "minLength": 1 },
     "project": {
@@ -42,6 +42,7 @@
       }
     },
     "inputs": {
+      "description": "The shared inputs: step 1, the river as it is. Every option reads them. An option's own inputs are in its `inputs`.",
       "type": "object",
       "required": ["left_bank", "right_bank", "centreline", "river_polygon", "dem"],
       "additionalProperties": false,
@@ -51,24 +52,6 @@
         "centreline": { "$ref": "#/$defs/line_or_null" },
         "river_polygon": {
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/polygon" }]
-        },
-        "waterway_reaches": {
-          "description": "Reaches of the river by chainage on its centreline (spec 0007), in chainage order, not overlapping. Each has a waterway kind and the reduced-radius claim; stations take the inputs of the reach their projection falls in. Chainage not covered, or no reach at all, is a free-flowing river with no claim. `end_m` null runs to the end of the river.",
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["start_m", "end_m", "waterway", "reduced_radius_claim"],
-            "additionalProperties": false,
-            "properties": {
-              "start_m": { "type": "number", "minimum": 0 },
-              "end_m": { "type": ["number", "null"] },
-              "waterway": { "enum": ["canal", "impounded-river", "free-flowing-river"] },
-              "reduced_radius_claim": {
-                "description": "`yes` only where the user claims the reduced GB 50139 radius, and only on a canal reach.",
-                "enum": ["yes", "no"]
-              }
-            }
-          }
         },
         "dem": {
           "description": "The DEM is referenced, never embedded: path relative to the document, SHA-256 of the file (or, for a large sectioned file, its quick check: length and a hash of its structure and a sample of its blocks), its CRS and nodata value.",
@@ -192,11 +175,6 @@
             }
           ]
         },
-        "seed_legs": {
-          "description": "Spec 0005: ordered lines joined into one design line before the rolling circle (`join_legs`). Optional.",
-          "type": "array",
-          "items": { "$ref": "#/$defs/line" }
-        },
         "banks": {
           "description": "What the bank source says about the banks (draft ADR 0016, banks are a dataset): who made them, how accurate they are, and where the source is unsure. The bank lines stay in left_bank and right_bank. Optional; no member is required.",
           "type": "object",
@@ -249,66 +227,6 @@
             }
           ]
         },
-        "run": {
-          "description": "Spec 0017 ticket 11: the run inputs (`schema/stages/inputs.run.1.schema.json`). `objective`: one design measure to minimise or maximise. `limits`: design measures each with a bound, at most one bound of each kind on a measure; a bound on cost is money and names its currency, a bound on another measure is in that measure's unit (m³ for the cuts, m² for land take, m for line length, a count of structures) and names none; a bound on capacity is refused until its unit is settled. `target_level`: the output level the run aims at. Every part is optional. Absent: no objective, no limits, and the target is concept. Nothing optimises on them yet.",
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "objective": {
-              "type": "object",
-              "required": ["measure", "sense"],
-              "additionalProperties": false,
-              "properties": {
-                "measure": { "$ref": "#/$defs/design_measure" },
-                "sense": { "enum": ["minimise", "maximise"] }
-              }
-            },
-            "limits": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": ["measure", "bound", "value"],
-                "additionalProperties": false,
-                "properties": {
-                  "measure": { "$ref": "#/$defs/design_measure" },
-                  "bound": { "enum": ["at_most", "at_least"] },
-                  "value": { "type": "number", "minimum": 0 },
-                  "currency": { "type": "string", "minLength": 3, "maxLength": 3 }
-                }
-              }
-            },
-            "target_level": { "enum": ["concept", "pre_feasibility", "feasibility"] }
-          }
-        },
-        "rates": {
-          "description": "Spec 0017 ticket 12: the rates table (`schema/stages/inputs.rates.1.schema.json`): one rate per item, each an amount and a currency, all in one currency: dredge and dry cut per m³, disposal per m³ of all cut, haul per m³ per km. `haul_km` is the run's haul distance; `haul_by_reach` gives stretches of design-line chainage their own. A rate left out is refused when the cost is worked out, never read as zero. Absent: no cost.",
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "dredge_per_m3": { "$ref": "#/$defs/money" },
-            "dry_cut_per_m3": { "$ref": "#/$defs/money" },
-            "disposal_per_m3": { "$ref": "#/$defs/money" },
-            "haul_per_m3_km": { "$ref": "#/$defs/money" },
-            "haul_km": { "type": "number", "minimum": 0 },
-            "haul_by_reach": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": ["reach", "km"],
-                "additionalProperties": false,
-                "properties": {
-                  "reach": {
-                    "type": "object",
-                    "required": ["from", "to"],
-                    "additionalProperties": false,
-                    "properties": { "from": { "type": "number" }, "to": { "type": "number" } }
-                  },
-                  "km": { "type": "number", "minimum": 0 }
-                }
-              }
-            }
-          }
-        },
         "buildings": {
           "description": "BLD-1: a buildings file (GeoJSON Polygons or Points, WGS84 or WGS84 / UTM), referenced like the DEM and never embedded: path relative to the document, SHA-256, the number of buildings and the source CRS. `min_confidence` (0 to 1): a building below it is counted apart and never costed; `min_area_m2`: likewise for a smaller building; `near_cut_m`: the distance within which a building is reported as near the cut. Absent: no buildings.",
           "type": "object",
@@ -348,104 +266,43 @@
             "crs": { "type": "string" }
           }
         },
-        "constraints": {
-          "description": "Spec 0017 ticket 13: the run's constraints (`schema/stages/inputs.constraints.1.schema.json`). `no_go`: polygons in the project CRS (an outer ring and holes, each a list of [x, y] points), each with a unique name and a kind; the re-route treats them as impassable and every design line reports those it touches. `cut_rate_multiplier`: a raster referenced like the DEM (path relative to the document, SHA-256, CRS, nodata), whose cell value multiplies the cut rate in that cell; no data means 1. Absent: no constraints.",
+        "roads": {
+          "description": "A roads file (GeoJSON LineStrings or MultiLineStrings, with OpenStreetMap-like properties `highway`, `name`, `ref` and `bridge`), referenced like the DEM and never embedded. A road tagged `bridge` that crosses the river polygon makes a bridge on the map. Absent: none.",
           "type": "object",
+          "required": ["path", "sha256", "count", "crs"],
           "additionalProperties": false,
           "properties": {
-            "no_go": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": ["name", "kind", "polygon"],
-                "additionalProperties": false,
-                "properties": {
-                  "name": { "type": "string", "minLength": 1 },
-                  "kind": { "type": "string", "minLength": 1 },
-                  "polygon": {
-                    "type": "object",
-                    "required": ["shell"],
-                    "additionalProperties": false,
-                    "properties": {
-                      "shell": { "type": "array", "minItems": 3, "items": { "$ref": "#/$defs/position" } },
-                      "holes": {
-                        "type": "array",
-                        "items": { "type": "array", "minItems": 3, "items": { "$ref": "#/$defs/position" } }
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            "cut_rate_multiplier": {
-              "type": "object",
-              "required": ["path", "sha256", "crs", "nodata"],
-              "additionalProperties": false,
-              "properties": {
-                "path": { "type": "string", "minLength": 1 },
-                "sha256": { "type": "string", "minLength": 64, "maxLength": 64 },
-                "crs": { "type": "string" },
-                "nodata": { "type": ["number", "null"] }
-              }
-            }
+            "path": { "type": "string", "minLength": 1 },
+            "sha256": { "type": "string", "minLength": 64, "maxLength": 64 },
+            "count": { "type": "integer", "minimum": 1 },
+            "crs": { "type": "string" }
           }
         },
-        "fixed": {
-          "description": "Spec 0005: pieces the joined line must hold exactly. A pose is a point and a heading in degrees counter-clockwise from the project CRS's +x (east) axis. Optional.",
+        "structures_layer": {
+          "description": "Spec 0030: the structures layer (bridges, quays, existing control structures, navigation aids, transshipment points and others), a GeoJSON file to the OWD Structures Layer standard (`schema/owd-structures-layer.schema.json`), referenced like the DEM and never embedded. Its glTF models sit in the project's `models/` folder and belong to the layer. In standard 1.0 the structures are shown, not checked, so the layer is in no stage hash: a changed layer says the structures changed and marks nothing stale. In format 0.6 it belongs to the shared part: every option reads the same layer. Absent: none.",
           "type": "object",
+          "required": ["path", "sha256", "count", "crs", "standard_version"],
           "additionalProperties": false,
           "properties": {
-            "start_pose": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/pose" }] },
-            "end_pose": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/pose" }] },
-            "must_follow": { "type": "array", "items": { "$ref": "#/$defs/line" } }
+            "path": { "type": "string", "minLength": 1 },
+            "sha256": { "type": "string", "minLength": 64, "maxLength": 64 },
+            "count": { "type": "integer", "minimum": 0 },
+            "crs": { "type": "string" },
+            "standard_version": { "const": "1.0" }
           }
         }
       }
     },
     "stages": {
+      "description": "The shared stage records: the reference line, which reads only the river. Optional. An option's stages are in its `stages`.",
       "type": "object",
-      "required": ["sizing", "alignment", "optimise", "volumes"],
       "additionalProperties": false,
       "properties": {
-        "sizing": { "$ref": "#/$defs/sizing_stage" },
-        "alignment": { "$ref": "#/$defs/alignment_stage" },
-        "optimise": { "$ref": "#/$defs/stage" },
-        "volumes": { "$ref": "#/$defs/stage" },
         "reference_line": {
-          "description": "Spec 0016 T1, spec 0017 ticket 7: the reference line, one smooth line in the water that belongs to no vessel, as a stage record (`schema/stages/reference_line.1.schema.json`): the parameters as `settings`, the line, its low-confidence and outside-water stretches and notes as `results` (chainage along the line from its start), and as `depends_on` the hash of its whole input and the project CRS. The results' `line_basis` is the hash of what shapes the line (the banks, the river polygon, the project CRS and the parameters; the formula used before it was a stage): the bed is centred on the line while it matches. Not a stage of the chain: never rerun by `run`, and no design stage reads it. A file that holds it as `inputs.reference_line` opens with it moved here, keeping its hash, so a fresh line stays fresh. Optional.",
+          "description": "Spec 0016 T1, spec 0017 ticket 7: the reference line, one smooth line in the water that belongs to no vessel, as a stage record (`schema/stages/reference_line.1.schema.json`): the parameters as `settings`, the line, its low-confidence and outside-water stretches and notes as `results` (chainage along the line from its start), and as `depends_on` the hash of its whole input and the project CRS. The results' `line_basis` is the hash of what shapes the line (the banks, the river polygon, the project CRS and the parameters; the formula used before it was a stage): the bed is centred on the line while it matches. Not a stage of the chain: never rerun by `run`, and no design stage reads it. Optional.",
           "$ref": "#/$defs/stage"
-        },
-        "water": {
-          "description": "Spec 0017 ticket 8: the water level along the design line, as a stage record (`schema/stages/water.1.schema.json`): the step between points as `settings`, the points (design-line chainage, the river chainage each was read at, the level, where it comes from: given, pool or open river, a pool's minimum and maximum level when it has them, and whether it is held flat beyond the profile's ends) and the stretches as `results`, and as `depends_on` the hash of the input it read. Not a stage of the chain: the volumes stage runs it, and no other stage's hash reads it. Optional.",
-          "$ref": "#/$defs/stage"
-        },
-        "plan_cut": {
-          "description": "Ticket C2b: the plan cut of the design line, the fairway at the water surface less the river polygon (`owd plan-cut`). Plan only: no terrain, no water level. Not a stage of the chain: never rerun by `run`, stale when the river, its banks or centreline, the CRS, the sizing, the design line or the settings change. Optional.",
-          "type": "object",
-          "required": ["settings", "results", "depends_on"],
-          "properties": {
-            "settings": {"type": "object"},
-            "results": {"type": "object"},
-            "depends_on": {"type": ["string", "null"]},
-            "engine_version": {"type": "string"}
-          }
-        },
-        "envelope": {
-          "description": "Spec 0016 T2: the largest vessel the river allows, a sweep of single-hull sizes on the reference line (`owd envelope`). Not a stage of the chain: never rerun by `run`, stale when the banks, the river polygon, the reference line, the custom vessel or the settings change. Optional.",
-          "type": "object",
-          "required": ["settings", "results", "depends_on"],
-          "properties": {
-            "settings": { "type": "object" },
-            "results": { "type": "object" },
-            "depends_on": { "type": ["string", "null"] },
-            "engine_version": { "type": "string" }
-          }
         }
       }
-    },
-    "fits": {
-      "description": "The answer to \"what fits\" over every vessel class (spec 0012). It is not a stage: it never reruns by itself, and it shows as stale when the banks or the centreline change.",
-      "$ref": "#/$defs/stage"
     },
     "reach": {
       "description": "Spec 0012: the reach the study was started from. Start, end and via points and the trace are the user's own longitude-latitude clicks. The route is OSM way ids only, never OSM geometry (ODbL); a stretch with no waterway near it is kept as the user drew it, kind `as-drawn`. Optional.",
@@ -523,6 +380,21 @@
         "route": { "$ref": "#/$defs/provenance_record" },
         "bed": { "$ref": "#/$defs/provenance_record" }
       }
+    },
+    "options": {
+      "description": "Spec 0028: the options, each a full run of steps 2 to 6 with its own inputs and stage records. At least one. Ids and names are unique; the program checks that, and that the shared and option keys do not overlap.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/option" }
+    },
+    "active_option": {
+      "description": "The id of the option the steps show and Run runs. Saved, so it comes back on reopen. It moves no hash.",
+      "type": "string",
+      "minLength": 1
+    },
+    "preferred_option": {
+      "description": "The id of the option the report and the drawings show in full, or null for none. It moves no hash.",
+      "type": ["string", "null"]
     }
   },
   "$defs": {
@@ -781,6 +653,226 @@
         },
         "depends_on": { "$ref": "#/$defs/hash_or_null" },
         "engine_version": { "type": ["string", "null"] }
+      }
+    },
+    "option": {
+      "description": "Spec 0033 section 2: one option, one run. `id` never changes and is lower case letters, digits and `-`; a rename changes `name` only. `colour` is a colour code, #rrggbb in lower case, so a new colour set does not recolour old designs.",
+      "type": "object",
+      "required": ["id", "name", "colour", "inputs", "stages"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "colour": { "type": "string", "minLength": 7, "maxLength": 7 },
+        "inputs": {
+          "description": "The option's own inputs: the run inputs, the design line settings, and (round 5, answer 3) its rates, constraints and waterway reaches.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "run": {
+              "description": "Spec 0017 ticket 11: the run inputs (`schema/stages/inputs.run.1.schema.json`). `objective`: one design measure to minimise or maximise. `limits`: design measures each with a bound, at most one bound of each kind on a measure; a bound on cost is money and names its currency, a bound on another measure is in that measure's unit (m³ for the cuts, m² for land take, m for line length, a count of structures) and names none; a bound on capacity is refused until its unit is settled. `target_level`: the output level the run aims at. Every part is optional. Absent: no objective, no limits, and the target is concept. Nothing optimises on them yet.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "objective": {
+                  "type": "object",
+                  "required": ["measure", "sense"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "measure": { "$ref": "#/$defs/design_measure" },
+                    "sense": { "enum": ["minimise", "maximise"] }
+                  }
+                },
+                "limits": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["measure", "bound", "value"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "measure": { "$ref": "#/$defs/design_measure" },
+                      "bound": { "enum": ["at_most", "at_least"] },
+                      "value": { "type": "number", "minimum": 0 },
+                      "currency": { "type": "string", "minLength": 3, "maxLength": 3 }
+                    }
+                  }
+                },
+                "target_level": { "enum": ["concept", "pre_feasibility", "feasibility"] }
+              }
+            },
+            "seed_legs": {
+              "description": "Spec 0005: ordered lines joined into one design line before the rolling circle (`join_legs`). Optional.",
+              "type": "array",
+              "items": { "$ref": "#/$defs/line" }
+            },
+            "fixed": {
+              "description": "Spec 0005: pieces the joined line must hold exactly. A pose is a point and a heading in degrees counter-clockwise from the project CRS's +x (east) axis. Optional.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "start_pose": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/pose" }] },
+                "end_pose": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/pose" }] },
+                "must_follow": { "type": "array", "items": { "$ref": "#/$defs/line" } }
+              }
+            },
+            "rates": {
+              "description": "Spec 0017 ticket 12: the rates table (`schema/stages/inputs.rates.1.schema.json`): one rate per item, each an amount and a currency, all in one currency: dredge and dry cut per m³, disposal per m³ of all cut, haul per m³ per km. `haul_km` is the run's haul distance; `haul_by_reach` gives stretches of design-line chainage their own. A rate left out is refused when the cost is worked out, never read as zero. Absent: no cost.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "dredge_per_m3": { "$ref": "#/$defs/money" },
+                "dry_cut_per_m3": { "$ref": "#/$defs/money" },
+                "disposal_per_m3": { "$ref": "#/$defs/money" },
+                "haul_per_m3_km": { "$ref": "#/$defs/money" },
+                "haul_km": { "type": "number", "minimum": 0 },
+                "haul_by_reach": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["reach", "km"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "reach": {
+                        "type": "object",
+                        "required": ["from", "to"],
+                        "additionalProperties": false,
+                        "properties": { "from": { "type": "number" }, "to": { "type": "number" } }
+                      },
+                      "km": { "type": "number", "minimum": 0 }
+                    }
+                  }
+                }
+              }
+            },
+            "constraints": {
+              "description": "Spec 0017 ticket 13: the run's constraints (`schema/stages/inputs.constraints.1.schema.json`). `no_go`: polygons in the project CRS (an outer ring and holes, each a list of [x, y] points), each with a unique name and a kind; the re-route treats them as impassable and every design line reports those it touches. `cut_rate_multiplier`: a raster referenced like the DEM (path relative to the document, SHA-256, CRS, nodata), whose cell value multiplies the cut rate in that cell; no data means 1. Absent: no constraints.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "no_go": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["name", "kind", "polygon"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": { "type": "string", "minLength": 1 },
+                      "kind": { "type": "string", "minLength": 1 },
+                      "polygon": {
+                        "type": "object",
+                        "required": ["shell"],
+                        "additionalProperties": false,
+                        "properties": {
+                          "shell": { "type": "array", "minItems": 3, "items": { "$ref": "#/$defs/position" } },
+                          "holes": {
+                            "type": "array",
+                            "items": { "type": "array", "minItems": 3, "items": { "$ref": "#/$defs/position" } }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "cut_rate_multiplier": {
+                  "type": "object",
+                  "required": ["path", "sha256", "crs", "nodata"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": { "type": "string", "minLength": 1 },
+                    "sha256": { "type": "string", "minLength": 64, "maxLength": 64 },
+                    "crs": { "type": "string" },
+                    "nodata": { "type": ["number", "null"] }
+                  }
+                }
+              }
+            },
+            "waterway_reaches": {
+              "description": "Reaches of the river by chainage on its centreline (spec 0007), in chainage order, not overlapping. Each has a waterway kind and the reduced-radius claim; stations take the inputs of the reach their projection falls in. Chainage not covered, or no reach at all, is a free-flowing river with no claim. `end_m` null runs to the end of the river.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["start_m", "end_m", "waterway", "reduced_radius_claim"],
+                "additionalProperties": false,
+                "properties": {
+                  "start_m": { "type": "number", "minimum": 0 },
+                  "end_m": { "type": ["number", "null"] },
+                  "waterway": { "enum": ["canal", "impounded-river", "free-flowing-river"] },
+                  "reduced_radius_claim": {
+                    "description": "`yes` only where the user claims the reduced GB 50139 radius, and only on a canal reach.",
+                    "enum": ["yes", "no"]
+                  }
+                }
+              }
+            },
+            "weir_sites": {
+              "description": "Spec 0029: the engineer's weir sites, in order of river chainage. Each has an id, its river chainage from the mouth in metres, and a use: `fixed`, a weir must stand there; `candidate`, the optimise stage's weir search may put one there. The search goes through these sites only. Absent: no sites, so no weir search and no weirs.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "chainage_m", "use"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "chainage_m": { "type": "number", "minimum": 0 },
+                  "use": { "enum": ["fixed", "candidate"] }
+                }
+              }
+            }
+          }
+        },
+        "stages": {
+          "description": "The option's stage records: steps 2 to 6, and the envelope (round 5, answer 4).",
+          "type": "object",
+          "required": ["sizing", "alignment", "optimise", "volumes"],
+          "additionalProperties": false,
+          "properties": {
+            "sizing": { "$ref": "#/$defs/sizing_stage" },
+            "alignment": { "$ref": "#/$defs/alignment_stage" },
+            "optimise": { "$ref": "#/$defs/stage" },
+            "volumes": { "$ref": "#/$defs/stage" },
+            "refine": {
+              "description": "Spec 0034: the refine stage, the window optimiser (OPT-5) after the optimise stage (`schema/stages/refine.1.schema.json`). It starts from the optimise stage's line, weirs and pools: the weir sites are fixed seams and the pool levels stay as they are. Its `settings` are the window settings and the switch `enabled` (default false); its `results` the refined line (`design_line`, method `windows`, with the window records in its details), the weir sites on the starting line (`weirs_m`) and the pools it held; its `depends_on` the hash of what it read, the switch left out. Switched on and fresh, its line is the one the volumes measure, and their hash names it. Not a stage of the chain: `run` runs it before the volumes when it is on and due. Optional.",
+              "type": "object",
+              "required": ["settings", "results", "depends_on"],
+              "properties": {
+                "settings": { "type": "object" },
+                "results": { "type": ["object", "null"] },
+                "depends_on": { "type": ["string", "null"] },
+                "engine_version": { "type": "string" }
+              }
+            },
+            "water": {
+              "description": "Spec 0017 ticket 8: the water level along the design line, as a stage record (`schema/stages/water.1.schema.json`): the step between points as `settings`, the points (design-line chainage, the river chainage each was read at, the level, where it comes from: given, pool or open river, a pool's minimum and maximum level when it has them, and whether it is held flat beyond the profile's ends) and the stretches as `results`, and as `depends_on` the hash of the input it read. Not a stage of the chain: the volumes stage runs it, and no other stage's hash reads it. Optional.",
+              "$ref": "#/$defs/stage"
+            },
+            "plan_cut": {
+              "description": "Ticket C2b: the plan cut of the design line, the fairway at the water surface less the river polygon (`owd plan-cut`). Plan only: no terrain, no water level. Not a stage of the chain: never rerun by `run`, stale when the river, its banks or centreline, the CRS, the sizing, the design line or the settings change. Optional.",
+              "type": "object",
+              "required": ["settings", "results", "depends_on"],
+              "properties": {
+                "settings": {"type": "object"},
+                "results": {"type": "object"},
+                "depends_on": {"type": ["string", "null"]},
+                "engine_version": {"type": "string"}
+              }
+            },
+            "envelope": {
+              "description": "Spec 0016 T2: the largest vessel the river allows, a sweep of single-hull sizes on the reference line (`owd envelope`). Not a stage of the chain: never rerun by `run`, stale when the banks, the river polygon, the reference line, the custom vessel or the settings change. Optional.",
+              "type": "object",
+              "required": ["settings", "results", "depends_on"],
+              "properties": {
+                "settings": { "type": "object" },
+                "results": { "type": "object" },
+                "depends_on": { "type": ["string", "null"] },
+                "engine_version": { "type": "string" }
+              }
+            }
+          }
+        },
+        "fits": {
+          "description": "The answer to \"what fits\" over every vessel class (spec 0012). It is not a stage: it never reruns by itself, and it shows as stale when the banks or the centreline change.",
+          "$ref": "#/$defs/stage"
+        }
       }
     }
   }

@@ -32,7 +32,8 @@ Make one with `owd project init <folder> --title "Reach A screening"`. It makes 
     "water_pools": "inputs/pools.csv",
     "buildings": "inputs/buildings.geojson",
     "points_of_interest": "inputs/points-of-interest.geojson",
-    "settlements": "inputs/settlements.geojson"
+    "settlements": "inputs/settlements.geojson",
+    "roads": "inputs/roads.geojson"
   },
   "notes": ""
 }
@@ -45,6 +46,7 @@ Make one with `owd project init <folder> --title "Reach A screening"`. It makes 
 - A key OWD does not know is ignored, and kept when OWD writes the file again. You can add your own, such as a client reference.
 - `water_pools` is a table of `chainage_m,level_m`, one line per pool, as `owd import --water-pools` reads it.
 - `buildings`, `points_of_interest` and `settlements` are optional GeoJSON (or GeoPackage) files. The design records each by path and SHA-256, never a copy, as it records the DEM. `owd project init` writes no key for them; add the ones you have. See [Buildings, places and settlements](buildings-and-places.md).
+- `roads` is an optional GeoJSON (or GeoPackage) file of road lines, recorded the same way. See [Roads and bridges](roads-and-bridges.md).
 
 A small example of each, in WGS84:
 

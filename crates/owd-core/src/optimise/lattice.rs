@@ -854,6 +854,43 @@ impl<'a> FieldScorer<'a> {
         n as f64 * self.spec.rake_step_m * ds
     }
 
+    /// The length (m) of `prim` from `pose` on too little known ground to be costed: its
+    /// cross-sections with less than `min_valid_fraction` of their fairway samples on known ground,
+    /// each one section spacing long. `score` reads the cost on known ground only, so these metres
+    /// add nothing to it.
+    pub fn unknown_length(&self, prim: &Prim, pose: Pose) -> f64 {
+        let (x0, y0, th0) = pose;
+        let sel = sections_of(prim, self.spec.ds_step_m);
+        let ds = prim.arc_len / sel.len() as f64;
+        let n_fair = self.in_fairway.iter().filter(|&&f| f).count();
+        if n_fair == 0 {
+            return prim.arc_len;
+        }
+        let (ct, st) = (libm::cos(th0), libm::sin(th0));
+        let mut n = 0usize;
+        for p in &sel {
+            let wx = x0 + ct * p[1] - st * p[2];
+            let wy = y0 + st * p[1] + ct * p[2];
+            let hth = th0 + p[3];
+            let (nx, ny) = (-libm::sin(hth), libm::cos(hth));
+            let known = self
+                .offs
+                .iter()
+                .zip(&self.in_fairway)
+                .filter(|&(&o, &f)| {
+                    f && self
+                        .grid
+                        .sample_ground_at(wx + o * nx, wy + o * ny)
+                        .is_finite()
+                })
+                .count();
+            if (known as f64 / n_fair as f64) < self.spec.min_valid_fraction {
+                n += 1;
+            }
+        }
+        n as f64 * ds
+    }
+
     pub fn score(&self, prim: &Prim, pose: Pose) -> (f64, bool) {
         let (x0, y0, th0) = pose;
         let sp = self.spec;
@@ -976,6 +1013,11 @@ pub trait EdgeCost {
     /// The plan area (m2) of the move's footprint outside the river polygon, when the land cost is
     /// on; `None` when it is off (and not measured).
     fn land_area(&self, prim: &Prim, pose: Pose) -> Option<f64>;
+    /// The length (m) of a move that `score` may lay but cannot cost, for lying on too little known
+    /// ground ([`LatticeResult::cost_unknown_m`]). 0 when the cost reads no ground model.
+    fn unknown_length(&self, _prim: &Prim, _pose: Pose) -> f64 {
+        0.0
+    }
     /// The cheapest cost of a metre anywhere, for the `c_min` heuristic: it must never be more
     /// than any metre of any move costs, so the search stays exact.
     fn c_min_per_m(&self, grid: &TerrainGrid, cfg: &LatticeConfig) -> f64;
@@ -1042,6 +1084,10 @@ impl EdgeCost for FieldSet<'_> {
 
     fn land_area(&self, prim: &Prim, pose: Pose) -> Option<f64> {
         (self.section.land_weight != 0.0).then(|| self.of(prim.r).land_area(prim, pose))
+    }
+
+    fn unknown_length(&self, prim: &Prim, pose: Pose) -> f64 {
+        self.of(prim.r).unknown_length(prim, pose)
     }
 
     fn c_min_per_m(&self, grid: &TerrainGrid, cfg: &LatticeConfig) -> f64 {
@@ -1341,6 +1387,13 @@ pub struct LatticeResult {
     /// `SectionSpec::land_weight` is above 0 and there is a line; else `None`. The land part of
     /// `cost` is `land_weight` x this.
     pub land_area_m2: Option<f64>,
+    /// The length (m) of the line whose cost is unknown, read along the line as it is built: the
+    /// cross-sections with less than `min_valid_fraction` of their fairway on known ground (a move
+    /// over a hole in the ground model is laid when enough of it is known, and costed on the known
+    /// part only), and the whole of a piece that cannot be costed at all (a gate's last piece, cut
+    /// again where the line really is). `cost` holds 0 for these metres. 0 when the line lies on
+    /// known ground.
+    pub cost_unknown_m: f64,
     /// The pose the line really ends on (the goal pose when the goal is closed on a pinned pose; the
     /// pose on the gate when the goal is a gate). The start pose when there is no line.
     pub end_pose: Pose,
@@ -1719,9 +1772,45 @@ pub fn solve_lattice_until(
 /// [`solve_lattice_ends`].
 pub const GATE_MIDDLE_BIAS: f64 = 0.01;
 
+/// The pose a move whose end is `e` (forward, left, turn) in its own frame reaches from `p`.
+fn advance_pose(p: Pose, e: (f64, f64, f64)) -> Pose {
+    let (ct, st) = (libm::cos(p.2), libm::sin(p.2));
+    (
+        p.0 + ct * e.0 - st * e.1,
+        p.1 + st * e.0 + ct * e.1,
+        p.2 + e.2,
+    )
+}
+
 /// The pose `s` metres along a primitive of radius `r` and sign `sgn` from `from`.
 fn pose_along(from: Pose, r: f64, sgn: i8, s: f64) -> Pose {
     arc_points(from.0, from.1, from.2, r, sgn, s, 1)[0]
+}
+
+/// The cost of a gate's last pieces laid one after the other from `from`, and the length (m) of
+/// those on too little known ground to be costed: each such piece adds 0 to the cost, and its
+/// length is given back. The result counts these pieces again with the rest of the line
+/// ([`LatticeResult::cost_unknown_m`]).
+fn tail_cost_from<E: EdgeCost + ?Sized>(
+    edge: &E,
+    step_m: f64,
+    from: Pose,
+    tail: &[(Piece, usize)],
+) -> (f64, f64) {
+    let mut at = from;
+    let (mut cost, mut unknown_m) = (0.0, 0.0);
+    for &(piece, _) in tail {
+        if piece.2 > 1e-9 {
+            let (c, ok) = edge.score(&piece_prim(piece, step_m), at);
+            if ok && c.is_finite() {
+                cost += c;
+            } else {
+                unknown_m += piece.2;
+            }
+            at = pose_along(at, piece.0, piece.1, piece.2);
+        }
+    }
+    (cost, unknown_m)
 }
 
 /// How far along the primitive (`r`, `sgn`, `len`) from `from` the line first meets the gate's
@@ -2035,6 +2124,7 @@ pub fn solve_lattice_with<E: EdgeCost + ?Sized>(
         radius_check_chord_m: default_check_chord(cfg.r_min_m),
         radius_ok: false,
         land_area_m2: None,
+        cost_unknown_m: 0.0,
         end_pose: line_start,
         end_turn: 0,
         end_straight_run_m: 0.0,
@@ -2329,17 +2419,7 @@ pub fn solve_lattice_with<E: EdgeCost + ?Sized>(
             let full = prims[si].arc_len;
             gate_crossing(gt, from, piece.0, piece.1, full).unwrap_or(full)
         };
-        let mut at = end;
-        let mut c = 0.0;
-        for &(piece, si) in &tail {
-            if piece.2 > 1e-9 {
-                let prim = piece_prim(piece, cfg.arc_step_m);
-                let _ = si;
-                let part = edge.score(&prim, at).0;
-                c += if part.is_finite() { part } else { 0.0 };
-                at = pose_along(at, piece.0, piece.1, piece.2);
-            }
-        }
+        let (c, _) = tail_cost_from(edge, cfg.arc_step_m, end, &tail);
         cost = chain_cost() + c;
         gate_tail = Some(tail);
     }
@@ -2387,14 +2467,6 @@ pub fn solve_lattice_with<E: EdgeCost + ?Sized>(
     // then the closing path), with the scorer of each piece: what the land cost was charged on.
     let probe = piece_prim((f64::INFINITY, 0, 1.0), cfg.arc_step_m);
     if edge.land_area(&probe, line_start).is_some() {
-        let advance = |p: Pose, e: (f64, f64, f64)| -> Pose {
-            let (ct, st) = (libm::cos(p.2), libm::sin(p.2));
-            (
-                p.0 + ct * e.0 - st * e.1,
-                p.1 + st * e.0 + ct * e.1,
-                p.2 + e.2,
-            )
-        };
         let mut at = start_pose;
         let mut area = 0.0;
         if lead > 0.0 {
@@ -2403,14 +2475,42 @@ pub fn solve_lattice_with<E: EdgeCost + ?Sized>(
         }
         for &pi in &seq {
             area += edge.land_area(&prims[pi], at).unwrap_or(0.0);
-            at = advance(at, prims[pi].end);
+            at = advance_pose(at, prims[pi].end);
         }
         for &(piece, _) in &close_pieces {
             let prim = piece_prim(piece, cfg.arc_step_m);
             area += edge.land_area(&prim, at).unwrap_or(0.0);
-            at = advance(at, prim.end);
+            at = advance_pose(at, prim.end);
         }
         res.land_area_m2 = Some(area);
+    }
+    // The metres of the line that could not be costed, read along the line as it is built in the
+    // same way: a piece the scorer cannot cost counts whole, else its sections on unknown ground.
+    {
+        let unknown = |prim: &Prim, at: Pose| -> f64 {
+            let (c, ok) = edge.score(prim, at);
+            if ok && c.is_finite() {
+                edge.unknown_length(prim, at)
+            } else {
+                prim.arc_len
+            }
+        };
+        let mut at = start_pose;
+        let mut unknown_m = 0.0;
+        if lead > 0.0 {
+            let prim = piece_prim((f64::INFINITY, 0, lead), cfg.arc_step_m);
+            unknown_m += unknown(&prim, line_start);
+        }
+        for &pi in &seq {
+            unknown_m += unknown(&prims[pi], at);
+            at = advance_pose(at, prims[pi].end);
+        }
+        for &(piece, _) in &close_pieces {
+            let prim = piece_prim(piece, cfg.arc_step_m);
+            unknown_m += unknown(&prim, at);
+            at = advance_pose(at, prim.end);
+        }
+        res.cost_unknown_m = unknown_m;
     }
     let tail: Vec<Piece> = close_pieces.iter().map(|p| p.0).collect();
     for pts in path_poses((cx, cy, cth), &tail) {
@@ -3908,5 +4008,64 @@ mod crossing_tests {
         assert_eq!(pool_in_a_crossing(&coords, &spans), None);
         let simple = vec![[0.0, 0.0], [100.0, 0.0], [200.0, 50.0]];
         assert_eq!(pool_in_a_crossing(&simple, &[(0.0, 211.8, Some(0))]), None);
+    }
+}
+
+#[cfg(test)]
+mod tail_cost_tests {
+    //! Label: property (a re-cut gate tail on unknown ground is flagged, never costed as free).
+    use super::*;
+
+    /// 1 a metre where x < 50, and no known ground from x = 50 on.
+    struct HalfKnown;
+
+    impl EdgeCost for HalfKnown {
+        fn score(&self, prim: &Prim, pose: Pose) -> (f64, bool) {
+            if pose.0 + prim.end.0 > 50.0 + 1e-9 {
+                (f64::INFINITY, false)
+            } else {
+                (prim.arc_len, true)
+            }
+        }
+        fn land_area(&self, _: &Prim, _: Pose) -> Option<f64> {
+            None
+        }
+        fn c_min_per_m(&self, _: &TerrainGrid, _: &LatticeConfig) -> f64 {
+            1.0
+        }
+        fn reverse_heuristic(
+            &self,
+            _: &TerrainGrid,
+            _: Pt,
+            _: &LatticeConfig,
+        ) -> Option<ReverseDijkstra> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_tail_piece_on_unknown_ground_is_flagged_by_its_length() {
+        let straight = |len: f64| ((f64::INFINITY, 0, len), 0);
+        // Two straights east from x = 0: 30 m on known ground, then 40 m that runs onto unknown.
+        let (cost, unknown_m) = tail_cost_from(
+            &HalfKnown,
+            5.0,
+            (0.0, 0.0, 0.0),
+            &[straight(30.0), straight(40.0)],
+        );
+        assert!((cost - 30.0).abs() < 1e-9, "{cost}");
+        assert!((unknown_m - 40.0).abs() < 1e-9, "{unknown_m}");
+        // All on known ground: nothing is flagged.
+        let (cost, unknown_m) = tail_cost_from(
+            &HalfKnown,
+            5.0,
+            (0.0, 0.0, 0.0),
+            &[straight(30.0), straight(20.0)],
+        );
+        assert!((cost - 50.0).abs() < 1e-9, "{cost}");
+        assert_eq!(unknown_m, 0.0);
+        // A piece of no length is passed over.
+        let (_, unknown_m) = tail_cost_from(&HalfKnown, 5.0, (60.0, 0.0, 0.0), &[straight(0.0)]);
+        assert_eq!(unknown_m, 0.0);
     }
 }

@@ -14,6 +14,8 @@ use owd_shell::state::AppState;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+mod common;
+
 const UTM30: &str = r#","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 const X0: f64 = 500_000.0;
 const Y0: f64 = 600_000.0;
@@ -99,7 +101,7 @@ fn both(tag: &str, text: &str, height_m: f64) -> (Value, Value) {
     shell
         .run_plan_cut(&json!({"proxy_height_m": height_m}))
         .expect("the shell runs the plan cut with a proxy height");
-    let from_shell: Value = serde_json::from_str(&shell.save_text_for(&doc)).unwrap();
+    let from_shell: Value = common::view_of(&shell.save_text_for(&doc));
 
     // `owd plan-cut d.owd --proxy-height-m H --json`
     let flags = PlanCutFlags {
@@ -109,7 +111,7 @@ fn both(tag: &str, text: &str, height_m: f64) -> (Value, Value) {
     if plan_cut(&doc.to_string_lossy(), flags, &None, true).is_err() {
         panic!("`owd plan-cut --proxy-height-m` failed on {tag}");
     }
-    let from_cli: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let from_cli: Value = common::read_view(&doc);
     (from_cli, from_shell)
 }
 

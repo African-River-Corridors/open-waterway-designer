@@ -9,6 +9,8 @@ use owd_shell::state::AppState;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
+mod common;
+
 fn web(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/web")
@@ -54,13 +56,13 @@ fn both(tag: &str, text: &str) -> (Value, Value, Vec<&'static str>) {
     let ran = shell
         .run_stale()
         .expect("the shell runs every stage that is due, on the document's terrain");
-    let from_shell: Value = serde_json::from_str(&shell.save_text_for(&doc)).unwrap();
+    let from_shell: Value = common::view_of(&shell.save_text_for(&doc));
 
     // The command line, on the file.
     if owd_cli::commands::run(&doc.to_string_lossy(), &None, true).is_err() {
         panic!("`owd run` failed on {tag}");
     }
-    let from_cli: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let from_cli: Value = common::read_view(&doc);
     (from_cli, from_shell, ran)
 }
 
@@ -83,11 +85,10 @@ fn stale_stages_that_need_terrain_run_the_same_through_the_shell_and_the_command
 #[test]
 fn a_stage_with_settings_and_no_results_is_due_on_both_surfaces() {
     // The example with its volumes results taken away: the stage has settings, and has not run.
-    let mut doc: Value =
-        serde_json::from_str(&std::fs::read_to_string(web("river-example.owd")).unwrap()).unwrap();
+    let mut doc: Value = common::read_view(web("river-example.owd"));
     assert!(doc["stages"]["volumes"]["results"].is_object());
     doc["stages"]["volumes"]["results"] = Value::Null;
-    let text = serde_json::to_string_pretty(&doc).unwrap();
+    let text = common::one_option_text(&doc);
 
     let (cli, shell, ran) = both("not-run", &text);
     assert_eq!(ran, vec!["volumes"]);

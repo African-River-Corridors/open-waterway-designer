@@ -13,6 +13,8 @@ use owd_shell::state::AppState;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+mod common;
+
 type Pt = [f64; 2];
 
 const UTM30: &str = r#""crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
@@ -71,7 +73,7 @@ fn both(on: bool) -> (Value, Value) {
         .unwrap();
     let outcome = job.execute(&|_| {});
     assert_eq!(shell.finish_run(outcome), Ok("done"));
-    let shell_doc: Value = serde_json::from_str(&shell.save_text_for(&doc)).unwrap();
+    let shell_doc: Value = common::view_of(&shell.save_text_for(&doc));
 
     let flags = AlignFlags {
         use_water: Some(on.to_string()),
@@ -79,7 +81,7 @@ fn both(on: bool) -> (Value, Value) {
     };
     // A failed check is exit 1 with the document written; the comparison below catches the rest.
     let _ = align(&doc.to_string_lossy(), "rolling-circle", flags, &None, true);
-    let cli_doc: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let cli_doc: Value = common::read_view(&doc);
     (cli_doc, shell_doc)
 }
 

@@ -1,6 +1,6 @@
 //! `owd import --dem` and `owd volumes` (spec 0002, ticket 62), on the synthetic river and
 //! a GeoTIFF DEM written from its terrain: the numbers equal the core called directly on the same
-//! DEM, a changed DEM warns and marks `volumes` stale, and a missing DEM names its path and refuses.
+//! DEM (the walks at every place for the volumes, the station walk for the stations), a changed DEM warns and marks `volumes` stale, and a missing DEM names its path and refuses.
 //!
 //! Label: property
 
@@ -9,12 +9,16 @@ use owd_core::geom::{Polygon, Pt};
 use owd_core::rules::engine::selection_for_old_ruleset;
 use owd_core::rules::rulesets::channel_shape_for;
 use owd_core::synthetic::{RiverParams, synthetic_river};
-use owd_core::volumes::sections::{HalfWidth, Level, section_volumes};
+use owd_core::volumes::sections::{
+    DEFAULT_WALKS, HalfWidth, Level, section_volumes, walks_at_every_place,
+};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use tiff::encoder::{TiffEncoder, colortype};
 use tiff::tags::Tag;
+
+mod common;
 
 const SHIFT: Pt = [500_000.0, 600_000.0];
 const UTM30: &str = r#","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
@@ -147,7 +151,7 @@ fn build(dir: &Path) -> (String, PathBuf) {
 }
 
 fn read_doc(doc: &str) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(doc).unwrap()).unwrap()
+    common::read_view(doc)
 }
 
 const VOLUME_FLAGS: [&str; 6] = [
@@ -187,7 +191,7 @@ fn volumes_equal_the_core_called_directly_on_the_same_dem() {
     // infeasible, and an option with no feasible line has no volumes (issue #366).
     let mut d = read_doc(&doc);
     d["stages"]["alignment"]["settings"]["rolling_circle"]["use_water"] = json!(false);
-    std::fs::write(&doc, d.to_string()).unwrap();
+    common::write_view(&doc, &d);
     let o = run(&["align", &doc, "--method", "rolling-circle"]);
     assert_eq!(code(&o), 0, "{}", err(&o));
     let mut args = vec!["volumes", &doc as &str, "--json"];
@@ -245,9 +249,33 @@ fn volumes_equal_the_core_called_directly_on_the_same_dem() {
         40,
     )
     .unwrap();
-    assert_eq!(row["dredge_m3"].as_f64().unwrap(), direct.dredge_m3());
-    assert_eq!(row["excav_m3"].as_f64().unwrap(), direct.excav_m3());
+    let every = walks_at_every_place(
+        &line,
+        &terrain,
+        &poly,
+        &Level::AtChainage(&wl),
+        shape.design_depth_m,
+        &HalfWidth::FromStations(&hb),
+        "b",
+        3.0,
+        25.0,
+        DEFAULT_WALKS,
+        200.0,
+        1.0,
+        None,
+    )
+    .unwrap();
+    assert_eq!(row["dredge_m3"].as_f64().unwrap(), every.dredge_m3());
+    assert_eq!(row["excav_m3"].as_f64().unwrap(), every.excav_m3());
+    assert_eq!(
+        row["sampling"]["band_m3"].as_f64().unwrap(),
+        every.band_m3()
+    );
     assert_eq!(row["max_face_h_m"].as_f64().unwrap(), direct.max_face_h_m());
+    assert_eq!(
+        row["stations"].as_u64().unwrap() as usize,
+        direct.stations.len()
+    );
     assert!(direct.dredge_m3() > 0.0);
     assert_eq!(saved["stages"]["volumes"]["results"], *row);
     let st = run(&["status", &doc, "--json"]);
@@ -501,18 +529,14 @@ fn the_chain_gives_the_same_document_as_run_on_the_same_inputs_and_settings() {
     let doc = full_chain(&dir);
     let chain = std::fs::read_to_string(&doc).unwrap();
     // The same file with every result cleared, as when the settings are edited and nothing has run.
-    let mut v: Value = serde_json::from_str(&chain).unwrap();
+    let mut v: Value = common::view_of(&chain);
     for stage in ["sizing", "alignment", "optimise", "volumes"] {
         for k in ["results", "depends_on", "engine_version"] {
             v["stages"][stage][k] = Value::Null;
         }
     }
     let again = dir.join("again.owd");
-    std::fs::write(
-        &again,
-        format!("{}\n", serde_json::to_string_pretty(&v).unwrap()),
-    )
-    .unwrap();
+    common::write_view(&again, &v);
     let o = run(&["run", again.to_str().unwrap(), "--json"]);
     assert!(code(&o) <= 1, "{}", err(&o));
     let ran: Value = serde_json::from_str(&out(&o)).unwrap();

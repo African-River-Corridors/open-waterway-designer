@@ -1,4 +1,5 @@
-//! Feature inputs held by reference (BLD-1): buildings, points of interest and settlements.
+//! Feature inputs held by reference (BLD-1): buildings, points of interest and settlements; and
+//! roads, lines with OpenStreetMap-like tags (`highway`, `name`, `ref`, `bridge`).
 //!
 //! Each is a vector file the user owns (GeoJSON, or a GeoPackage converted by the caller), in
 //! WGS84 or a WGS84 / UTM CRS. The design never holds the features: it records the file as it
@@ -16,8 +17,10 @@
 //! the DEM and the cut-rate multiplier. In memory the session keeps one point per feature (a
 //! representative point in the project CRS), its area, its confidence, its name and kind and, for
 //! points of interest and settlements only, its other properties. Settlements also keep their
-//! rings, for the share of each that a pool floods. Building footprints are not kept: the map draws
-//! them from the file, and the cut test uses a disc of the building's area (see `buildings.rs`).
+//! rings, for the share of each that a pool floods. Roads keep their lines and their tags, for the
+//! bridges a road tagged `bridge` makes where it crosses the river (see `bridges.rs`). Building
+//! footprints are not kept: the map draws them from the file, and the cut test uses a disc of the
+//! building's area (see `buildings.rs`).
 
 use super::crs::{Crs, Utm};
 use super::session::{DesignError, Session};
@@ -31,6 +34,7 @@ pub enum FeatureInput {
     Buildings,
     PointsOfInterest,
     Settlements,
+    Roads,
 }
 
 /// The default confidence below which a building is counted apart, not costed.
@@ -41,10 +45,11 @@ pub const DEFAULT_MIN_AREA_M2: f64 = 0.0;
 pub const DEFAULT_NEAR_CUT_M: f64 = 50.0;
 
 impl FeatureInput {
-    pub const ALL: [FeatureInput; 3] = [
+    pub const ALL: [FeatureInput; 4] = [
         FeatureInput::Buildings,
         FeatureInput::PointsOfInterest,
         FeatureInput::Settlements,
+        FeatureInput::Roads,
     ];
 
     /// The key under `inputs` (in the design and in `owd-project.json`).
@@ -53,6 +58,7 @@ impl FeatureInput {
             FeatureInput::Buildings => "buildings",
             FeatureInput::PointsOfInterest => "points_of_interest",
             FeatureInput::Settlements => "settlements",
+            FeatureInput::Roads => "roads",
         }
     }
 
@@ -62,6 +68,7 @@ impl FeatureInput {
             FeatureInput::Buildings => "Buildings",
             FeatureInput::PointsOfInterest => "Points of interest",
             FeatureInput::Settlements => "Settlements",
+            FeatureInput::Roads => "Roads",
         }
     }
 
@@ -70,6 +77,7 @@ impl FeatureInput {
             FeatureInput::Buildings => "buildings file",
             FeatureInput::PointsOfInterest => "points of interest file",
             FeatureInput::Settlements => "settlements file",
+            FeatureInput::Roads => "roads file",
         }
     }
 
@@ -99,10 +107,12 @@ pub struct Feature {
     pub confidence: f64,
     pub name: String,
     pub kind: String,
-    /// Every property, as read (points of interest and settlements; empty for buildings).
+    /// Every property, as read (points of interest, settlements and roads; empty for buildings).
     pub props: Map<String, Value>,
     /// The polygon in the project CRS (settlements only; empty otherwise).
     pub polygons: Vec<Polygon>,
+    /// The lines in the project CRS, every part of a MultiLineString (roads only; empty otherwise).
+    pub lines: Vec<Vec<Pt>>,
 }
 
 /// The features of one input, read from the file the design names.
@@ -114,6 +124,8 @@ pub struct FeatureSet {
     pub crs: String,
     /// Features with no geometry, which are not counted.
     pub skipped: usize,
+    /// The project CRS the features were placed in.
+    pub project: Utm,
 }
 
 /// What the stages read of the buildings: which ones count, and the distance of the cut report.
@@ -175,7 +187,7 @@ impl BuildingFilters {
 
 /// The features the session holds in memory, by input. Never stored.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Attached([Option<Arc<FeatureSet>>; 3]);
+pub struct Attached([Option<Arc<FeatureSet>>; 4]);
 
 fn bad(input: FeatureInput, what: impl AsRef<str>) -> String {
     format!("the {}: {}", input.noun(), what.as_ref())
@@ -290,7 +302,8 @@ fn line_middle(line: &[Pt]) -> Pt {
 /// A geometry as read, in the source CRS.
 enum Shape {
     Point(Pt),
-    Line(Vec<Pt>),
+    /// Every part of the line (one for a LineString).
+    Lines(Vec<Vec<Pt>>),
     Polygons(Vec<Polygon>),
 }
 
@@ -322,7 +335,7 @@ fn shape_of(g: &Value) -> Result<Option<Shape>, String> {
             Some(p) => Shape::Point(*p),
             None => return Ok(None),
         },
-        "LineString" => Shape::Line(positions(c).ok_or_else(wrong)?),
+        "LineString" => Shape::Lines(vec![positions(c).ok_or_else(wrong)?]),
         "MultiLineString" => {
             let lines: Vec<Vec<Pt>> = c
                 .as_array()
@@ -331,10 +344,10 @@ fn shape_of(g: &Value) -> Result<Option<Shape>, String> {
                 .map(positions)
                 .collect::<Option<_>>()
                 .ok_or_else(wrong)?;
-            match lines.into_iter().max_by_key(|l| l.len()) {
-                Some(l) => Shape::Line(l),
-                None => return Ok(None),
+            if lines.is_empty() {
+                return Ok(None);
             }
+            Shape::Lines(lines)
         }
         "Polygon" => Shape::Polygons(vec![polygon_of(c).ok_or_else(wrong)?]),
         "MultiPolygon" => {
@@ -467,16 +480,30 @@ pub fn read_features(input: FeatureInput, text: &str, project: Utm) -> Result<Fe
                     )
                 })
         };
+        if input == FeatureInput::Roads && !matches!(shape, Shape::Lines(_)) {
+            return Err(bad(
+                input,
+                format!(
+                    "feature {n} is not a line: a road must be a LineString or a MultiLineString"
+                ),
+            ));
+        }
+        let mut lines = Vec::new();
         let (at, area, polygons) = match shape {
             Shape::Point(p) => (project_pts(&[p])?[0], given_area, Vec::new()),
-            Shape::Line(l) => {
+            Shape::Lines(ls) => {
                 if input == FeatureInput::Buildings {
                     return Err(bad(
                         input,
                         format!("feature {n} is a line: a building must be a polygon or a point"),
                     ));
                 }
-                (line_middle(&project_pts(&l)?), given_area, Vec::new())
+                for l in &ls {
+                    lines.push(project_pts(l)?);
+                }
+                // Labelled at the middle of the part with the most points.
+                let longest = lines.iter().max_by_key(|l| l.len()).expect("not empty");
+                (line_middle(longest), given_area, Vec::new())
             }
             Shape::Polygons(ps) => {
                 let mut polys = Vec::with_capacity(ps.len());
@@ -532,6 +559,11 @@ pub fn read_features(input: FeatureInput, text: &str, project: Utm) -> Result<Fe
             } else {
                 Vec::new()
             },
+            lines: if input == FeatureInput::Roads {
+                lines
+            } else {
+                Vec::new()
+            },
         });
     }
     if features.is_empty() {
@@ -542,6 +574,7 @@ pub fn read_features(input: FeatureInput, text: &str, project: Utm) -> Result<Fe
         features,
         crs: crs_name,
         skipped,
+        project,
     })
 }
 
@@ -628,8 +661,8 @@ impl Session {
     fn feature_utm(&self) -> Result<Utm, DesignError> {
         let epsg = self.doc["project"]["crs"]["epsg"].as_u64().ok_or_else(|| {
             DesignError::Input(
-                "load the river first: buildings, places and settlements are placed in the \
-                 project CRS, which the river's import sets"
+                "load the river first: buildings, places, settlements and roads are placed in \
+                 the project CRS, which the river's import sets"
                     .into(),
             )
         })?;

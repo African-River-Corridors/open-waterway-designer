@@ -129,3 +129,27 @@ pub fn grouped(x: f64, places: usize) -> String {
         None => format!("{sign}{g}"),
     }
 }
+
+/// The run view of the active option of the design text `text` (format 0.6, spec 0033): the
+/// stages and an option's inputs read as they did in a 0.5 document.
+pub fn view_of(text: &str) -> serde_json::Value {
+    let f: serde_json::Value = serde_json::from_str(text).expect("JSON");
+    let parts = owd_format::design::options::read_file(&f).expect("a good 0.6 file");
+    let o = parts
+        .options
+        .iter()
+        .find(|o| o.id == parts.active)
+        .expect("the active option");
+    owd_format::design::options::view(&parts.shared, &o.data).expect("the view")
+}
+
+/// The format 0.6 text of a one-option design whose run view is `view`: how a test edits a design
+/// by hand.
+pub fn one_option_text(view: &serde_json::Value) -> String {
+    use owd_format::design::options::{COLOURS, DesignOption, file, split};
+    let (shared, data) = split(view).expect("the view splits");
+    let o = DesignOption::new("opt-1", "Option 1", COLOURS[0], data).expect("a good option");
+    file(&shared, &[o], "opt-1", None)
+        .expect("the file is written")
+        .to_string()
+}

@@ -25,3 +25,7 @@ ovcd-core = { git = "https://github.com/African-River-Corridors/open-vessel-desi
 
 [dev-dependencies]
 serde_json.workspace = true
+
+# libc (MIT/Apache-2.0): the thread processor-time clock for the roll timing test (tests only).
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"

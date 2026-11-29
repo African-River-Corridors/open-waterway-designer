@@ -4,7 +4,7 @@
 //! This module has no Tauri types, so it is tested like any other Rust. It holds no calculation,
 //! validation or default logic: every answer comes from [`Session`].
 
-use crate::run::{Outcome, RunControl, RunJob};
+use crate::run::{Outcome, RunControl, RunJob, RunStage};
 use owd_format::design::bank_edit::BankEdit;
 use owd_format::design::features::{BuildingFilters, FeatureInput};
 use owd_format::design::sections::Stations;
@@ -34,7 +34,7 @@ pub struct AppState {
     dem_src: Option<DemFile>,
     dem_file: Option<PathBuf>,
     /// The stage now running on a worker, if any.
-    running: Option<(Stage, Arc<RunControl>)>,
+    running: Option<(RunStage, Arc<RunControl>)>,
     /// The stations last drawn, with the key they were read under (option and volumes inputs).
     walk: Option<(String, Arc<Stations>)>,
     /// The design as it stood before each bank edit, newest last, for undo (spec 0012).
@@ -44,18 +44,24 @@ pub struct AppState {
     /// The memory a terrain grid may take, in bytes, set on this machine (ticket C11b); `None`:
     /// the reader's default. Never written to the document.
     terrain_limit: Option<u64>,
+    /// The terrain the runs have read, kept for the next run on the same DEM (spec 0034, part 3).
+    /// Shared with the designs this shell opens after this one.
+    kept: Arc<crate::kept::KeptTerrain>,
     /// The point the river flows towards, for the next bank import (ticket B2b); `None`: the
     /// banks' own direction. Recorded in the imported banks' provenance, not kept otherwise.
     downstream: Option<[f64; 2]>,
     /// The Rule Set files loaded in this shell, as text, for the life of the shell: every design
     /// opened later loads them too (ticket #491).
     rule_set_texts: Vec<String>,
-    /// Where each feature file (BLD-1: buildings, points of interest, settlements) was read from,
+    /// Where each feature file (BLD-1: buildings, points of interest, settlements; roads) was read from,
     /// so a save elsewhere says its path again from there. By [`FeatureInput`] order.
-    feature_files: [Option<PathBuf>; 3],
+    feature_files: [Option<PathBuf>; 4],
     /// Each feature file as the map draws it (WGS84 GeoJSON text), made when it is loaded or
     /// attached. Never stored: the design holds only the reference.
-    feature_maps: [Option<Arc<String>>; 3],
+    feature_maps: [Option<Arc<String>>; 4],
+    /// Where the structures layer (spec 0030) was read from or written to, so a save elsewhere says
+    /// its path again from there, and its models are found beside it.
+    structures_file: Option<PathBuf>,
 }
 
 /// A feature file as the map draws it (WGS84 GeoJSON text).
@@ -140,6 +146,55 @@ impl WalkJob {
             key: self.key,
         })
     }
+}
+
+/// What the host writes after a structure is added (spec 0030): the layer file, and the model
+/// copied into the project's `models/` folder. The design records the layer only when the host
+/// says both were written ([`AppState::structure_written`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StructureWrite {
+    pub layer_file: PathBuf,
+    pub layer_text: String,
+    pub model: Option<(PathBuf, Vec<u8>)>,
+}
+
+/// `p` with each `name/..` and `.` taken out, by the names alone (no disk).
+fn normal_path(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out: Vec<Component> = Vec::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir if matches!(out.last(), Some(Component::Normal(_))) => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out.iter().collect()
+}
+
+/// `target` from the folder `base` by the names alone, both normal and from the same root (two
+/// absolute paths, or two from the same place). `None` when one still climbs, or their roots differ.
+fn path_from(base: &Path, target: &Path) -> Option<String> {
+    use std::path::Component;
+    let (b, t) = (normal_path(base), normal_path(target));
+    let climbs = |p: &Path| p.components().any(|c| c == Component::ParentDir);
+    if climbs(&b) || climbs(&t) || b.has_root() != t.has_root() {
+        return None;
+    }
+    let (bc, tc): (Vec<_>, Vec<_>) = (b.components().collect(), t.components().collect());
+    let common = bc.iter().zip(&tc).take_while(|(x, y)| x == y).count();
+    if b.has_root() && common == 0 {
+        return None;
+    }
+    let mut parts: Vec<String> = vec!["..".to_string(); bc.len() - common];
+    parts.extend(
+        tc[common..]
+            .iter()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    );
+    Some(parts.join("/"))
 }
 
 /// `target` relative to the folder `base`, using `..` where it must climb. Both are made absolute
@@ -280,10 +335,12 @@ impl AppState {
             bank_undo: Vec::new(),
             reach: Default::default(),
             terrain_limit: None,
+            kept: Arc::default(),
             rule_set_texts: Vec::new(),
             downstream: None,
             feature_files: Default::default(),
             feature_maps: Default::default(),
+            structures_file: None,
         }
     }
 
@@ -342,10 +399,11 @@ impl AppState {
         for input in FeatureInput::ALL {
             warnings.extend(session.features_warning(input, None));
         }
+        warnings.extend(session.structures_layer_warning(None));
         let dem_file = session
             .dem_path()
             .map(|rel| path.parent().unwrap_or(Path::new(".")).join(rel));
-        Ok(AppState {
+        let mut state = AppState {
             session,
             path: Some(path.to_path_buf()),
             dirty: false,
@@ -359,11 +417,19 @@ impl AppState {
             bank_undo: Vec::new(),
             reach: Default::default(),
             terrain_limit: None,
+            kept: Arc::default(),
             rule_set_texts: Vec::new(),
             downstream: None,
             feature_files: Default::default(),
             feature_maps: Default::default(),
-        })
+            structures_file: None,
+        };
+        // A layer named outside the project is never read: its warning says so, and the rest opens.
+        if let Err(e) = state.structures_layer_place() {
+            state.drop_structures_warnings();
+            state.warnings.push(e);
+        }
+        Ok(state)
     }
 
     /// Open a design of a project folder (PROJ-1). `design` is the design file and `dem` the DEM
@@ -721,11 +787,16 @@ impl AppState {
                 u32::MAX
             ));
         }
-        self.terrain_limit = limit;
         // A sectioned DEM: the limit is the memory of its cache of decoded blocks, not the file.
+        // Its blocks may share the kept terrain's memory: then this is its budget too.
         if let Some(sec) = self.dem.as_ref().and_then(|d| d.sectioned()) {
             sec.set_cache_budget(cache_budget(limit));
         }
+        // The kept terrain was read under the old limit: it is read again under the new one.
+        if limit != self.terrain_limit {
+            self.kept.clear();
+        }
+        self.terrain_limit = limit;
         if self.dem.is_none()
             && let Some(file) = &self.dem_src
         {
@@ -799,6 +870,8 @@ impl AppState {
     /// that replaces its state when a file is opened or a new design begun.
     pub fn with_machine_settings_of(mut self, old: &AppState) -> AppState {
         let _ = self.set_terrain_limit_bytes(old.terrain_limit);
+        // The terrain the old design's runs read stays kept: a design on the same DEM uses it.
+        self.kept = old.kept.clone();
         // The Rule Set files loaded in this shell stay loaded. Each loaded once before, so a
         // refusal here can only be the same file again.
         for text in &old.rule_set_texts {
@@ -866,6 +939,37 @@ impl AppState {
             .map_err(message)?;
         self.dirty = true;
         Ok(())
+    }
+
+    /// Set refine settings in the design (spec 0034): the switch, `enabled`, and the window
+    /// settings, as `owd refine` and `owd refine --off` do. Nothing runs; a fresh refine stage whose
+    /// window settings change goes stale, and the switch moves the volumes between the two lines.
+    /// A refusal changes nothing.
+    pub fn set_refine_settings(&mut self, settings: &Value) -> Result<(), String> {
+        self.refuse_while_running()?;
+        self.session
+            .set_refine_settings(settings)
+            .map_err(message)?;
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// The stages the app's Run steps through, in order (one run loop): the session's, with the
+    /// refine stage before the volumes while it is switched on and not fresh (spec 0034). The
+    /// session runs it inside the volumes; the app runs it on its own, so step 4b shows it running.
+    /// It is listed only once the optimise stage it starts from is fresh or due before it.
+    fn due_names(&self) -> Vec<&'static str> {
+        let stages = self.session.due_stages();
+        let optimise_ready = stages.contains(&Stage::Optimise)
+            || self.session.stage_status(Stage::Optimise) == StageStatus::Fresh;
+        let mut out = Vec::new();
+        for s in stages {
+            if s == Stage::Volumes && optimise_ready && self.session.refine_due() {
+                out.push(RunStage::Refine.name());
+            }
+            out.push(s.name());
+        }
+        out
     }
 
     /// Set the run inputs from the app's fields (spec 0017, ticket 11): the objective
@@ -984,6 +1088,15 @@ impl AppState {
                 .map(|s| s as owd_format::types::TerrainSampler),
         )
         .map_err(message)?;
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Rename the study (spec 0019). The title is no stage's input, so nothing goes stale. An empty
+    /// title is refused and changes nothing.
+    pub fn set_title(&mut self, title: &str) -> Result<(), String> {
+        self.refuse_while_running()?;
+        self.session.set_title(title).map_err(message)?;
         self.dirty = true;
         Ok(())
     }
@@ -1132,7 +1245,8 @@ impl AppState {
     ) -> Result<(RunJob, Arc<RunControl>), String> {
         self.refuse_while_running()?;
         self.confirm_rule_sets()?;
-        let stage = Stage::from_name(stage).ok_or_else(|| format!("`{stage}` is not a stage"))?;
+        let stage =
+            RunStage::from_name(stage).ok_or_else(|| format!("`{stage}` is not a stage"))?;
         let method = match method {
             Some(m) => Some(
                 AlignMethod::from_name(m)
@@ -1142,6 +1256,17 @@ impl AppState {
         };
         // The DEM is used only when it is the file whose hash was recorded.
         let dem = self.usable_dem();
+        let kept = dem.as_ref().and_then(|d| {
+            self.kept.set_budget(self.kept_budget(d));
+            if let Some(sec) = d.sectioned() {
+                self.kept.take_in(sec);
+            }
+            let of = crate::kept::Fingerprint::of(
+                &self.session.document()["inputs"]["dem"],
+                self.project_epsg(),
+            )?;
+            Some((self.kept.clone(), of))
+        });
         let control = Arc::new(RunControl::default());
         self.running = Some((stage, control.clone()));
         let job = RunJob {
@@ -1151,8 +1276,27 @@ impl AppState {
             dem,
             project_epsg: self.project_epsg(),
             control: control.clone(),
+            kept,
         };
         Ok((job, control))
+    }
+
+    /// The memory the kept terrain may take with the DEM `dem`. A whole DEM: the terrain memory
+    /// limit, less its grid. A sectioned DEM: the limit its blocks keep to, which they share with
+    /// the kept heights ([`crate::kept::KeptTerrain::take_in`]).
+    fn kept_budget(&self, dem: &TerrainRef) -> u64 {
+        if dem.sectioned().is_some() {
+            return cache_budget(self.terrain_limit);
+        }
+        let limit = self
+            .terrain_limit
+            .unwrap_or_else(owd_format::geotiff::grid_limit);
+        limit.saturating_sub(8 * dem.width() as u64 * dem.height() as u64)
+    }
+
+    /// The kept terrain this shell's runs share (spec 0034, part 3).
+    pub fn kept_terrain(&self) -> &crate::kept::KeptTerrain {
+        &self.kept
     }
 
     /// Ask the running stage to stop. `false` when nothing runs.
@@ -1232,6 +1376,10 @@ impl AppState {
                 self.session.set_features_path(input, &rel);
             }
         }
+        if let Some(file) = &self.structures_file {
+            let rel = relative_to(path.parent().unwrap_or(Path::new(".")), file);
+            self.session.set_structures_layer_path(&rel);
+        }
     }
 
     /// Reference a feature file (BLD-1) and keep its features: `file` is where it was read from
@@ -1297,6 +1445,323 @@ impl AppState {
         self.feature_files[input as usize] = None;
         self.feature_maps[input as usize] = None;
         self.drop_feature_warnings(input);
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// The project folder of the design: the folder of a design at the top level, the parent of a
+    /// design in the project's `design/` folder. In the browser the paths are from the project
+    /// folder, so this is the empty path. `None` with no design path.
+    pub fn project_dir(&self) -> Option<PathBuf> {
+        let folder = self.path.as_deref()?.parent().unwrap_or(Path::new(""));
+        // The standard folder for designs (`owd_format::project::FOLDERS`).
+        if folder.file_name() == Some(std::ffi::OsStr::new("design")) {
+            return Some(folder.parent().unwrap_or(Path::new("")).to_path_buf());
+        }
+        Some(folder.to_path_buf())
+    }
+
+    /// Whether `file` stays inside the project folder. Paths from the project folder (the
+    /// browser's) must not climb out of it; a path on disk must be under [`AppState::project_dir`].
+    /// With no design path there is no project to leave.
+    fn in_project(&self, file: &Path) -> bool {
+        use std::path::Component;
+        let Some(design) = self.path.as_deref() else {
+            return true;
+        };
+        let file = normal_path(file);
+        if file.components().any(|c| c == Component::ParentDir) {
+            return false;
+        }
+        if design.is_relative() {
+            return file.is_relative();
+        }
+        self.project_dir()
+            .is_some_and(|p| file.starts_with(normal_path(&p)))
+    }
+
+    /// Where the structures layer is: the file it was read from or written to, else the design's
+    /// folder joined to the path the design records, else (no layer yet) where the first structure
+    /// added starts one, `structures/structures.geojson` in the project folder. `None` with no
+    /// design path and no layer. A layer outside the project folder is refused, in words to show.
+    pub fn structures_layer_place(&self) -> Result<Option<PathBuf>, String> {
+        use owd_format::design::structures_layer::DEFAULT_PATH;
+        let file = match (&self.structures_file, self.path.as_deref()) {
+            (Some(f), _) => f.clone(),
+            (None, None) => return Ok(None),
+            (None, Some(design)) => match self.session.structures_layer_path() {
+                Some(rel) => normal_path(&design.parent().unwrap_or(Path::new("")).join(rel)),
+                None => self.project_dir().unwrap_or_default().join(DEFAULT_PATH),
+            },
+        };
+        if self.in_project(&file) {
+            return Ok(Some(file));
+        }
+        let named = self
+            .session
+            .structures_layer_path()
+            .map_or_else(|| file.to_string_lossy().into_owned(), str::to_string);
+        Err(format!(
+            "the structures layer `{named}` is outside the project folder: OWD reads and writes \
+             the layer only inside the project, in its structures/ folder. Load a layer from there"
+        ))
+    }
+
+    /// Where the structures layer is ([`AppState::structures_layer_place`]); `None` too for a layer
+    /// outside the project folder, which is never read or written.
+    pub fn structures_layer_file(&self) -> Option<PathBuf> {
+        self.structures_layer_place().ok().flatten()
+    }
+
+    /// The file of a model the layer names (`path` from the layer file's folder). `None` for a
+    /// model outside the project folder, which is never read.
+    pub fn structures_model_file(&self, path: &str) -> Option<PathBuf> {
+        let layer = self.structures_layer_file()?;
+        let file = normal_path(&layer.parent().unwrap_or(Path::new("")).join(path));
+        self.in_project(&file).then_some(file)
+    }
+
+    /// Each model the attached layer names (its path as written) and its file.
+    pub fn structures_model_files(&self) -> Vec<(String, PathBuf)> {
+        let Some(l) = self.session.structures_layer() else {
+            return Vec::new();
+        };
+        l.structures
+            .iter()
+            .filter_map(|st| st.model.as_ref())
+            .filter_map(|m| Some((m.path.clone(), self.structures_model_file(&m.path)?)))
+            .collect()
+    }
+
+    /// Refuse a layer at `file` that names a model outside the project folder.
+    fn check_structure_models(
+        &self,
+        layer: &owd_format::design::structures_layer::Layer,
+        file: &Path,
+    ) -> Result<(), String> {
+        let folder = file.parent().unwrap_or(Path::new(""));
+        for m in layer.structures.iter().filter_map(|st| st.model.as_ref()) {
+            if !self.in_project(&folder.join(&m.path)) {
+                return Err(format!(
+                    "the structures layer names the model `{}`, outside the project folder: keep \
+                     each model in the project's models/ folder",
+                    m.path
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn drop_structures_warnings(&mut self) {
+        let Some(path) = self.session.structures_layer_path().map(str::to_string) else {
+            return;
+        };
+        let tag = format!("`{path}`");
+        self.warnings.retain(|w| !w.contains(&tag));
+    }
+
+    /// Reference the structures layer `file` (spec 0030), read and checked against the standard. A
+    /// refusal changes nothing. No step goes stale.
+    pub fn load_structures_layer(&mut self, file: &Path, bytes: &[u8]) -> Result<(), String> {
+        self.refuse_while_running()?;
+        let base = self.path.as_deref().and_then(Path::parent);
+        let rel = match base {
+            Some(b) => relative_to(b, file),
+            None => file.to_string_lossy().into_owned(),
+        };
+        if !self.in_project(file) {
+            return Err(format!(
+                "the structures layer `{}` is outside the project folder: load a layer from inside \
+                 the project",
+                file.to_string_lossy()
+            ));
+        }
+        let mut s = self.session.clone();
+        s.set_structures_layer(&rel, bytes).map_err(message)?;
+        self.check_structure_models(s.structures_layer().expect("just set"), file)?;
+        self.drop_structures_warnings();
+        self.session = s;
+        self.structures_file = Some(file.to_path_buf());
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Attach the structures layer the design names, found by the host (at `file`). A layer edited
+    /// since the design last saw it is read too: the design says "the structures changed" and must
+    /// be saved to keep the new hash. A file that breaks the standard is refused.
+    pub fn attach_structures_layer(
+        &mut self,
+        file: Option<&Path>,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        let place = match file {
+            Some(f) if self.in_project(f) => f.to_path_buf(),
+            Some(f) => {
+                return Err(format!(
+                    "the structures layer `{}` is outside the project folder: OWD does not read it",
+                    f.to_string_lossy()
+                ));
+            }
+            None => self.structures_layer_place()?.unwrap_or_default(),
+        };
+        let mut s = self.session.clone();
+        let note = s.attach_structures_layer(bytes).map_err(message)?;
+        self.check_structure_models(s.structures_layer().expect("just attached"), &place)?;
+        self.drop_structures_warnings();
+        self.session = s;
+        if let Some(f) = file {
+            self.structures_file = Some(f.to_path_buf());
+        }
+        if let Some(n) = note {
+            self.open_notes
+                .retain(|o| !o.text.starts_with("The structures changed"));
+            self.open_notes.push(OpenNote::info(n));
+            self.dirty = true;
+        }
+        Ok(())
+    }
+
+    /// Remove the structures layer from the design (the file stays where it is).
+    pub fn clear_structures_layer(&mut self) -> Result<(), String> {
+        self.refuse_while_running()?;
+        if self.session.structures_layer_record().is_none() {
+            return Ok(());
+        }
+        self.drop_structures_warnings();
+        self.session.clear_structures_layer();
+        self.structures_file = None;
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Add a structure (spec 0030): `structure` is a GeoJSON Feature to the standard, positions in
+    /// WGS84. With a model (`model`: its file name and bytes), the model goes into the project's
+    /// `models/` folder, and the structure names it from the layer's folder. Returns what the host
+    /// must write; nothing changes until the host says it wrote both
+    /// ([`AppState::structure_written`]). A layer or a model outside the project folder is refused.
+    pub fn add_structure(
+        &self,
+        structure: &Value,
+        model: Option<(&str, &[u8])>,
+    ) -> Result<StructureWrite, String> {
+        use owd_format::design::structures_layer::{MODELS, read_layer};
+        self.refuse_while_running()?;
+        let layer_file = self.structures_layer_place()?.ok_or(
+            "save the design first: the structures layer is written in the project's structures/ \
+             folder",
+        )?;
+        let mut f = structure.clone();
+        let mut model_file = None;
+        if let Some((name, bytes)) = model {
+            let name = Path::new(name)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .ok_or("the model has no file name")?;
+            let lower = name.to_ascii_lowercase();
+            if !(lower.ends_with(".glb") || lower.ends_with(".gltf")) {
+                return Err(format!(
+                    "the model `{name}` is not a glTF file: give a .glb or a .gltf"
+                ));
+            }
+            let models = self
+                .project_dir()
+                .ok_or(
+                    "save the design first: the model is written in the project's models/ folder",
+                )?
+                .join(MODELS);
+            let sha256 = owd_format::design::hash::sha256_hex(bytes);
+            let file = self.free_model_file(&models, &name, &sha256, &layer_file);
+            let rel = path_from(layer_file.parent().unwrap_or(Path::new("")), &file)
+                .ok_or("the model's path from the structures layer cannot be said")?;
+            let props = f["properties"]
+                .as_object_mut()
+                .ok_or("a structure needs its properties")?;
+            let mut m = props.get("model").cloned().unwrap_or_else(|| json!({}));
+            m["path"] = json!(rel);
+            m["sha256"] = json!(sha256);
+            props.insert("model".into(), m);
+            model_file = Some((normal_path(&file), bytes.to_vec()));
+        }
+        let layer_text = self.session.layer_text_with(&f).map_err(message)?;
+        let layer = read_layer(&layer_text)?;
+        self.check_structure_models(&layer, &layer_file)?;
+        Ok(StructureWrite {
+            layer_file,
+            layer_text,
+            model: model_file,
+        })
+    }
+
+    /// The file in `models` for a model named `name` with the hash `sha256`: `name` itself, unless
+    /// another structure's model is there with other bytes; then the first free `name-2`,
+    /// `name-3`, …, so no structure's recorded hash is broken. A model with the same bytes keeps
+    /// its file.
+    fn free_model_file(
+        &self,
+        models: &Path,
+        name: &str,
+        sha256: &str,
+        layer_file: &Path,
+    ) -> PathBuf {
+        let folder = layer_file.parent().unwrap_or(Path::new(""));
+        // Each model file the layer names, and the hash it records (`None`: none recorded).
+        let taken: Vec<(PathBuf, Option<&str>)> = self
+            .session
+            .structures_layer()
+            .into_iter()
+            .flat_map(|l| l.structures.iter())
+            .filter_map(|st| {
+                let m = st.model.as_ref()?;
+                let hash = st.props.get("model").and_then(|v| v["sha256"].as_str());
+                Some((normal_path(&folder.join(&m.path)), hash))
+            })
+            .collect();
+        let (stem, ext) = match name.rfind('.') {
+            Some(i) if i > 0 => name.split_at(i),
+            _ => (name, ""),
+        };
+        (1..)
+            .map(|n| {
+                let candidate = if n == 1 {
+                    name.to_string()
+                } else {
+                    format!("{stem}-{n}{ext}")
+                };
+                normal_path(&models.join(candidate))
+            })
+            .find(|file| {
+                taken
+                    .iter()
+                    .filter(|(f, _)| f == file)
+                    .all(|(_, hash)| *hash == Some(sha256))
+            })
+            .expect("a free name")
+    }
+
+    /// The host wrote what [`AppState::add_structure`] returned: the design records the new layer.
+    /// Not refused while a stage runs: the file is written, so the design must follow it, and no
+    /// stage reads the layer. A layer outside the project folder, or one that names a model
+    /// outside it, is refused, as [`AppState::add_structure`] refuses it.
+    pub fn structure_written(&mut self, w: &StructureWrite) -> Result<(), String> {
+        if !self.in_project(&w.layer_file) {
+            return Err(format!(
+                "the structures layer `{}` is outside the project folder: OWD writes the layer \
+                 only inside the project, in its structures/ folder",
+                w.layer_file.to_string_lossy()
+            ));
+        }
+        let base = self.path.as_deref().and_then(Path::parent);
+        let rel = match base {
+            Some(b) => relative_to(b, &w.layer_file),
+            None => w.layer_file.to_string_lossy().into_owned(),
+        };
+        let mut s = self.session.clone();
+        s.set_structures_layer(&rel, w.layer_text.as_bytes())
+            .map_err(message)?;
+        self.check_structure_models(s.structures_layer().expect("just set"), &w.layer_file)?;
+        self.drop_structures_warnings();
+        self.session = s;
+        self.structures_file = Some(w.layer_file.clone());
         self.dirty = true;
         Ok(())
     }
@@ -1478,14 +1943,28 @@ impl AppState {
         // never work the list out from the statuses (one run loop).
         // The buildings, points of interest and settlements the design names (BLD-1).
         snap["feature_inputs"] = self.session.feature_inputs();
-        snap["due"] = json!(
-            self.session
-                .due_stages()
-                .into_iter()
-                .map(Stage::name)
-                .collect::<Vec<_>>()
-        );
+        // The structures layer (spec 0030): its record and, when attached, one row per structure.
+        snap["structures_layer"] = self.session.structures_layer_view();
+        snap["due"] = json!(self.due_names());
+        // The refine stage (spec 0034): not one of the four, so beside them, like `fits`.
+        snap["refine_status"] = json!(match self.session.refine_status() {
+            StageStatus::NotRun => "not_run",
+            StageStatus::Fresh => "fresh",
+            StageStatus::Stale => "stale",
+        });
+        // The active option and the preferred one (format 0.6), each with its id and name: what the
+        // app names in step 7's heading. No option preferred: null.
+        snap["active_option"] = self.option_ref(Some(self.session.active_option()));
+        snap["preferred_option"] = self.option_ref(self.session.preferred_option());
         snap
+    }
+
+    /// An option of the session as `{id, name}`, or null for none.
+    fn option_ref(&self, id: Option<&str>) -> Value {
+        match id.and_then(|id| Some((id, self.session.option_name(id)?))) {
+            Some((id, name)) => json!({ "id": id, "name": name }),
+            None => Value::Null,
+        }
     }
 }
 
@@ -1561,6 +2040,9 @@ impl AppState {
         if input == FeatureInput::Settlements {
             card["area_ha"] = num(f.area_m2 / 10_000.0);
         }
+        if let Some(b) = self.bridge_of(input, fid) {
+            card["bridge"] = b;
+        }
         if let Some(line) = owd_format::design::final_line_of(self.session.document()) {
             let (d, ch) = line_distance(&line.line.0, f.at);
             card["line_distance_m"] = num(d);
@@ -1586,6 +2068,85 @@ impl AppState {
             };
         }
         Ok(card)
+    }
+
+    /// The bridges the roads make, as the map draws them: `[{fid, part, name, line,
+    /// deck_level_m, ends_ground_m, length_m, width_m}]`, the line in WGS84 and the deck level from
+    /// the ground at the road's ends (null where there is no terrain). Empty with no roads.
+    pub fn road_bridges(&self) -> Value {
+        let num = |v: f64| if v.is_finite() { json!(v) } else { Value::Null };
+        let list: Vec<Value> = self
+            .bridges_of_roads()
+            .iter()
+            .map(|b| {
+                json!({
+                    "fid": b.fid,
+                    "part": b.part,
+                    "name": b.name,
+                    "line": b.lon_lat,
+                    "deck_level_m": num(b.deck_level_m),
+                    "ends_ground_m": [num(b.ends_ground_m[0]), num(b.ends_ground_m[1])],
+                    "length_m": b.length_m,
+                    "width_m": b.width_m,
+                })
+            })
+            .collect();
+        Value::Array(list)
+    }
+
+    fn bridges_of_roads(&self) -> Vec<owd_format::design::bridges::RoadBridge> {
+        let Some(roads) = self.session.features(FeatureInput::Roads) else {
+            return Vec::new();
+        };
+        let river = self.session.river_polygon_list();
+        owd_format::design::bridges::road_bridges(roads, &river, &|pts| self.ground_at(pts))
+    }
+
+    /// The bridge block of a card: the deck level, where it came from, and the clearance over the
+    /// pool water when the design has pools. `None` when feature `fid` of `input` is no bridge: a
+    /// place of another kind, or a road with no `bridge` tag or none across the river.
+    fn bridge_of(&self, input: FeatureInput, fid: usize) -> Option<Value> {
+        let f = self.session.features(input)?.features.get(fid)?;
+        let (deck, from, at) = match input {
+            FeatureInput::PointsOfInterest => {
+                if !f.kind.trim().eq_ignore_ascii_case("bridge") {
+                    return None;
+                }
+                let deck = f.props.get("deck_level_m").and_then(Value::as_f64);
+                (
+                    deck.unwrap_or(f64::NAN),
+                    if deck.is_some() {
+                        "the places file"
+                    } else {
+                        "the places file gives no deck_level_m"
+                    },
+                    f.at,
+                )
+            }
+            FeatureInput::Roads => {
+                let b = self.bridges_of_roads().into_iter().find(|b| b.fid == fid)?;
+                (
+                    b.deck_level_m,
+                    if b.deck_level_m.is_finite() {
+                        "the ground at the road's two ends"
+                    } else {
+                        "no terrain under the road's ends"
+                    },
+                    b.middle(),
+                )
+            }
+            _ => return None,
+        };
+        let num = |v: f64| if v.is_finite() { json!(v) } else { Value::Null };
+        let c = self.session.bridge_clearance(deck, at);
+        Some(json!({
+            "deck_level_m": num(deck),
+            "deck_from": from,
+            "underside_m": num(deck - owd_format::design::bridges::DECK_THICKNESS_M),
+            "pool": c.map(|c| c.pool),
+            "water_level_m": c.map(|c| c.water_level_m),
+            "clearance_m": c.map(|c| c.clearance_m),
+        }))
     }
 
     /// Points spread evenly over settlement `fid` (about `n`, on a square grid), in WGS84: what the
@@ -1846,8 +2407,9 @@ mod tests {
     #[test]
     fn a_stale_sizing_in_an_opened_file_is_shown_and_run_reruns_it() {
         let text = worked_example().replacen(
-            "\"vessel_standard_id\": \"CEMT-IV\",\n        \"draught_m\"",
-            "\"vessel_standard_id\": \"CEMT-Va\",\n        \"draught_m\"",
+            // The settings come before the results in the sizing record.
+            "\"vessel_standard_id\": \"CEMT-IV\"",
+            "\"vessel_standard_id\": \"CEMT-Va\"",
             1,
         );
         let mut s = AppState::open(Path::new("a.owd"), &text, None).unwrap();
@@ -1900,55 +2462,20 @@ mod tests {
         assert_eq!(missing.snapshot()["warnings"], json!([]));
     }
 
+    /// Format 0.6 opens no older file (spec 0033, answer 1): the app is told in one plain line
+    /// that names the format, and there is nothing to open.
     #[test]
-    fn an_older_format_file_shows_its_information_apart_from_its_warnings() {
-        let old = |name: &str| {
-            std::fs::read_to_string(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join(format!("../owd-format/tests/data/format-0.4-{name}.owd")),
-            )
-            .unwrap()
+    fn an_older_format_file_is_refused_in_one_plain_line() {
+        let old = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../owd-format/tests/data/format-0.4-lattice-only.owd"),
+        )
+        .unwrap();
+        let Err(m) = AppState::open(Path::new("a.owd"), &old, None) else {
+            panic!("a format 0.4 file opened")
         };
-        let kinds = |s: &AppState| -> Vec<String> {
-            s.snapshot()["open_notes"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|n| n["kind"].as_str().unwrap().to_string())
-                .collect()
-        };
-        // Every stage was fresh: four information notes, and the one warning is the missing DEM.
-        let mut kept = AppState::open(Path::new("a.owd"), &old("lattice-only"), None).unwrap();
-        assert_eq!(kinds(&kept), ["info"; 4]);
-        let snap = kept.snapshot();
-        let warnings = snap["warnings"].as_array().unwrap();
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(warnings[0].as_str().unwrap().contains("DEM"));
-        assert!(
-            snap["open_notes"][0]["text"]
-                .as_str()
-                .unwrap()
-                .contains("older format")
-        );
-        // A stale stage is a warning: it is in both lists, as an action note.
-        let stale = AppState::open(Path::new("a.owd"), &old("stale-volumes"), None).unwrap();
-        let snap = stale.snapshot();
-        let action: Vec<&Value> = snap["open_notes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|n| n["kind"] == "action")
-            .collect();
-        assert!(!action.is_empty());
-        for n in action {
-            assert!(
-                snap["warnings"].as_array().unwrap().contains(&n["text"]),
-                "{n}"
-            );
-        }
-        // Saving clears them all; a new design has none.
-        kept.saved(Path::new("b.owd"));
-        assert_eq!(kept.snapshot()["open_notes"], json!([]));
+        assert!(m.contains("format 0.4") && m.contains("no upgrade"), "{m}");
+        assert!(!m.contains('\n'), "{m}");
         assert_eq!(
             AppState::new_design("t", "2026-01-01").snapshot()["open_notes"],
             json!([])
@@ -2087,8 +2614,8 @@ mod tests {
         let (job, control) = s.begin_run("volumes", None).unwrap();
         // The user presses Cancel while the stage is already reading the DEM.
         let c = control.clone();
-        let outcome = job.execute(&move |n| {
-            if n > 500 {
+        let outcome = job.execute(&move |p| {
+            if p.read > 500 {
                 c.cancel.store(true, Ordering::Relaxed);
             }
         });
@@ -2100,6 +2627,259 @@ mod tests {
         let mut after = s.snapshot();
         after["running"] = before["running"].clone();
         assert_eq!(after, before);
+    }
+
+    // --- the terrain kept between runs (spec 0034, part 3) -------------------------------------
+
+    /// The gently rolling DEM of [`dem_bytes`], `lift` metres higher, as a tiled GeoTIFF that the
+    /// sectioned reader can open (blocks of 16 cells).
+    fn tiled_dem_bytes(lift: f64) -> Vec<u8> {
+        use owd_format::sectioned::layout::SampleType;
+        use owd_format::sectioned::write::{Compression, Spec, write_to_vec};
+        let spec = Spec {
+            width: 80,
+            height: 12,
+            tile: 16,
+            sample: SampleType::F64,
+            compression: Compression::None,
+            predictor: 1,
+            big: None,
+            overviews: Some(0),
+            nodata: Some(-9999.0),
+            geotransform: [100.0, 0.0, 499_800.0, 0.0, -100.0, 600_600.0],
+            epsg: Some(32630),
+            gap: 0,
+        };
+        write_to_vec(&spec, |r, c| {
+            lift + 40.0 + 6.0 * (c as f64 / 6.0).sin() + 4.0 * (r as f64 / 2.0).cos()
+        })
+        .unwrap()
+    }
+
+    /// The worked example with the tiled DEM, aligned, opened from a folder that holds the DEM.
+    fn aligned_on_tiled() -> (AppState, tempdir::Dir) {
+        let dir = tempdir::Dir::new();
+        let file = dir.path().join("dem.tif");
+        std::fs::write(&file, tiled_dem_bytes(0.0)).unwrap();
+        let mut s = AppState::open(&dir.path().join("river.owd"), &worked_example(), None).unwrap();
+        s.load_dem(&file, tiled_dem_bytes(0.0), "2026-11-28")
+            .unwrap();
+        s.set_water(38.0, None).unwrap();
+        run(&mut s, "alignment", Some("rolling_circle")).unwrap();
+        (s, dir)
+    }
+
+    /// Run a stage to the end; the DEM it reads is `dem` when given (a counting reader), else the
+    /// shell's. Returns how it ended, the last progress it gave and the volumes it stored.
+    fn run_counted(
+        s: &mut AppState,
+        stage: &str,
+        dem: Option<TerrainRef>,
+    ) -> (Result<&'static str, String>, crate::run::Progress, Value) {
+        let (mut job, _) = s.begin_run(stage, None).unwrap();
+        if dem.is_some() {
+            job.dem = dem;
+        }
+        let last = std::sync::Mutex::new(crate::run::Progress::default());
+        let outcome = job.execute(&|p| *last.lock().unwrap() = p);
+        let ended = s.finish_run(outcome);
+        let results = s.snapshot()["document"]["stages"][stage]["results"].clone();
+        (ended, last.into_inner().unwrap(), results)
+    }
+
+    /// The tiled DEM through a reader that counts the bytes it reads, with a cache of decoded
+    /// blocks so small that every block asked for is read from the file. The count starts after
+    /// the file's header is read, when it opens.
+    fn counting_dem(
+        bytes: Vec<u8>,
+    ) -> (
+        TerrainRef,
+        Arc<owd_format::sectioned::source::CountingSource<Vec<u8>>>,
+    ) {
+        let src = Arc::new(owd_format::sectioned::source::CountingSource::new(bytes));
+        let dem = owd_format::sectioned::SectionedDem::open(src.clone(), 1).unwrap();
+        src.bytes.store(0, Ordering::Relaxed);
+        (Arc::new(dem), src)
+    }
+
+    #[test]
+    fn a_second_run_on_the_same_dem_reads_no_dem_bytes_and_says_so() {
+        let (mut s, _dir) = aligned_on_tiled();
+        let (dem, src) = counting_dem(tiled_dem_bytes(0.0));
+        let (ended, first, volumes) = run_counted(&mut s, "volumes", Some(dem));
+        assert_eq!(ended, Ok("done"));
+        let first_bytes = src.bytes.load(Ordering::Relaxed);
+        assert!(
+            first.read > 0 && first_bytes > 0,
+            "the first run reads the DEM"
+        );
+        assert!(
+            first.line().ends_with(" DEM points read"),
+            "{}",
+            first.line()
+        );
+
+        let (dem, src) = counting_dem(tiled_dem_bytes(0.0));
+        let (ended, second, again) = run_counted(&mut s, "volumes", Some(dem));
+        assert_eq!(ended, Ok("done"));
+        assert_eq!(src.bytes.load(Ordering::Relaxed), 0, "no DEM bytes read");
+        assert_eq!(second.read, 0, "no DEM points read");
+        assert_eq!(second.kept, first.read, "every point from the kept terrain");
+        assert_eq!(second.line(), "using the terrain already read");
+        assert_eq!(
+            again, volumes,
+            "the same numbers as the run that read the DEM"
+        );
+    }
+
+    #[test]
+    fn a_changed_dem_is_read_again() {
+        let (mut s, dir) = aligned_on_tiled();
+        let (_, first, _) = run_counted(&mut s, "volumes", None);
+        // Another file in the same place: a new hash, so a new fingerprint.
+        let file = dir.path().join("dem.tif");
+        std::fs::write(&file, tiled_dem_bytes(1.5)).unwrap();
+        s.load_dem(&file, tiled_dem_bytes(1.5), "2026-11-28")
+            .unwrap();
+        run(&mut s, "alignment", Some("rolling_circle")).unwrap();
+        let (dem, src) = counting_dem(tiled_dem_bytes(1.5));
+        let (ended, after, _) = run_counted(&mut s, "volumes", Some(dem));
+        assert_eq!(ended, Ok("done"));
+        assert!(after.read > 0, "{after:?}: the new DEM is read");
+        assert!(src.bytes.load(Ordering::Relaxed) > 0);
+        assert!(first.read > 0);
+    }
+
+    #[test]
+    fn the_kept_terrain_stays_within_the_limit_and_a_new_limit_reads_again() {
+        let (mut s, _dir) = aligned_on_tiled();
+        // What a whole run keeps, with room to spare.
+        let (_, first, _) = run_counted(&mut s, "volumes", None);
+        let all = s.kept_terrain().stats().bytes;
+        // A limit with room beside the DEM's grid (80 x 12 x 8 bytes) for half of it.
+        let grid = 80 * 12 * 8;
+        s.set_terrain_limit_bytes(Some(grid + all / 2)).unwrap();
+        assert_eq!(
+            s.kept_terrain().stats().bytes,
+            0,
+            "a new limit forgets the kept terrain"
+        );
+        let (_, read, _) = run_counted(&mut s, "volumes", None);
+        assert_eq!(read.read, first.read, "a new limit reads again");
+        assert_eq!(s.kept_terrain().budget(), all / 2);
+        // The oldest go when a newer batch would pass the limit, and are read again when needed.
+        let (_, second, _) = run_counted(&mut s, "volumes", None);
+        assert!(second.read > 0, "{second:?}");
+        let stats = s.kept_terrain().stats();
+        assert!(stats.evictions > 0, "{stats:?}");
+        assert!(stats.peak_bytes <= all / 2, "{stats:?}: within the limit");
+        // A new limit: the terrain kept under the old one is read again.
+        s.set_terrain_limit_bytes(None).unwrap();
+        let (_, third, _) = run_counted(&mut s, "volumes", None);
+        assert_eq!(third.read, first.read, "{third:?}");
+        let (_, fourth, _) = run_counted(&mut s, "volumes", None);
+        assert_eq!((fourth.read, fourth.kept), (0, first.read));
+    }
+
+    #[test]
+    fn a_design_opened_after_on_the_same_dem_uses_the_terrain_already_read() {
+        let (mut s, dir) = aligned_on_tiled();
+        let (_, first, _) = run_counted(&mut s, "volumes", None);
+        let path = dir.path().join("river.owd");
+        let text = s.save_text_for(&path);
+        let mut next = AppState::open(&path, &text, Some(&tiled_dem_bytes(0.0)))
+            .unwrap()
+            .with_machine_settings_of(&s);
+        let (ended, again, _) = run_counted(&mut next, "volumes", None);
+        assert_eq!(ended, Ok("done"));
+        assert_eq!((again.read, again.kept), (0, first.read));
+    }
+
+    // --- a sectioned DEM kept between runs too --------------------------------------------------
+
+    /// The tiled DEM in sections through a counting reader, its blocks within `limit` bytes, held
+    /// by the shell as it holds a large file.
+    fn hold_sectioned(
+        s: &mut AppState,
+        bytes: Vec<u8>,
+        limit: u64,
+    ) -> Arc<owd_format::sectioned::source::CountingSource<Vec<u8>>> {
+        let (dem, src) = counting_dem(bytes);
+        dem.sectioned().unwrap().set_cache_budget(limit);
+        s.dem = Some(dem);
+        src
+    }
+
+    #[test]
+    fn a_sectioned_dem_shares_the_limit_and_a_second_run_reads_no_blocks() {
+        let (mut s, dir) = aligned_on_tiled();
+        // A run keeps 25,062,472 bytes: 10,240 of blocks and the heights of 3,128,201 points (the
+        // 25 walks of the volume totals). 32 MiB holds it with room; 1 MiB held the run before the
+        // walks.
+        let limit = 1 << 25;
+        s.set_terrain_limit_bytes(Some(limit)).unwrap();
+        let src = hold_sectioned(&mut s, tiled_dem_bytes(0.0), limit);
+        let (ended, first, volumes) = run_counted(&mut s, "volumes", None);
+        assert_eq!(ended, Ok("done"));
+        assert!(first.read > 0 && src.bytes.load(Ordering::Relaxed) > 0);
+        assert_eq!(s.kept_terrain().budget(), limit, "the whole limit, shared");
+        let stats = s.kept_terrain().stats();
+        assert!(stats.bytes > 0 && stats.peak_bytes <= limit, "{stats:?}");
+        assert_eq!(
+            stats.evictions, 0,
+            "{stats:?}: the limit holds all a run reads"
+        );
+        let held = s.kept_terrain().held();
+        assert!(held.blocks > 0 && held.heights > 0, "{held:?}: one memory");
+
+        // The same file again, opened afresh: no block is read.
+        let src = hold_sectioned(&mut s, tiled_dem_bytes(0.0), limit);
+        let (ended, second, again) = run_counted(&mut s, "volumes", None);
+        assert_eq!(ended, Ok("done"));
+        assert_eq!(src.bytes.load(Ordering::Relaxed), 0, "no DEM blocks read");
+        assert_eq!((second.read, second.kept), (0, first.read));
+        assert_eq!(second.line(), "using the terrain already read");
+        assert_eq!(again, volumes);
+
+        // A changed DEM is read again.
+        let file = dir.path().join("dem.tif");
+        std::fs::write(&file, tiled_dem_bytes(1.5)).unwrap();
+        s.load_dem(&file, tiled_dem_bytes(1.5), "2026-11-28")
+            .unwrap();
+        run(&mut s, "alignment", Some("rolling_circle")).unwrap();
+        let src = hold_sectioned(&mut s, tiled_dem_bytes(1.5), limit);
+        let (ended, changed, _) = run_counted(&mut s, "volumes", None);
+        assert_eq!(ended, Ok("done"));
+        assert!(changed.read > 0 && src.bytes.load(Ordering::Relaxed) > 0);
+        assert!(s.kept_terrain().stats().peak_bytes <= limit);
+    }
+
+    #[test]
+    fn when_memory_runs_short_the_oldest_go_and_the_run_still_finishes() {
+        let (mut s, _dir) = aligned_on_tiled();
+        // What a run keeps with room to spare, and the same numbers to check against.
+        let roomy = 1 << 20;
+        s.set_terrain_limit_bytes(Some(roomy)).unwrap();
+        hold_sectioned(&mut s, tiled_dem_bytes(0.0), roomy);
+        let (_, first, volumes) = run_counted(&mut s, "volumes", None);
+        let all = s.kept_terrain().stats().bytes;
+        // A limit with room for about half of it: blocks and heights take turns.
+        let limit = all / 2;
+        s.set_terrain_limit_bytes(Some(limit)).unwrap();
+        hold_sectioned(&mut s, tiled_dem_bytes(0.0), limit);
+        let (ended, tight, again) = run_counted(&mut s, "volumes", None);
+        assert_eq!(ended, Ok("done"));
+        assert_eq!(again, volumes, "the same numbers");
+        assert_eq!(tight.read, first.read, "a new limit reads again");
+        let src = hold_sectioned(&mut s, tiled_dem_bytes(0.0), limit);
+        let (ended, next, again) = run_counted(&mut s, "volumes", None);
+        assert_eq!(ended, Ok("done"));
+        assert_eq!(again, volumes, "the same numbers");
+        assert_eq!(next.read + next.kept, first.read, "{next:?}");
+        assert!(next.read > 0 && src.bytes.load(Ordering::Relaxed) > 0);
+        let stats = s.kept_terrain().stats();
+        assert!(stats.bytes > 0 && stats.evictions > 0, "{stats:?}");
+        assert!(stats.peak_bytes <= limit, "{stats:?}: within the one limit");
     }
 
     #[test]

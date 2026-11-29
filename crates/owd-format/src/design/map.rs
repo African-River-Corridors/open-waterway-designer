@@ -227,6 +227,16 @@ impl Session {
                     json!({"chainage_m": s, "label": label(*s), "position": p})).collect::<Vec<_>>(),
             }));
         }
+        // While the refine stage's line is the design line (spec 0034), step 4's line beside it: the
+        // map's "Weir step line" layer draws it thin and dashed. Null otherwise.
+        out["weir_step_line"] = Value::Null;
+        if self.refined_line().is_some() {
+            let pts =
+                all_positions(&self.doc["stages"]["optimise"]["results"]["design_line"]["line"]);
+            if pts.len() >= 2 {
+                out["weir_step_line"] = line(c, &pts).map_err(DesignError::Input)?;
+            }
+        }
         out["bbox"] = json!(bbox);
         Ok(out)
     }

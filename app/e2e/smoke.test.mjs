@@ -10,6 +10,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { remote } from "webdriverio";
 import { endpoints, searches, serveReach, slow } from "./reach-server.mjs";
+import { applySettings, item, press, reveal } from "./menu.mjs";
 
 const here = import.meta.dirname;
 const EXAMPLE = path.resolve(here, "../../examples/synthetic-river.owd");
@@ -30,7 +31,7 @@ const pageState = () =>
     .execute(() => ({
       label: document.querySelector("[data-testid=file-label]")?.textContent,
       error: document.querySelector("[data-testid=error]")?.textContent?.trim() ?? null,
-      vessel: document.querySelector("select[aria-label='Vessel class']")?.value,
+      vessel: document.querySelector("[data-testid=step-vessel]")?.value,
       radius: document.querySelector("[data-testid=min-radius]")?.textContent,
     }))
     .then((s) => JSON.stringify(s))
@@ -44,11 +45,19 @@ const until = async (what, check, timeout = 15000) => {
   }
 };
 
-const text = async (testid) => (await browser.$(`[data-testid=${testid}]`)).getText();
+/** An element's text; a control in a closed step (spec 0021) is shown first, as a user would open the step. */
+const text = async (testid) => {
+  await reveal(browser, testid);
+  return (await browser.$(`[data-testid=${testid}]`)).getText();
+};
+/** Press a control of the steps panel, opening its step first (spec 0021). */
+const tap = async (testid) => (await item(browser, testid)).click();
+/** The water level, in step 1's settings window (spec 0022). */
+const setWater = (level) => applySettings(browser, "step-1-gear", { "water-level": level });
 /** Open "Start from a river" if it is not open: the button toggles the view. */
 const openReachView = async () => {
   const b = await browser.$("[data-testid=start-from-river]");
-  if ((await b.getAttribute("aria-pressed")) !== "true") await b.click();
+  if ((await b.getAttribute("aria-checked")) !== "true") await press(browser, "start-from-river");
   await until("the reach view", async () => (await browser.$("[data-testid=reach-view]")).isExisting());
 };
 const fileLabel = () => text("file-label");
@@ -117,20 +126,17 @@ function designWithDem(prefix) {
   return file;
 }
 
-/** The values of the vessel class list, and the one now chosen. */
+/** The values of step 2's vessel class list (spec 0021), and the one now chosen. */
 const vesselChoices = () =>
   browser.execute(() => {
-    const select = document.querySelector("select[aria-label='Vessel class']");
+    const select = document.querySelector("[data-testid=step-vessel]");
     return { values: [...select.options].map((o) => o.value), current: select.value };
   });
 
-/** Choose a vessel class. WebDriver sets the value; the change event is sent too, in case the driver did not. */
+/** Choose a vessel class in step 2: it sizes at once, as a user's pick does. */
 async function chooseVessel(value) {
-  const select = await browser.$("select[aria-label='Vessel class']");
-  await select.selectByAttribute("value", value);
-  await browser.execute(() => {
-    document.querySelector("select[aria-label='Vessel class']").dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await reveal(browser, "step-vessel");
+  await choose("step-vessel", value);
 }
 
 /** Choose a value in a list by its test id, and send the change event once, as a user's pick does. */
@@ -149,9 +155,11 @@ const choose = (testid, value) =>
 const EXAMPLE_VESSEL = "CEMT-IV"; // the catalogue id (spec 0015 T0); older files say CEMT_IV
 const formShowsExample = () => until("the form to show the example's vessel", async () => (await vesselChoices()).current === EXAMPLE_VESSEL);
 
-/** Click a header button, after the dialog answer is in place. */
+/** The File menu item (spec 0019) for each label a test presses. */
+const FILE_ITEM = { New: "new", Open: "open", "Save as": "save-as", "Export CSV": "export-csv", "Export GeoJSON": "export-geojson" };
+/** Press a File menu item, after the dialog answer is in place. */
 async function click(label) {
-  await (await browser.$(`button=${label}`)).click();
+  await press(browser, FILE_ITEM[label]);
 }
 
 /** Open a file and wait for it to load. */
@@ -160,6 +168,12 @@ async function open(file, expectName) {
   await click("Open");
   await until(`${expectName} to open`, async () => (await fileLabel()).includes(expectName));
 }
+
+/** The active option's run view of a saved format 0.6 design (spec 0033): the shared data with the active option's inputs, stages and fits. */
+const activeView = (file) => {
+  const o = file.options.find((x) => x.id === file.active_option);
+  return { ...file, inputs: { ...file.inputs, ...o.inputs }, stages: { ...(file.stages ?? {}), ...o.stages }, ...(o.fits ? { fits: o.fits } : {}) };
+};
 
 describe("Open Waterway Designer app smoke test", () => {
   before(async () => {
@@ -192,8 +206,8 @@ describe("Open Waterway Designer app smoke test", () => {
     await open(EXAMPLE, "synthetic-river.owd");
     await formShowsExample();
     assert.equal(await text("project-crs"), "WGS 84 / UTM zone 30N");
-    assert.equal(await text("status-sizing"), "fresh");
-    assert.equal(await text("status-alignment"), "not run");
+    assert.equal(await text("step-2-status"), "up to date");
+    assert.equal(await text("step-3-status"), "not run");
     const radiusBefore = await text("min-radius");
     const widthBefore = await text("bottom-width");
 
@@ -204,7 +218,7 @@ describe("Open Waterway Designer app smoke test", () => {
     await chooseVessel(other);
     await until("the channel shape to change", async () => (await text("min-radius")) !== radiusBefore);
     assert.notEqual(await text("bottom-width"), widthBefore);
-    assert.equal(await text("status-sizing"), "fresh", "the new sizing is already run");
+    assert.equal(await text("step-2-status"), "up to date", "the new sizing is already run");
     assert.match(await fileLabel(), /\(unsaved\)/);
 
     // Save as: the unsaved marker goes.
@@ -213,7 +227,7 @@ describe("Open Waterway Designer app smoke test", () => {
     await click("Save as");
     await until("the file to be saved", async () => !(await fileLabel()).includes("(unsaved)"));
     assert.ok(fs.existsSync(saved));
-    const doc = JSON.parse(fs.readFileSync(saved, "utf8"));
+    const doc = activeView(JSON.parse(fs.readFileSync(saved, "utf8")));
     assert.equal(doc.stages.sizing.settings.vessel_standard_id, other);
     assert.equal(doc.stages.sizing.results.vessel_standard_id, other);
 
@@ -223,13 +237,15 @@ describe("Open Waterway Designer app smoke test", () => {
     assert.equal(await text("min-radius"), radiusBefore);
     await open(saved, "changed.owd");
     assert.equal(await text("min-radius"), radiusAfter);
-    assert.equal(await text("status-sizing"), "fresh");
+    assert.equal(await text("step-2-status"), "up to date");
   });
 
   it("chooses Custom vessel…, sees the fields filled, edits the beam, sizes and sees the label; a refused beam turns Size off (spec 0015)", async () => {
     await open(EXAMPLE, "synthetic-river.owd");
     await formShowsExample();
-    await chooseVessel("__custom__");
+    await tap("step-2-gear");
+    await until("the settings window", async () => (await browser.$("[data-testid=vessel-class]")).isExisting());
+    await choose("vessel-class", "__custom__");
     await until("the custom vessel's fields", async () => (await browser.$("[data-testid=custom-vessel]")).isExisting());
     const value = (id) => browser.execute((i) => document.querySelector(`[data-testid=custom-${i}]`).value, id);
     assert.equal(await value("name"), `${EXAMPLE_VESSEL} (custom)`);
@@ -254,9 +270,10 @@ describe("Open Waterway Designer app smoke test", () => {
     await type("beam_m", "11");
     await until("Size to turn on", async () => (await sizeOn()) && !(await (await browser.$("[data-testid=custom-error-beam_m]")).isExisting()));
     await (await browser.$("[data-testid=custom-size]")).click();
+    await (await browser.$("[data-testid=settings-apply]")).click();
     const label = `Custom: ${EXAMPLE_VESSEL} (custom), ${loa} × 11 × ${draught} m`;
     await until("the label in the channel shape", async () => (await text("shape-vessel")) === label);
-    assert.equal(await text("status-sizing"), "fresh");
+    assert.equal(await text("step-2-status"), "up to date");
   });
 
   it("asks before it throws away unsaved changes, and keeps them when the answer is no", async () => {
@@ -276,7 +293,7 @@ describe("Open Waterway Designer app smoke test", () => {
     await click("New");
     await until("a new design", async () => (await fileLabel()).startsWith("Untitled"));
     assert.equal(await text("project-crs"), "none yet");
-    assert.equal(await text("status-sizing"), "not run");
+    assert.equal(await text("step-2-status"), "not run");
   });
   it("shows the basemap attribution on the map, before and after zooming", async () => {
     const ATTRIBUTION =
@@ -314,7 +331,7 @@ describe("Open Waterway Designer app smoke test", () => {
     const bank = path.join(WORK, "left-bank-wgs84.geojson");
     fs.writeFileSync(bank, JSON.stringify({ type: "LineString", coordinates: [[-3.0, 5.4], [-2.99, 5.41], [-2.98, 5.41]] }));
     answer("load.txt", bank);
-    await (await browser.$("[data-testid=load-left_bank]")).click();
+    await tap("load-left_bank");
     await until("the bank to load", async () => (await text("data-left_bank")).includes("3 positions"));
     assert.equal(await text("project-crs"), "WGS 84 / UTM zone 30N");
     assert.match(await text("moved-note"), /EPSG:4326 was moved to WGS 84 \/ UTM zone 30N/);
@@ -322,7 +339,7 @@ describe("Open Waterway Designer app smoke test", () => {
     const bad = path.join(WORK, "not-a-line.geojson");
     fs.writeFileSync(bad, "{");
     answer("load.txt", bad);
-    await (await browser.$("[data-testid=load-right_bank]")).click();
+    await tap("load-right_bank");
     await until("the refusal", async () => (await browser.$("[data-testid=error]")).isExisting());
     assert.equal(await text("data-right_bank"), "not loaded");
   });
@@ -330,27 +347,29 @@ describe("Open Waterway Designer app smoke test", () => {
   it("runs alignment, then volumes, and the stages turn fresh; editing the vessel makes them stale", async () => {
     await open(designWithDem("run-"), "with-dem.owd");
     await formShowsExample();
-    assert.equal(await text("status-alignment"), "not run");
-    await (await browser.$("[data-testid=run-alignment]")).click();
-    await until("alignment to be fresh", async () => (await text("status-alignment")) === "fresh", 60000);
+    assert.equal(await text("step-3-status"), "not run");
+    await tap("run-alignment");
+    await until("alignment to be fresh", async () => (await text("step-3-status")) === "up to date", 60000);
     // Volumes needs a water level: the session says so, and the app shows its words.
-    await (await browser.$("[data-testid=run-volumes]")).click();
+    await tap("run-volumes");
     await until("the missing water level to be named", async () => ((await (await browser.$("[data-testid=error]")).getText()) ?? "").includes("water level"), 60000);
-    await (await browser.$("[data-testid=water-level]")).setValue("38");
-    await (await browser.$("[data-testid=set-water]")).click();
+    await setWater("38");
     await until("the water level to be set", async () => !(await (await browser.$("[data-testid=error]")).isExisting()));
-    await (await browser.$("[data-testid=run-volumes]")).click();
-    await until("volumes to be fresh", async () => (await text("status-volumes")) === "fresh", 120000);
-    assert.equal(await text("status-alignment"), "fresh");
+    await tap("run-volumes");
+    await until("volumes to be fresh", async () => (await text("step-5-status")) === "up to date", 120000);
+    assert.equal(await text("step-3-status"), "up to date");
     // Change the vessel: the later stages go stale, and nothing reruns by itself.
     const { values, current } = await vesselChoices();
     await chooseVessel(values.find((v) => v !== current && v.startsWith("CEMT")));
-    await until("volumes to go stale", async () => (await text("status-volumes")) === "stale");
-    assert.equal(await text("status-alignment"), "stale");
+    await until("volumes to go stale", async () => (await text("step-5-status")) === "out of date");
+    assert.equal(await text("step-3-status"), "out of date");
   });
   it("sets the rolling circle's water mode in three states, stores each, and shows what the last run used (#494)", async () => {
     await open(EXAMPLE, "synthetic-river.owd");
+    await tap("step-3-gear");
+    await until("the settings window", async () => (await browser.$("[data-testid=use-water]")).isExisting());
     assert.equal(await (await browser.$("[data-testid=use-water]")).getValue(), "default");
+    await (await browser.$("[data-testid=settings-cancel]")).click();
     /** Save as a new file and read back the design's settings and options. */
     let n = 0;
     const savedDoc = async () => {
@@ -358,24 +377,24 @@ describe("Open Waterway Designer app smoke test", () => {
       answer("save.txt", file);
       await click("Save as");
       await until("the file to be saved", async () => fs.existsSync(file) && !(await fileLabel()).includes("(unsaved)"));
-      return JSON.parse(fs.readFileSync(file, "utf8"));
+      return activeView(JSON.parse(fs.readFileSync(file, "utf8")));
     };
     // The binding: the three states are true, false and unset in the design's settings.
     for (const [state, value] of [["true", true], ["false", false], ["default", null]]) {
-      await choose("use-water", state);
+      await applySettings(browser, "step-3-gear", { "use-water": state });
       await until(`the choice ${state} to be sent`, async () => (await fileLabel()).includes("(unsaved)"));
       assert.equal((await savedDoc()).stages.alignment.settings.rolling_circle.use_water, value, state);
     }
     // Ignore the water, run: the option records it and the panel shows it.
-    await choose("use-water", "false");
-    await (await browser.$("[data-testid=run-alignment]")).click();
-    await until("alignment to be fresh", async () => (await text("status-alignment")) === "fresh", 60000);
+    await applySettings(browser, "step-3-gear", { "use-water": "false" });
+    await tap("run-alignment");
+    await until("alignment to be fresh", async () => (await text("step-3-status")) === "up to date", 60000);
     await until("the last run's mode", async () => /Ignore the water/.test(await text("use-water-last")));
     const doc = await savedDoc();
     assert.equal(doc.stages.alignment.results.settings.use_water, false);
     // A change marks the stage stale.
-    await choose("use-water", "default");
-    await until("alignment to go stale", async () => (await text("status-alignment")) === "stale");
+    await applySettings(browser, "step-3-gear", { "use-water": "default" });
+    await until("alignment to go stale", async () => (await text("step-3-status")) === "out of date");
     assert.match(await text("use-water-last"), /Ignore the water/);
   });
   it("refuses a .cdesign file with a message to rename it to .owd", async () => {
@@ -390,6 +409,16 @@ describe("Open Waterway Designer app smoke test", () => {
   it("picks a second Rule Set and its input, runs, and shows the verdict, the design basis and the constraint stretches on the table and the map", async () => {
     await open(designWithDem("rules-"), "with-dem.owd");
     await formShowsExample();
+    // The Rule Sets are in step 2's settings window (spec 0022), sent on Apply.
+    const sizingWindow = async () => {
+      await tap("step-2-gear");
+      await until("the settings window", async () => (await browser.$("[data-testid=rule-set-0]")).isExisting());
+    };
+    const apply = async () => {
+      await (await browser.$("[data-testid=settings-apply]")).click();
+      await until("the window to close", async () => !(await (await browser.$("[data-testid=settings-panel]")).isExisting()), 30000);
+    };
+    await sizingWindow();
     // One set, as the example has it, with its mark in words.
     assert.equal(await (await browser.$("[data-testid=rule-set-0]")).getValue(), "pianc-wg141");
     assert.match(await text("source-set-0"), /typed/);
@@ -401,9 +430,12 @@ describe("Open Waterway Designer app smoke test", () => {
     assert.match(await text("rule-set-missing"), /range/);
     assert.match(await text("source-set-1"), /not sent yet/);
     await choose("set-input-range_end", "strict");
+    await apply();
     await until("sizing under both sets", async () => (await text("shape-rule-sets")).includes("gb50139@0.3.0"));
+    await sizingWindow();
     assert.match(await text("source-input-range_end"), /typed/);
     assert.match(await text("source-set-1"), /typed/);
+    await (await browser.$("[data-testid=settings-cancel]")).click();
     // The design basis: each quantity with its governing Rule, and every Rule unverified, in words.
     const basis = await browser.execute(() =>
       [...document.querySelectorAll("[data-testid=basis-row]")].map((r) => ({ q: r.dataset.quantity, status: r.querySelector("[data-testid=basis-status]").textContent })),
@@ -412,13 +444,12 @@ describe("Open Waterway Designer app smoke test", () => {
     for (const b of basis) assert.match(b.status, /unverified/, b.q);
     assert.match(await text("rules-notice"), /unverified/);
     // Run alignment and volumes.
-    await (await browser.$("[data-testid=run-alignment]")).click();
-    await until("alignment to be fresh", async () => (await text("status-alignment")) === "fresh", 60000);
-    await (await browser.$("[data-testid=water-level]")).setValue("38");
-    await (await browser.$("[data-testid=set-water]")).click();
+    await tap("run-alignment");
+    await until("alignment to be fresh", async () => (await text("step-3-status")) === "up to date", 60000);
+    await setWater("38");
     await until("the water level to be set", async () => !(await (await browser.$("[data-testid=error]")).isExisting()));
-    await (await browser.$("[data-testid=run-volumes]")).click();
-    await until("volumes to be fresh", async () => (await text("status-volumes")) === "fresh", 120000);
+    await tap("run-volumes");
+    await until("volumes to be fresh", async () => (await text("step-5-status")) === "up to date", 120000);
     // The verdict per option, in words and a shape.
     await until("a verdict", async () => (await browser.$$("[data-testid=verdict]")).length > 0, 30000);
     const verdicts = await browser.execute(() => [...document.querySelectorAll("[data-testid=verdict]")].map((v) => [v.dataset.verdict, v.textContent.trim()]));
@@ -426,7 +457,7 @@ describe("Open Waterway Designer app smoke test", () => {
       assert.ok(["navigable-as-is", "navigable-with-works", "not-navigable"].includes(v), v);
       assert.match(words, new RegExp(v.replace(/-/g, " ")));
     }
-    // The constraint stretches of the selected option, with the screening notices.
+    // The constraint stretches of the selected option, with the screening notices: the Stretches tab of the results panel (spec 0023).
     const tab = await browser.$("[data-testid=stretches-toggle]");
     await tab.scrollIntoView();
     await browser.execute((el) => el.click(), tab);
@@ -445,19 +476,24 @@ describe("Open Waterway Designer app smoke test", () => {
     await browser.execute((el) => el.click(), row);
     await until("the map to show the picked stretch", async () => (await (await browser.$("[data-testid=plan-map]")).getAttribute("data-stretch")) === `${option}:0`, 30000);
     // Removing the second set sizes again under one set, and the later stages go stale.
+    await sizingWindow();
     const remove = await browser.$("[data-testid=remove-rule-set-1]");
-    await remove.scrollIntoView();
     await browser.execute((el) => el.click(), remove);
+    await apply();
     await until("one set again", async () => !(await text("shape-rule-sets")).includes("gb50139"));
-    await until("volumes to go stale", async () => (await text("status-volumes")) === "stale");
-    // Close the stretches drawer, as the next tests expect: it stays as left across files.
-    const close = await browser.$("[data-testid=stretches-close]");
-    await browser.execute((el) => el.click(), close);
-    await until("the drawer to close", async () => !(await (await browser.$("[data-testid=stretches-panel]")).isExisting()));
+    await until("volumes to go stale", async () => (await text("step-5-status")) === "out of date");
+    // Back to the Summary tab of the results panel (spec 0023), as the next tests expect: it stays as left across files.
+    await browser.execute(() => document.querySelector("[data-testid=results-tab-summary]").click());
   });
   it("loads a Rule Set file through Load Rule Set file, lists it apart, sizes with it, and shows a bad file's refusal with the list unchanged (#499)", async () => {
     await open(designWithDem("rule-file-"), "with-dem.owd");
     await formShowsExample();
+    // The Rule Sets are in step 2's settings window (spec 0022), sent on Apply.
+    const sizingWindow = async () => {
+      await tap("step-2-gear");
+      await until("the settings window", async () => (await browser.$("[data-testid=rule-set-0]")).isExisting());
+    };
+    await sizingWindow();
     const options = () => browser.execute(() => [...document.querySelectorAll("[data-testid=rule-set-0] option")].map((o) => [o.value, o.textContent]));
     const before = await options();
     // The built-in PIANC set with a wider bottom, at a version that is not built in.
@@ -472,7 +508,9 @@ describe("Open Waterway Designer app smoke test", () => {
     assert.match(await text("rule-set-loaded"), /pianc-wg141@0\.9\.0/);
     // Size with it at once.
     await choose("rule-set-0", "pianc-wg141@0.9.0");
+    await (await browser.$("[data-testid=settings-apply]")).click();
     await until("sizing with the file's set", async () => (await text("shape-rule-sets")).includes("pianc-wg141@0.9.0"));
+    await sizingWindow();
     // A bad file: its refusal from the core, as it is, and the list as it was.
     const bad = path.join(WORK, "not-a-rule-set.json");
     fs.writeFileSync(bad, "{ not a rule set");
@@ -528,12 +566,11 @@ describe("Open Waterway Designer app smoke test", () => {
   it("moves the cross-section and the map marker with the station slider, from the volumes' own station walk", async () => {
     await open(designWithDem("sections-"), "with-dem.owd");
     await formShowsExample();
-    await (await browser.$("[data-testid=run-alignment]")).click();
-    await until("alignment to be fresh", async () => (await text("status-alignment")) === "fresh", 60000);
-    await (await browser.$("[data-testid=water-level]")).setValue("38");
-    await (await browser.$("[data-testid=set-water]")).click();
-    await (await browser.$("[data-testid=run-volumes]")).click();
-    await until("volumes to be fresh", async () => (await text("status-volumes")) === "fresh", 120000);
+    await tap("run-alignment");
+    await until("alignment to be fresh", async () => (await text("step-3-status")) === "up to date", 60000);
+    await setWater("38");
+    await tap("run-volumes");
+    await until("volumes to be fresh", async () => (await text("step-5-status")) === "up to date", 120000);
     // The long section of the selected option, and a cross-section at its first station: in the floating panels.
     for (const id of ["profile", "section"]) {
       if (!(await (await browser.$(`[data-testid=${id}-panel]`)).isExisting())) await browser.execute((el) => el.click(), await browser.$(`[data-testid=${id}-toggle]`));
@@ -570,12 +607,11 @@ describe("Open Waterway Designer app smoke test", () => {
   it("fills the option table, saves and reopens to the same table, and exports with the screening label", async () => {
     await open(designWithDem("full-"), "with-dem.owd");
     await formShowsExample();
-    await (await browser.$("[data-testid=run-alignment]")).click();
-    await until("alignment to be fresh", async () => (await text("status-alignment")) === "fresh", 60000);
-    await (await browser.$("[data-testid=water-level]")).setValue("38");
-    await (await browser.$("[data-testid=set-water]")).click();
-    await (await browser.$("[data-testid=run-volumes]")).click();
-    await until("volumes to be fresh", async () => (await text("status-volumes")) === "fresh", 120000);
+    await tap("run-alignment");
+    await until("alignment to be fresh", async () => (await text("step-3-status")) === "up to date", 60000);
+    await setWater("38");
+    await tap("run-volumes");
+    await until("volumes to be fresh", async () => (await text("step-5-status")) === "up to date", 120000);
     const tableRows = () =>
       browser.execute(() => [...document.querySelectorAll("[data-testid=option-row]")].map((r) => r.textContent.replace(/\s+/g, " ").trim()));
     await until("the table to fill", async () => {
@@ -593,7 +629,7 @@ describe("Open Waterway Designer app smoke test", () => {
     await open(saved, "full-saved.owd");
     await until("the table to return", async () => (await tableRows()).length === before.length, 30000);
     assert.deepEqual(await tableRows(), before);
-    assert.equal(await text("status-volumes"), "fresh");
+    assert.equal(await text("step-5-status"), "up to date");
 
     // Exports go through the session and say what they are.
     const csv = path.join(WORK, "full.csv");
@@ -613,13 +649,12 @@ describe("Open Waterway Designer app smoke test", () => {
   it("shows the drawing sheets of the active option and exports them as PDF (spec 0004)", async () => {
     await open(designWithDem("sheets-"), "with-dem.owd");
     await formShowsExample();
-    await (await browser.$("[data-testid=run-alignment]")).click();
-    await until("alignment to be fresh", async () => (await text("status-alignment")) === "fresh", 60000);
-    await (await browser.$("[data-testid=water-level]")).setValue("38");
-    await (await browser.$("[data-testid=set-water]")).click();
-    await (await browser.$("[data-testid=run-volumes]")).click();
-    await until("volumes to be fresh", async () => (await text("status-volumes")) === "fresh", 120000);
-    await (await browser.$("[data-testid=sheets-toggle]")).click();
+    await tap("run-alignment");
+    await until("alignment to be fresh", async () => (await text("step-3-status")) === "up to date", 60000);
+    await setWater("38");
+    await tap("run-volumes");
+    await until("volumes to be fresh", async () => (await text("step-5-status")) === "up to date", 120000);
+    await press(browser, "sheets-toggle");
     // The view shows a sheet: the SVG as the drawing builder wrote it.
     await until("a sheet", async () => (await (await browser.$("[data-testid=sheet] svg")).isExisting()), 180000);
     const shown = await browser.execute(() => ({
@@ -647,7 +682,7 @@ describe("Open Waterway Designer app smoke test", () => {
     const report = fs.readdirSync(reports).find((f) => f.endsWith("-sr.pdf"));
     assert.match(report, /^owd-.+-sr\.pdf$/);
     assert.equal(fs.readFileSync(path.join(reports, report)).subarray(0, 5).toString(), "%PDF-");
-    await (await browser.$("[data-testid=sheets-toggle]")).click();
+    await press(browser, "sheets-toggle");
     await until("the map to return", async () => !(await (await browser.$("[data-testid=sheets-view]")).isExisting()));
   });
   it("finds a river as you type, draws it from its mouth to its upstream end, and cuts a reach out of it", async () => {
@@ -780,7 +815,7 @@ describe("Open Waterway Designer app smoke test", () => {
         assert.equal(await badge.getAttribute("data-mark"), "default", input);
         assert.match(await badge.getText(), /default/, `${input}: a word, not colour alone`);
       }
-      assert.match(await text("map-notices"), /OpenStreetMap/);
+      assert.match(await text("summary-limits"), /OpenStreetMap/);
       // The QA overlay (spec 0013): the banks over the scene, a PNG and a KMZ in the folder chosen.
       const qa = path.join(WORK, "qa-overlay");
       answer("qa.txt", qa);

@@ -1,5 +1,6 @@
 //! The volumes stage and the DEM reference, on the synthetic river given in UTM 30N: the stage's
-//! numbers equal `section_volumes` called directly on the same sampler, a changed or missing DEM
+//! stations are `section_volumes` called directly on the same sampler and its volumes are
+//! `walks_at_every_place` called so, a changed or missing DEM
 //! file marks `volumes` stale, and a stage with no DEM, or no readable one, refuses with a message
 //! that names the DEM.
 //!
@@ -10,7 +11,9 @@ use owd_core::geom::{Polygon, Pt};
 use owd_core::rules::engine::selection_for_old_ruleset;
 use owd_core::rules::rulesets::channel_shape_for;
 use owd_core::synthetic::{RiverParams, synthetic_river};
-use owd_core::volumes::sections::{HalfWidth, Level, section_volumes};
+use owd_core::volumes::sections::{
+    DEFAULT_WALKS, HalfWidth, Level, section_volumes, walks_at_every_place,
+};
 use owd_format::design::{AlignMethod, DemCheck, DesignError, Role, Session, Stage, StageStatus};
 use owd_format::geotiff::Dem;
 use serde_json::{Value, json};
@@ -144,12 +147,54 @@ fn the_volumes_equal_section_volumes_called_directly() {
         40,
     )
     .unwrap();
+    let every = walks_at_every_place(
+        &line,
+        &terrain,
+        &poly,
+        &Level::AtChainage(&wl),
+        shape.design_depth_m,
+        &HalfWidth::FromStations(&hb),
+        "b",
+        3.0,
+        25.0,
+        DEFAULT_WALKS,
+        200.0,
+        1.0,
+        None,
+    )
+    .unwrap();
     let r = &rows[0];
     assert_eq!(r["id"], "rolling-circle");
-    assert_eq!(r["dredge_m3"].as_f64().unwrap(), direct.dredge_m3());
-    assert_eq!(r["excav_m3"].as_f64().unwrap(), direct.excav_m3());
+    assert_eq!(r["dredge_m3"].as_f64().unwrap(), every.dredge_m3());
+    assert_eq!(r["excav_m3"].as_f64().unwrap(), every.excav_m3());
     assert_eq!(r["max_face_h_m"].as_f64().unwrap(), direct.max_face_h_m());
+    assert_eq!(
+        r["stations"].as_u64().unwrap() as usize,
+        direct.stations.len()
+    );
+    assert_eq!(r["sampling"]["band_m3"].as_f64().unwrap(), every.band_m3());
+    let sections = &s.document()["stages"]["volumes"]["results"]["sections"];
+    assert_eq!(
+        sections["totals"]["total_m3"].as_f64().unwrap(),
+        every.total_m3()
+    );
+    for (st, d) in sections["stations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(&direct.stations)
+    {
+        assert_eq!(st["dredge_area_m2"].as_f64().unwrap(), d.dredge_area_m2);
+    }
     assert!(direct.dredge_m3() > 0.0 && direct.excav_m3() > 0.0);
+    // The one walk is one of the walks at every place, near enough: its stations spread from end
+    // to end and count a little more than the line.
+    let (lo, hi) = every.walk_range_m3();
+    let one = direct.total_m3();
+    assert!(
+        lo * 0.99 <= one && one <= hi * 1.01,
+        "{lo} <= {one} <= {hi}"
+    );
     assert_eq!(s.stage_status(Stage::Volumes), StageStatus::Fresh);
     // A failed check stays with the option's numbers.
     assert_eq!(

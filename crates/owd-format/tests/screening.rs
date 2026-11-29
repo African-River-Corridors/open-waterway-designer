@@ -9,6 +9,8 @@ use owd_format::design::{AlignMethod, Role, Session, Stage};
 use owd_format::geotiff::Dem;
 use serde_json::{Value, json};
 
+mod common;
+
 const UTM30: &str = r#","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 const SHIFT: Pt = [500_000.0, 600_000.0];
 
@@ -178,9 +180,9 @@ fn the_trace_is_the_same_on_every_run_and_is_refused_when_a_stored_hash_differs(
     let none = s.rule_trace(None, 50.0).unwrap();
     assert!(none["rows"].as_array().unwrap().len() < rows.len());
     // A stored hash that is not the engine's: refused, never re-evaluated.
-    let mut doc: Value = serde_json::from_str(&s.to_text()).unwrap();
+    let mut doc: Value = common::view_of(&s.to_text());
     doc["stages"]["sizing"]["settings"]["rule_sets"][0]["hash"] = json!("0".repeat(64));
-    let tampered = Session::open(&doc.to_string()).unwrap();
+    let tampered = Session::open(&common::one_option_text(&doc)).unwrap();
     let e = tampered.rule_trace(None, 50.0).unwrap_err().to_string();
     assert!(e.contains("content hash"), "{e}");
 }
@@ -240,7 +242,7 @@ fn a_straight_option_has_no_radius_stretch_and_says_which_line_it_read() {
         })
         .collect();
     doc["stages"]["alignment"]["results"]["line"]["coordinates"] = json!(straight);
-    let mut s = Session::open(&doc.to_string()).unwrap();
+    let mut s = Session::open(&common::one_option_text(&doc)).unwrap();
     let terrain = |xs: &[f64], ys: &[f64]| -> Vec<f64> {
         xs.iter()
             .zip(ys)

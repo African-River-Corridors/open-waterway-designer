@@ -6,18 +6,25 @@
   let {
     snap,
     choices,
-    onRuleSets,
-    onVessel,
-    onCustomVessel,
+    onRuleSets = () => {},
+    onVessel = () => {},
+    onCustomVessel = () => {},
+    part = "all",
+    onChoices = () => {},
   }: {
     snap: Snapshot | null;
     choices: Choices | null;
     /** Send the chosen Rule Sets (empty: keep them) and the set inputs the user chose. */
-    onRuleSets: (ids: string[], inputs: Record<string, string>) => void;
+    onRuleSets?: (ids: string[], inputs: Record<string, string>) => void;
     /** Send the vessel class and the draught as typed (empty: the vessel class's own). */
-    onVessel: (vessel: string, draught: string) => void;
+    onVessel?: (vessel: string, draught: string) => void;
     /** Size for a custom vessel, from its fields as typed (spec 0015). */
-    onCustomVessel: (fields: CustomFields) => void;
+    onCustomVessel?: (fields: CustomFields) => void;
+    /** What to show: the choices (step 2's settings window, spec 0022), the channel they size (the
+     * open step 2), or both. */
+    part?: "choices" | "result" | "all";
+    /** The choices after a Rule Set file was loaded: the app keeps them, so the set stays listed when the window opens again. */
+    onChoices?: (choices: Choices) => void;
   } = $props();
 
   /** The picker's last entry: a vessel of the user's own (spec 0015). */
@@ -155,6 +162,7 @@
       const done = await loadRuleSetFile();
       if (!done) return;
       reloaded = await sizingChoices();
+      onChoices(reloaded);
       loadedSet = done.loaded;
       loadError = null;
     } catch (e) {
@@ -281,7 +289,7 @@
 {/snippet}
 
 <section aria-label="Rule Sets and vessel">
-  <h3>Rule Sets and vessel</h3>
+  {#if part !== "result"}
   <fieldset class="sets" data-testid="rule-set-picker">
     <legend>Rule Sets</legend>
     {#each sets as id, k (k)}
@@ -331,7 +339,7 @@
   <label>
     Vessel class
     <input type="search" aria-label="Search vessel classes" data-testid="vessel-search" placeholder="search: id, name, family or region" bind:value={vesselSearch} />
-    <select aria-label="Vessel class" value={vessel} onchange={(e) => chooseVessel(e.currentTarget.value)}>
+    <select aria-label="Vessel class" data-testid="vessel-class" value={vessel} onchange={(e) => chooseVessel(e.currentTarget.value)}>
       {#each vesselGroups as [family, vs] (family)}
         <optgroup label={family}>
           {#each vs as v (v.id)}<option value={v.id}>{v.label}</option>{/each}
@@ -345,11 +353,13 @@
     {@render customForm(custom)}
   {:else}
     <label>
-      Draught (m)
-      <input aria-label="Draught" inputmode="decimal" placeholder="vessel default" bind:value={draught} oninput={sendVessel} />
+      <span>Draught (m){#if draught.trim()} <span class="dot" data-dot data-testid="draught-dot" title="Not the vessel's own draught">●</span>{/if}</span>
+      <input aria-label="Draught" data-testid="draught" inputmode="decimal" placeholder="vessel default" bind:value={draught} oninput={sendVessel} />
     </label>
   {/if}
 
+  {/if}
+  {#if part !== "choices"}
   {#if shape}
     <table class="shape" data-testid="channel-shape">
       <caption>Channel shape</caption>
@@ -391,6 +401,7 @@
   {:else}
     <p class="dim" data-testid="no-shape">Choose the Rule Sets and a vessel class to see the channel shape.</p>
   {/if}
+  {/if}
 </section>
 
 <style>
@@ -426,6 +437,7 @@
   .warn::before { content: "! "; font-weight: 700; }
   .notice { margin: var(--sp-2) 0 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-12); color: var(--warn); background: var(--warn-soft); }
   .dim { color: var(--ink-3); }
+  .dot { color: var(--ink); font-size: var(--fs-11); }
   .refused { color: var(--fail); font-size: var(--fs-12); }
   input[aria-invalid="true"] { border-color: var(--fail); }
   details summary { font-size: var(--fs-12); color: var(--ink-2); cursor: pointer; margin: var(--sp-1) 0; }

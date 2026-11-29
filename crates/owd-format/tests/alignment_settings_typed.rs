@@ -13,6 +13,8 @@ use owd_format::types::TerrainSampler;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+mod common;
+
 fn web(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/web")
@@ -22,9 +24,9 @@ fn web(name: &str) -> PathBuf {
 /// The example design (sizing fresh, a water level, a river polygon) with no alignment settings.
 fn example_with_no_alignment_settings() -> Session {
     let text = std::fs::read_to_string(web("river-example.owd")).unwrap();
-    let mut doc: Value = serde_json::from_str(&text).unwrap();
+    let mut doc: Value = common::view_of(&text);
     doc["stages"]["alignment"]["settings"] = json!({});
-    Session::open(&doc.to_string()).unwrap()
+    Session::open(&common::one_option_text(&doc)).unwrap()
 }
 
 fn written(s: &Session, method: &str) -> Value {

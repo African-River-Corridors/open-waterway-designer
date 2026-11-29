@@ -31,11 +31,13 @@ declare module "*/wasm-pkg/owd_web.js" {
     set_water(level: string, fall: string): string;
     set_alignment_settings(method: string, settings: string): string;
     set_optimise_settings(settings: string): string;
+    set_refine_settings(settings: string): string;
     set_terrain_limit(gib: string): string;
     set_downstream_point(point: string): string;
     set_mouth(mouth: string): string;
+    set_title(title: string): string;
     set_run_inputs(objective: string, limits: string, target_level: string): string;
-    run_stage(stage: string, method?: string, progress?: (samples: number) => void): string;
+    run_stage(stage: string, method?: string, progress?: (p: { read: number; kept: number; line: string }) => void): string;
     option_table(): string;
     map_geometry(): string;
     hillshade(): string;

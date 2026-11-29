@@ -12,6 +12,8 @@ use owd_format::design::crs::Crs;
 use owd_format::design::{AlignMethod, MouthAt, Role, Session, Stage, StageStatus};
 use serde_json::{Value, json};
 
+mod common;
+
 const UTM30: &str = r#","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 const SHIFT: Pt = [500_000.0, 600_000.0];
 
@@ -253,7 +255,7 @@ fn straight_mouth() -> MouthAt {
 fn edited(s: &Session, edit: impl FnOnce(&mut Value)) -> Session {
     let mut doc = s.document().clone();
     edit(&mut doc);
-    Session::open(&doc.to_string()).unwrap()
+    Session::open(&common::one_option_text(&doc)).unwrap()
 }
 
 /// QA on PR 558, item 4: the optimise stage's candidate weir sites are metres along the design line:
@@ -336,8 +338,15 @@ fn every_chainage_input_turns_and_the_reference_line_is_removed() {
             "end_pose": {"point": [500_000.0, 600_000.0], "heading_deg": 180.0},
             "must_follow": [line(501_000.0, 500_500.0)]
         });
-        inp["reference_line"] =
-            json!({"line": line(503_000.0, 500_000.0), "parameters": {}, "depends_on": "x"});
+        // A reference line made from the other end, as its stage record.
+        let h = "0".repeat(64);
+        d["stages"]["reference_line"] = json!({
+            "settings": {},
+            "results": {"line": line(503_000.0, 500_000.0), "low_confidence": [],
+                        "outside_water": [], "notes": [], "line_basis": h},
+            "depends_on": h,
+            "engine_version": d["engine_version"],
+        });
         d["low_confidence_width"] = json!({"min_width_m": 30.0, "stretches": [{"from_m": 0.0, "to_m": 400.0, "kind": "narrow"}]});
     });
     let r = s.set_mouth(straight_mouth(), None).unwrap();

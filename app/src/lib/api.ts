@@ -5,7 +5,8 @@ import type { ChannelView, CutAt } from "./channel";
 
 const invoke = <T>(command: string, args?: Record<string, unknown>) => platform().call<T>(command, args);
 
-export type StageName = "sizing" | "alignment" | "optimise" | "volumes";
+/** A stage the app runs: the chain of four, and the refine stage after the optimise stage (spec 0034). */
+export type StageName = "sizing" | "alignment" | "optimise" | "refine" | "volumes";
 export type StageState = "not_run" | "fresh" | "stale";
 
 /** Who made a choice: `default` is the tool's, `typed` is the user's own. */
@@ -229,6 +230,8 @@ export interface Snapshot {
       /** The one design line (spec 0017), with the settings its run used. */
       alignment: StageRecord<AlignmentSettings, DesignLine>;
       optimise: StageRecord<unknown, unknown>;
+      /** Refine the line (spec 0034): the window optimiser after the weir search. Absent: never set. */
+      refine?: StageRecord<RefineSettings, RefineResults>;
       /** The volumes of the design line (spec 0017: one per run). */
       volumes: StageRecord<unknown, VolumesOption>;
     };
@@ -237,13 +240,18 @@ export interface Snapshot {
   };
   /** The buildings, points of interest and settlements the design names (BLD-1), by key. */
   feature_inputs?: Partial<Record<FeatureKey, FeatureInputInfo>>;
+  /** The structures layer the design names (spec 0030), with its rows when attached; null with none. */
+  structures_layer?: import("./structuresLayer").StructuresLayerInfo | null;
   /** True when a bank edit can be undone. */
   can_undo_bank_edit?: boolean;
   /** The terrain memory limit set on this machine, in bytes; null: the default. */
   terrain_limit_bytes?: number | null;
   /** The point the river flows towards for the next bank import, [lon, lat]; null: none. */
   downstream_lon_lat?: [number, number] | null;
+  /** The four stages of the chain, in order. The refine stage is not one of them: see `refine_status`. */
   stages: { name: StageName; status: StageState }[];
+  /** Where the refine stage stands (spec 0034), switched on or not. */
+  refine_status?: StageState;
   /** The stages "Run stale" runs now, in order, as the shell's one run loop decides. After each
    * run the next snapshot says again: running one stage can make a later one due. */
   due: StageName[];
@@ -264,6 +272,10 @@ export interface Snapshot {
   envelope_status?: StageState;
   /** What "Start from a river" shows besides the document (spec 0012). */
   reach_view?: ReachView;
+  /** The active option (format 0.6): the one the document is the run view of. */
+  active_option?: { id: string; name: string } | null;
+  /** The preferred option, the one the report and drawings show; null: none preferred. */
+  preferred_option?: { id: string; name: string } | null;
 }
 /** The planned route and the files it needs, as the session gives them. */
 export interface ReachView {
@@ -433,6 +445,8 @@ export interface MapGeometry {
   centreline: Line | null;
   river_polygon: Polygon | null;
   options: MapOption[];
+  /** Step 4's line while step 4b's refined line is the design line (spec 0034); null otherwise. */
+  weir_step_line?: Line | null;
 }
 /** Rejects with the reason when the design has nothing to draw yet. */
 export const mapGeometry = () => invoke<MapGeometry>("map_geometry");
@@ -504,6 +518,7 @@ export interface LockModel {
 }
 /** One pool: a stretch of the design line at one water level. */
 export interface PoolReach {
+  /** The number of weirs below it: pool 0 reaches the mouth (spec 0029). */
   number: number;
   from_m: number;
   to_m: number;
@@ -521,6 +536,13 @@ export interface ModelPart {
 export interface WeirSite {
   number: number;
   chainage_m: number;
+  /** River km from the mouth: the engineer's site's, or where the level steps. */
+  river_km: number;
+  /** The engineer's weir site it stands on (spec 0029), and that site's use; null without one. */
+  site_id: string | null;
+  site_use: "fixed" | "candidate" | null;
+  /** "Weir 3 · W09 · km 9.9 · lift 1.5 m": its number, site id, river km and lift. */
+  label: string;
   position: LonLat;
   bearing_deg: number;
   upstream_level_m: number;
@@ -531,6 +553,18 @@ export interface WeirSite {
   weir_length_m: number;
   clipped_to_river: boolean;
   parts: ModelPart[];
+  /** Design-line chainage of the lock (spec 0050): on a straight near the site, or in the cut. */
+  lock_chainage_m: number;
+  /** The weir's place on the river centreline. */
+  weir_position: LonLat;
+  /** River km of the weir: where the river's level steps. */
+  weir_river_km: number;
+  /** The lock stands in a cut-through and the weir on the bypassed loop. */
+  cut_through: boolean;
+  /** At a cut-through, the thin line from the lock to its weir. */
+  link: LonLat[] | null;
+  /** Why the site does not fit ("weir does not reach both banks"); null when it fits. */
+  warning: string | null;
 }
 /** The weirs, the locks and the pools of the design, for the map. Empty lists when the design has no pools. */
 export interface MapStructures {
@@ -539,6 +573,16 @@ export interface MapStructures {
   weirs: WeirSite[];
   /** The steps of the water level along the design line: each has its weir (a check the map shows). */
   level_steps: number;
+  /** The engineer's weir sites (spec 0029), each saying whether a weir stands on it. */
+  sites: SiteMark[];
+}
+/** One of the engineer's weir sites on the river centreline. */
+export interface SiteMark {
+  id: string;
+  site_use: "fixed" | "candidate";
+  river_km: number;
+  position: LonLat;
+  used: boolean;
 }
 /** Made by the session on demand from the water level along the design line: nothing of it is in the design file. */
 export const mapStructures = () => invoke<MapStructures>("map_structures");
@@ -572,10 +616,10 @@ export const poolWaterAt = (id: number, lon: number, lat: number) => invoke<Wate
 /** A debug-build test hook: a replacement tile address. Null in release builds. */
 export const basemapTiles = () => invoke<string | null>("basemap_tiles");
 
-export type InputRole = "left_bank" | "right_bank" | "centreline" | "river_polygon" | "dem" | FeatureKey;
+export type InputRole = "left_bank" | "right_bank" | "centreline" | "river_polygon" | "dem" | FeatureKey | "structures_layer";
 /** The feature inputs (BLD-1): files the design names by path and hash, never copies. */
-export type FeatureKey = "buildings" | "points_of_interest" | "settlements";
-export const FEATURE_KEYS: FeatureKey[] = ["buildings", "points_of_interest", "settlements"];
+export type FeatureKey = "buildings" | "points_of_interest" | "settlements" | "roads";
+export const FEATURE_KEYS: FeatureKey[] = ["buildings", "points_of_interest", "settlements", "roads"];
 /** One feature input as the snapshot shows it. */
 export interface FeatureInputInfo {
   path: string;
@@ -596,6 +640,13 @@ export interface FeatureInputInfo {
   min_depth_m?: number;
 }
 export const clearFeatures = (key: FeatureKey) => invoke<Snapshot>("clear_features", { key });
+/** Remove the structures layer from the design (spec 0030); the file stays where it is. */
+export const clearStructuresLayer = () => invoke<Snapshot>("clear_structures_layer");
+/** The glTF models the structures layer names, by their path in the layer: the bytes of each one found. */
+export const structureModels = () => invoke<Record<string, Uint8Array>>("structure_models");
+/** Add a structure (spec 0030), a GeoJSON Feature in WGS84, with an optional glTF model: written to the
+ * layer file in the project, the model copied into its models/ folder. */
+export const addStructure = (structure: unknown, model: File | null) => invoke<Snapshot>("add_structure", { structure, model });
 export const setBuildingFilters = (filters: { min_confidence?: number; min_area_m2?: number; near_cut_m?: number }) => invoke<Snapshot>("set_building_filters", { filters });
 /** A feature file as the map draws it: WGS84, each feature numbered `fid` as the session numbers it. */
 export interface FeatureMap {
@@ -625,6 +676,19 @@ export interface BuildingConflicts {
   fids: { taken: number[]; near: number[]; severed: number[] };
 }
 export const buildingConflicts = () => invoke<BuildingConflicts | null>("building_conflicts");
+/** A bridge a road makes: a road tagged `bridge` that crosses the river. Its deck level is the mean of
+ * the ground at its two ends, null with no terrain there. */
+export interface RoadBridge {
+  fid: number;
+  part: number;
+  name: string;
+  line: LonLat[];
+  deck_level_m: number | null;
+  ends_ground_m: [number | null, number | null];
+  length_m: number;
+  width_m: number;
+}
+export const roadBridges = () => invoke<RoadBridge[]>("road_bridges");
 /** A feature file as the map draws it, or null when none is attached. */
 export const featureMap = (key: FeatureKey) => invoke<FeatureMap | null>("feature_map", { key });
 /** Load one input. With no path the user picks a file (a dropped file is a path on the desktop, a File in a browser); null comes back on cancel. Rejects with the session's reason. */
@@ -664,13 +728,40 @@ export interface OptimiseSettings {
   min_straight_m?: number;
   /** The straight through a weir site, in metres; null is two vessel lengths. */
   weir_straight_m?: number | null;
-  /** `lattice` (the weir cascade, then the pool lattice) or `windows` (the window optimiser, OPT-5). */
-  method?: OptimiseMethod;
-  /** The window optimiser's settings, the window lengths among them (metres). */
-  windows?: { window_target_m?: number; window_min_m?: number; window_max_m?: number };
 }
-/** The optimise stage's method. */
-export type OptimiseMethod = "lattice" | "windows";
+/** The refine stage's settings the app sets (spec 0034), flat in `stages.refine.settings`: the switch and
+ * the window optimiser's settings. The design stores every window setting once any is set. */
+export interface RefineSettings {
+  /** On: the quantities measure the refined line. Off (the default): step 4's line. */
+  enabled?: boolean;
+  /** The preferred window length, and the shortest and longest (metres). */
+  window_target_m?: number;
+  window_min_m?: number;
+  window_max_m?: number;
+  /** The least gain to keep a window's change, as a share: 0.01 is 1 %. */
+  adopt_threshold?: number;
+  /** Polish each window's line after the search. */
+  polish?: boolean;
+  /** How far the polish may move the line (m); null: half the bottom width, at least 15 m. */
+  polish_max_shift_m?: number | null;
+  /** The polish's station spacing (m). */
+  polish_station_m?: number;
+}
+/** What the refine stage keeps: its line (method `windows`, the window records in its details). */
+export interface RefineResults {
+  design_line: {
+    details?: {
+      n_windows: number;
+      n_adopted: number;
+      windows?: WindowRow[];
+      totals?: { start?: { cost?: number | null; total_m3?: number | null }; result?: { cost?: number | null; total_m3?: number | null } };
+    };
+  };
+  weirs_m: number[];
+  pools: number[][];
+}
+/** Set refine settings in the design (spec 0034), as `owd refine` and `owd refine --off` do: the switch and the window settings. Nothing runs. Rejects with the reason. */
+export const setRefineSettings = (settings: RefineSettings) => invoke<Snapshot>("set_refine_settings", { settings });
 /** One window of the window optimiser, as the design line's details record it. */
 export interface WindowRow {
   id: number;
@@ -719,6 +810,8 @@ export const setTerrainLimit = (gib: string) => invoke<Snapshot>("set_terrain_li
 export const setDownstreamPoint = (point: string) => invoke<Snapshot>("set_downstream_point", { point });
 /** State the river mouth, `downstream` or `LON,LAT`, as `owd import --mouth` does (spec 0017). The river is turned to run from it when it is at the far end, and the stages that read it go stale. Rejects with the reason. */
 export const setMouth = (mouth: string) => invoke<Snapshot>("set_mouth", { mouth });
+/** Rename the study (spec 0019). No stage goes stale. Rejects an empty title with the reason. */
+export const setTitle = (title: string) => invoke<Snapshot>("set_title", { title });
 /** Set the run's objective (`SENSE:MEASURE`), limits (one `MEASURE<=VALUE` a line) and target level, each empty for none, as `owd run-inputs` does (spec 0017). No stage goes stale. Rejects with the reason and its code. */
 export const setRunInputs = (objective: string, limits: string, targetLevel: string) => invoke<Snapshot>("set_run_inputs", { objective, limits, targetLevel });
 export type RunMethod = "rolling_circle" | "reroute" | "river_following";

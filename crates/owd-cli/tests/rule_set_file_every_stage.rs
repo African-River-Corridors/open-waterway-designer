@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod common;
+
 const SHIFT: Pt = [500_000.0, 600_000.0];
 const UTM30: &str = r#","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 const SET: &str = "pianc-wg141@0.9.0";
@@ -34,7 +36,7 @@ fn err(o: &Output) -> String {
 }
 
 fn read(doc: &str) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(doc).unwrap()).unwrap()
+    common::read_view(doc)
 }
 
 /// The Rule Set file's text: the built-in PIANC set, its bottom factor `k` in place of 3.2, at

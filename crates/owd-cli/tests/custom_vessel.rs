@@ -7,6 +7,8 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod common;
+
 const LABEL: &str = "Custom: My barge, 85 × 9.5 × 2.5 m";
 
 fn run(args: &[&str]) -> Output {
@@ -61,7 +63,7 @@ fn size_custom(doc: &str, extra: &[&str]) -> Output {
 }
 
 fn read_doc(doc: &str) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(doc).unwrap()).unwrap()
+    common::read_view(doc)
 }
 
 #[test]
@@ -78,7 +80,7 @@ fn size_saves_the_custom_vessel_and_says_its_label() {
     let st = &d["stages"]["sizing"]["settings"];
     assert!(st["vessel_standard_id"].is_null());
     assert_eq!(st["custom_vessel"]["name"], "My barge");
-    assert_eq!(d["format_version"], "0.5");
+    assert_eq!(d["format_version"], "0.6");
     // `owd size` with no vessel flag sizes the custom vessel the study has.
     let o = run(&[
         "size",

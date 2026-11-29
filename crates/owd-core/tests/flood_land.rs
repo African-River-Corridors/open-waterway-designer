@@ -568,10 +568,7 @@ fn an_impossible_limit_names_the_reach_that_blocks_and_what_unblocks_it() {
         "{m}"
     );
     assert!(m.contains("above bank-full there"), "{m}");
-    assert!(
-        m.contains("To unblock it: give more candidate sites"),
-        "{m}"
-    );
+    assert!(m.contains("To unblock it: give more weir sites"), "{m}");
     assert!(m.contains("allow smaller lifts (`--lifts`)"), "{m}");
     assert!(m.contains("raise `max_above_bank_m` to at least "), "{m}");
 

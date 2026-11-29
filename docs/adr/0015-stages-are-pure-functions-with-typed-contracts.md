@@ -40,7 +40,9 @@ to grow. Spec 0017 (stage contracts) sets out each stage. This ADR fixes the rul
 7. **Out-of-scope tools get a typed seam, not code.** Structures, hydraulics, sediment and bank
    extraction are stages whose input and output types are defined now. A seam is filled by a given
    input (a file the engineer supplies) until a tool exists to fill it.
-8. **One design per run.** A run makes one design line and one set of results. Options are made by
+8. **Superseded by [ADR 0019](0019-a-design-holds-options-and-each-option-is-one-run.md):** a
+   design holds one or more options; each option is one run; no stage reads another option. The
+   original decision follows. **One design per run.** A run makes one design line and one set of results. Options are made by
    running OWD several times with different settings, from the CLI or the web app. The document
    does not hold several alternative design lines for a later stage to choose between.
 9. **Drawings and reports read stored outputs.** They take the outputs they show as typed values.

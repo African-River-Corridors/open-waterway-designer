@@ -2117,6 +2117,7 @@ dependencies = [
  "arc-rules",
  "clarabel",
  "dubins_paths",
+ "libc",
  "libm",
  "ovcd-core",
  "serde_json",
@@ -2182,12 +2183,14 @@ dependencies = [
 name = "owd-shell"
 version = "0.3.1"
 dependencies = [
+ "libc",
  "owd-cli",
  "owd-core",
  "owd-format",
  "owd-reach",
  "owd-report",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

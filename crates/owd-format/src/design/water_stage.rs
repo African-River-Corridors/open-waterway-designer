@@ -22,7 +22,8 @@
 //!
 //! The answer is points on design-line chainage: one at each station of the volumes walk (`step_m`
 //! apart, or a little more, so that they reach the end evenly), and two at each place where
-//! the level steps or its source changes (a weir), the lower chainage's level first. Read between
+//! the level steps or its source changes (a weir), the lower chainage's level first: at any
+//! chainage, and for each change when two lie between one point and the next. Read between
 //! points, it is linear; at a step, the upstream level holds, as in a [`WaterProfile`].
 
 use crate::types::{Chainage, Polyline, StageError, WaterProfile};
@@ -89,6 +90,19 @@ pub struct WaterIn {
     /// The step between points of the answer, metres of design-line chainage.
     #[serde(default = "default_step")]
     pub step_m: f64,
+    /// Where the locks stand on the design line (spec 0050), one for each step between two
+    /// pools, from the mouth. Given, the design line's level steps at each lock and not where its
+    /// stations' projection on the river crosses the weir. Empty: no locks, and the input hashes
+    /// as it did before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locks: Vec<LockStep>,
+}
+
+/// A lock on the design line, where the line's level steps from one pool to the next.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LockStep {
+    /// Design-line chainage of the lock.
+    pub chainage: Chainage,
 }
 
 /// Where a level comes from.
@@ -309,10 +323,28 @@ impl Prepared<'_> {
         }
     }
 
-    /// The river chainage of design-line chainage `s`.
+    /// The river chainage of design-line chainage `s`. With locks (spec 0050), a station inside
+    /// the pools' span reads in the pool its locks put it in: past `k` locks, pool `k`, its river
+    /// chainage held inside that pool's reach. So the line's level steps at each lock.
     fn river_chainage(&self, s: f64) -> f64 {
         let at = linear::interpolate(&self.input.design_line.0, s).unwrap_or([f64::NAN; 2]);
-        linear::project(&self.input.centreline.0, at)
+        let c = linear::project(&self.input.centreline.0, at);
+        let (locks, pools) = (&self.input.locks, &self.input.pools);
+        if locks.is_empty() || pools.len() != locks.len() + 1 {
+            return c;
+        }
+        if c < pools[0].from.0 || c > pools[pools.len() - 1].to.0 {
+            return c;
+        }
+        let k = locks.iter().filter(|l| l.chainage.0 <= s).count();
+        let p = &pools[k];
+        // Just below the upper end, which is the next pool's start: the pool above holds there.
+        let below_end = if k + 1 < pools.len() {
+            p.to.0 - 1e-9 * p.to.0.abs().max(1.0)
+        } else {
+            p.to.0
+        };
+        c.clamp(p.from.0, below_end.max(p.from.0))
     }
 
     fn reading_at(&self, s: f64) -> Reading {
@@ -414,6 +446,19 @@ fn check(input: &WaterIn) -> Result<(), StageError> {
         )
         .at(w[1].from));
     }
+    if let Some(w) = input.locks.windows(2).find(|w| {
+        w[1].chainage.0.partial_cmp(&w[0].chainage.0) != Some(core::cmp::Ordering::Greater)
+    }) {
+        return Err(refuse(
+            "WATER_LOCKS_ORDER",
+            &format!(
+                "the locks must stand in order along the design line: the lock at {} m follows \
+                 the one at {} m",
+                w[1].chainage.0, w[0].chainage.0
+            ),
+        )
+        .at(w[1].chainage));
+    }
     let given = input.given.as_ref().is_some_and(|g| !g.is_empty());
     if input.pools.is_empty() && !given {
         return Err(refuse(
@@ -432,9 +477,11 @@ fn check(input: &WaterIn) -> Result<(), StageError> {
     Ok(())
 }
 
-/// The design-line chainage in `(lo, hi]` where the reading first differs from the one at `lo`:
-/// bisection to the last representable step.
-fn boundary(p: &Prepared, mut lo: f64, mut hi: f64, at_lo: &Reading) -> f64 {
+/// Where the reading first differs from the one at `lo`, by bisection to the last representable
+/// step: `(last, first)`, the last chainage in `[lo, hi)` that reads as `lo` does and the first in
+/// `(lo, hi]` that does not. The lower side is read at `last`: a fixed fraction below `first`
+/// rounds to `first` itself far from the mouth, and the step would lose its lower point.
+fn boundary(p: &Prepared, mut lo: f64, mut hi: f64, at_lo: &Reading) -> (f64, f64) {
     let key = |r: &Reading| (r.segment, r.source, r.pool, r.held);
     let k0 = key(at_lo);
     for _ in 0..200 {
@@ -448,7 +495,7 @@ fn boundary(p: &Prepared, mut lo: f64, mut hi: f64, at_lo: &Reading) -> f64 {
             hi = mid;
         }
     }
-    hi
+    (lo, hi)
 }
 
 fn prepare(input: &WaterIn) -> Prepared<'_> {
@@ -497,12 +544,13 @@ pub fn water(input: &WaterIn) -> Result<DesignWater, StageError> {
         }
         let r = p.reading_at(s);
         if let Some((ps, pr)) = prev {
-            let changed =
-                (pr.segment, pr.source, pr.pool, pr.held) != (r.segment, r.source, r.pool, r.held);
-            if changed {
-                // A break, a step or a change of source between two samples: show it where it is.
-                let b = boundary(p, ps, s, &pr);
-                let below = p.reading_at(b - (b - ps) * 1e-12);
+            let key = |r: &Reading| (r.segment, r.source, r.pool, r.held);
+            // A break, a step or a change of source between two samples: show it where it is.
+            // Each of them: a gap between two pools shorter than the step has two.
+            let (mut from, mut at_from) = (ps, pr);
+            while key(&at_from) != key(&r) {
+                let (last, b) = boundary(p, from, s, &at_from);
+                let below = p.reading_at(last);
                 let above = p.reading_at(b);
                 let mut lower = below;
                 lower.river = above.river;
@@ -511,9 +559,11 @@ pub fn water(input: &WaterIn) -> Result<DesignWater, StageError> {
                     // The lower side's level, at the place of the change.
                     push(&mut points, &mut readings, b, lower);
                 }
-                if b < s {
-                    push(&mut points, &mut readings, b, above);
+                if b >= s {
+                    break;
                 }
+                push(&mut points, &mut readings, b, above);
+                (from, at_from) = (b, above);
             }
         }
         push(&mut points, &mut readings, s, r);

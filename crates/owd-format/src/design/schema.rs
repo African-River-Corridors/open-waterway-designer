@@ -238,10 +238,10 @@ mod tests {
     #[test]
     fn the_published_schema_is_valid_json_with_the_four_stages() {
         let s = schema();
-        // Version 3 since spec 0007; an older document is refused.
-        assert_eq!(s["properties"]["format_version"]["const"], json!("0.5"));
+        // Format 0.6 since spec 0033 task B3: the four stages are each option's.
+        assert_eq!(s["properties"]["format_version"]["const"], json!("0.6"));
         assert_eq!(
-            s["properties"]["stages"]["required"]
+            s["$defs"]["option"]["properties"]["stages"]["required"]
                 .as_array()
                 .unwrap()
                 .len(),

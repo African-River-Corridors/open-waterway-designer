@@ -12,6 +12,8 @@ use owd_format::design::{AlignMethod, Role, Session, Stage, StageStatus};
 use owd_format::geotiff::Dem;
 use serde_json::{Value, json};
 
+mod common;
+
 const UTM30: &str = r#","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 
 fn dem() -> Dem {
@@ -137,7 +139,7 @@ fn an_old_document_with_a_start_level_and_slope_converts_and_its_stages_are_stal
     old["inputs"].as_object_mut().unwrap().remove("water_level");
     old["stages"]["volumes"]["settings"]["water_level_start_m"] = json!(3.0);
     old["stages"]["volumes"]["settings"]["water_surface_slope"] = json!(0.001);
-    let opened = Session::open(&serde_json::to_string(&old).unwrap()).unwrap();
+    let opened = Session::open(&common::one_option_text(&old)).unwrap();
     let len = linear::length(&river.centreline);
     let got = opened.input_water_profile().unwrap().to_pairs();
     assert_eq!(got.len(), 2);

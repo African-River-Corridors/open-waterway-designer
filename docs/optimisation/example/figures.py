@@ -10,6 +10,8 @@ import json
 import math
 from pathlib import Path
 
+from set_setting import view
+
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "out"
 FIG = HERE.parent / "figures"
@@ -22,7 +24,7 @@ FONT = "'Public Sans', system-ui, sans-serif"
 
 
 def load(name):
-    return json.loads((OUT / f"{name}.owd").read_text(encoding="utf-8"))
+    return view(json.loads((OUT / f"{name}.owd").read_text(encoding="utf-8")))
 
 
 class Svg:
@@ -620,6 +622,54 @@ def fig_shift():
     svg.save("shift.svg")
 
 
+def fig_new_methods(doc, facts):
+    """Section 8: the river-following line, its permitted stretches, the optimise stage's line and the
+    window optimiser's seams on it (the refine stage starts from the optimise stage's line)."""
+    a = doc["stages"]["alignment"]["results"]
+    det = doc["stages"]["refine"]["results"]["design_line"]["details"]
+    start = doc["stages"]["optimise"]["results"]["design_line"]["line"]["coordinates"]
+    s_start = along(start)
+    river = doc["inputs"]["river_polygon"]["coordinates"][0]
+    centre = doc["inputs"]["centreline"]["coordinates"]
+    line = a["line"]["coordinates"]
+    s = along(line)
+    stretches = a["details"]["permitted_stretches"]
+
+    def piece(lo, hi):
+        return [point_at(line, s, c)[0] for c in [lo + (hi - lo) * i / 60 for i in range(61)]]
+
+    lo = min(p_["from"] for p_ in stretches) - 300
+    hi = max(p_["to"] for p_ in stretches) + 300
+    svg = Svg(960, 410, "The river-following line, its permitted stretches and the window optimiser's seams")
+    pl = Plan(svg, bbox(piece(lo, hi), pad=120), 10, 10, 940, 330)
+    for r in pl.clip(river):
+        svg.path(r, c=TEAL, w=0.8, fill=WATER)
+    x, y = pl.p(facts["rise_at"])
+    svg.circle(x, y, 90 * pl.k, c=OCHRE, sw=1)
+    svg.text(x, y + 4, "rise", 11, OCHRE, "middle")
+    pl.draw(centre, c=TEAL, w=1, dash="2 3")
+    for p_ in stretches:
+        pl.draw(piece(p_["from"], p_["to"]), c=OCHRE_W if p_["kind"] == "forced" else GREEN_W, w=9)
+    pl.draw(line, c=PLUM, w=2)
+    pl.draw(start, c=INK, w=1.2, dash="6 3")
+    for p_ in stretches:
+        q, th = point_at(line, s, (p_["from"] + p_["to"]) / 2)
+        x, y = pl.p(q)
+        nx, ny = -math.sin(th), math.cos(th)
+        svg.text(x + 26 * nx, y - 26 * ny + 4, p_["id"], 11, OCHRE, "middle")
+    for seam in det["seams"]:
+        q, th = point_at(start, s_start, seam["at_m"])
+        x, y = pl.p(q)
+        nx, ny = -math.sin(th), math.cos(th)
+        c = INK if seam["kind"] != "weir" else RED
+        svg.line(x - 9 * nx, y + 9 * ny, x + 9 * nx, y - 9 * ny, c, 2)
+    pl.scale_bar(500)
+    legend(svg, 40, 358, [("river polygon (60 m wide)", TEAL, None, 4), ("river centreline", TEAL, "2 3", 1)])
+    legend(svg, 280, 358, [("river-following line", PLUM, None, 2), ("permitted stretch (forced)", OCHRE_W, None, 9), ("optimise stage's line (the windows' start)", INK, "6 3", 1.2)])
+    legend(svg, 560, 358, [("seam at a stretch's end", INK, None, 2), ("seam read as a weir site (the water level steps)", RED, None, 2)])
+    svg.save("new-methods-plan.svg")
+
+
 def main():
     FIG.mkdir(exist_ok=True)
     numbers = json.loads((HERE / "numbers.json").read_text(encoding="utf-8"))
@@ -646,6 +696,8 @@ def main():
                   "Free seams with no weir straight: the line through the weir site at 3,000 m", "base run (pinned at every weir site)", "free seams, weir straight 0", 230)
     fig_closing()
     fig_shift()
+    for name in spec["methods"]["runs"]:
+        fig_new_methods(load(name), facts)
     print(f"figures written to {FIG}")
 
 

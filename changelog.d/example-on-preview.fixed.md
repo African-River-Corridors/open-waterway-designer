@@ -1,0 +1,1 @@
+- **Open the example works on the preview server.** Vite's dev server for the web build (the preview at `/owd/app-files/`) now serves the example design and its DEM, as the built site does. Before, it sent the page in their place and the app said "the file is not valid JSON". A server that sends a page in place of the example now gets a plain refusal.

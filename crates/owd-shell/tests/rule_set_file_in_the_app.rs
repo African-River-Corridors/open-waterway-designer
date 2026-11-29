@@ -15,6 +15,8 @@ use owd_shell::state::AppState;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+mod common;
+
 const ID: &str = "pianc-wg141";
 const VERSION: &str = "0.9.0";
 const SET: &str = "pianc-wg141@0.9.0";
@@ -125,7 +127,7 @@ fn every_stage_and_the_plan_cut_give_the_command_lines_document() {
     shell
         .run_plan_cut(&json!({}))
         .expect("the plan cut runs with the loaded set");
-    let from_shell: Value = serde_json::from_str(&shell.save_text_for(&doc)).unwrap();
+    let from_shell: Value = common::view_of(&shell.save_text_for(&doc));
 
     // The command line, the same steps with `--rule-set-file mine.json`.
     use_rule_set_files(vec![file.to_string_lossy().into_owned()]);
@@ -143,7 +145,7 @@ fn every_stage_and_the_plan_cut_give_the_command_lines_document() {
         plan_cut(&d_str, PlanCutFlags::default(), &None, true).is_ok(),
         "owd plan-cut failed"
     );
-    let from_cli: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let from_cli: Value = common::read_view(&doc);
 
     let s = &from_cli["stages"]["sizing"]["results"];
     assert_eq!(

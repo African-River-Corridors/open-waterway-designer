@@ -48,3 +48,43 @@ export function clampRect(r: PanelRect, width: number, height: number): PanelRec
   const y = Math.round(Math.min(Math.max(r.y, 0), Math.max(height - h, 0)));
   return { x, y, w, h };
 }
+
+/** What a press on a panel takes hold of: the panel (to move it), one of its edges, or its corner. */
+export type Grab = "move" | "left" | "right" | "top" | "bottom" | "corner";
+
+/** Where a panel goes when its `kind` is held at `start` and dragged by (dx, dy), inside an area. */
+export function dragged(kind: Grab, start: PanelRect, dx: number, dy: number, width: number, height: number): PanelRect {
+  const r = { ...start };
+  if (kind === "move") Object.assign(r, { x: start.x + dx, y: start.y + dy });
+  if (kind === "right" || kind === "corner") r.w = Math.min(start.w + dx, width - start.x);
+  if (kind === "bottom" || kind === "corner") r.h = Math.min(start.h + dy, height - start.y);
+  if (kind === "left") {
+    const x = Math.max(start.x + dx, 0);
+    Object.assign(r, { x, w: start.w - (x - start.x) });
+  }
+  if (kind === "top") {
+    const y = Math.max(start.y + dy, 0);
+    Object.assign(r, { y, h: start.h - (y - start.y) });
+  }
+  return clampRect(r, width, height);
+}
+
+/** Follow the pointer from a press until it lets go: `move` gets how far it has gone, `done` the release. */
+export function follow(down: PointerEvent, move: (dx: number, dy: number) => void, done: () => void) {
+  const target = down.currentTarget as HTMLElement;
+  try {
+    target.setPointerCapture(down.pointerId);
+  } catch {
+    /* no such pointer (a scripted event): the element still gets the moves made over it */
+  }
+  const step = (e: PointerEvent) => move(e.clientX - down.clientX, e.clientY - down.clientY);
+  const up = () => {
+    target.removeEventListener("pointermove", step);
+    target.removeEventListener("pointerup", up);
+    target.removeEventListener("pointercancel", up);
+    done();
+  };
+  target.addEventListener("pointermove", step);
+  target.addEventListener("pointerup", up);
+  target.addEventListener("pointercancel", up);
+}

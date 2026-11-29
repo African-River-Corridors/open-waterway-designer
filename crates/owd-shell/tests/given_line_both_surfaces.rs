@@ -11,6 +11,8 @@ use owd_shell::state::AppState;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+mod common;
+
 const NAME: &str = "Straight across";
 
 fn web(name: &str) -> PathBuf {
@@ -36,7 +38,7 @@ impl Drop for Dir {
 }
 
 fn read(path: &Path) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    common::read_view(path)
 }
 
 fn ok(step: &str, done: commands::Result) {
@@ -100,7 +102,7 @@ fn a_given_line_gives_equal_documents_through_the_shell_and_the_command_line() {
     let mut shell = AppState::open(&doc, &example_text, Some(&dem_bytes)).unwrap();
     assert_eq!(shell.load_design_line(&text, NAME).unwrap(), id);
     assert!(shell.is_dirty());
-    let from_shell: Value = serde_json::from_str(&shell.save_text_for(&doc)).unwrap();
+    let from_shell: Value = common::view_of(&shell.save_text_for(&doc));
     assert_eq!(
         from_shell["stages"]["alignment"],
         from_cli["stages"]["alignment"]
@@ -111,7 +113,7 @@ fn a_given_line_gives_equal_documents_through_the_shell_and_the_command_line() {
     ok("run", commands::run(&doc.to_string_lossy(), &None, true));
     let from_cli = read(&doc);
     shell_volumes(&mut shell);
-    let from_shell: Value = serde_json::from_str(&shell.save_text_for(&doc)).unwrap();
+    let from_shell: Value = common::view_of(&shell.save_text_for(&doc));
     let rows = owd_format::design::volume_rows_of(&from_cli);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["id"], json!(id));

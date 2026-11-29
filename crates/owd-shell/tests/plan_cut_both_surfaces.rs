@@ -14,6 +14,8 @@ use owd_shell::state::AppState;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+mod common;
+
 const UTM30: &str = r#","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 const X0: f64 = 500_000.0;
 const Y0: f64 = 600_000.0;
@@ -113,7 +115,7 @@ fn both(tag: &str, text: &str, min_piece_m2: Option<f64>) -> Both {
         .run_plan_cut(&settings)
         .expect("the shell runs the plan cut with no terrain");
     let shell_geojson = shell.plan_cut_geojson().unwrap();
-    let shell_doc: Value = serde_json::from_str(&shell.save_text_for(&doc)).unwrap();
+    let shell_doc: Value = common::view_of(&shell.save_text_for(&doc));
 
     // The command line, on the file: `owd plan-cut d.owd --geojson cut.geojson --wgs84 --json`.
     let flags = PlanCutFlags {
@@ -125,7 +127,7 @@ fn both(tag: &str, text: &str, min_piece_m2: Option<f64>) -> Both {
     if plan_cut(&doc.to_string_lossy(), flags, &None, true).is_err() {
         panic!("`owd plan-cut` failed on {tag}");
     }
-    let cli_doc: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let cli_doc: Value = common::read_view(&doc);
     Both {
         cli_doc,
         shell_doc,

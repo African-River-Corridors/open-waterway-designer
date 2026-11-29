@@ -35,7 +35,7 @@ not (
     (binary_id(owd-format::volumes) & test(=a_changed_dem_file_warns_on_open_and_marks_volumes_stale)) |
     (binary_id(owd-cli::owd) & test(=align_makes_the_rolling_circle_design_line_and_replaces_it_when_run_again)) |
     (binary_id(owd-format::wgs84_river) & test(=a_wgs84_river_is_reprojected_and_gives_the_volumes_of_the_utm_river)) |
-    (binary_id(owd-format::sections) & test(=the_long_section_sums_to_the_volumes_the_table_shows)) |
+    (binary_id(owd-format::sections) & test(=the_long_section_is_one_walk_of_the_totals_walks)) |
     (binary_id(owd-format::sections) & test(=a_cross_section_is_the_walk_s_station_and_its_cut_agrees_with_the_long_section)) |
     (binary_id(owd-format::sections) & test(=a_point_picked_on_the_map_gives_the_nearest_station)) |
     (binary_id(owd-format::volumes) & test(=volumes_needs_a_water_level_and_a_fresh_alignment)) |
@@ -72,6 +72,26 @@ slow-timeout = { period = "120s", terminate-after = 5 }
 [[profile.nightly.overrides]]
 filter = 'binary_id(owd-cli::exit_code_rule) & test(/^(optimise|volumes|run)_follows_the_rule$/)'
 slow-timeout = { period = "120s", terminate-after = 10 }
+
+# The run of section 8 of the optimisation document: the river-following line, then the window
+# optimiser on 13 windows of a 7.5 km synthetic river, in a debug build. It took 1,452 s of processor
+# time (2,972 s on a loaded machine) on 27 Nov; its windows run on three threads. Since spec 0034 it
+# runs owd optimise, then owd refine, and ran past the 30 min limit in a debug build on 28 Nov. Since
+# the volume totals take 25 walks it ran past the 60 min limit on CI on 29 Nov. Measured on 29 Nov:
+# 1,443 s on a laptop, where a_cost_per_metre_of_1000 took 169 s; that test took 521 s on the same CI
+# run, so this one needs about 3.1 x 1,443 s = 4,400 s on CI. The limit is 120 min, about 1.6 times
+# that. No assertion changes.
+[[profile.nightly.overrides]]
+filter = 'binary_id(owd-cli::optimisation_doc) & test(=the_new_methods_give_the_documents_numbers)'
+slow-timeout = { period = "120s", terminate-after = 60 }
+
+# The pool lattice, then the refine stage (the window optimiser, spec 0034) on a 3 km synthetic
+# river, twice (determinism), then the volumes, in a debug build. It took 424 s on 27 Nov as the
+# window method alone; with the lattice before it, 1,171 s on a loaded machine on 28 Nov, close to
+# the 1,200 s limit. No assertion changes.
+[[profile.nightly.overrides]]
+filter = 'binary_id(owd-format::optimise_windows) & test(=the_window_method_makes_a_line_that_holds_r_min_and_is_never_dearer)'
+slow-timeout = { period = "120s", terminate-after = 15 }
 
 # COG-1: the 1.2 billion cell DEM is written once (several minutes in a debug build), then kept in
 # the target's temporary folder.

@@ -235,6 +235,16 @@ enum Command {
         /// the pool starts. Its level holds to the next line; nothing is read between two levels.
         #[arg(long, value_name = "FILE")]
         water_pools: Option<String>,
+        /// The engineer's weir sites (spec 0029): a GeoJSON of points with properties `id` and
+        /// `use` (`fixed` or `candidate`), put on the river centreline, or a CSV of
+        /// `id,river_km,use`. A missing `use` is `candidate`. They replace any sites the design
+        /// had. `owd optimise` searches these sites only; with none, it chooses no weirs.
+        #[arg(long, value_name = "FILE")]
+        weir_sites: Option<String>,
+        /// With --weir-sites: a point further than this from the river centreline is refused,
+        /// metres (default 200).
+        #[arg(long, value_name = "METRES", requires = "weir_sites")]
+        site_snap: Option<f64>,
         /// Building footprints (GeoJSON Polygons or Points, or a GeoPackage; WGS84 or the project
         /// CRS), with `area_m2` and `confidence` when the source gives them. Referenced by
         /// relative path and SHA-256, never copied into the design. Needs the river first.
@@ -247,6 +257,11 @@ enum Command {
         /// Settlement polygons (GeoJSON Polygons). Referenced like --buildings.
         #[arg(long, value_name = "FILE")]
         settlements: Option<String>,
+        /// Roads (GeoJSON LineStrings, with OpenStreetMap-like `highway`, `name`, `ref` and
+        /// `bridge`). A road tagged `bridge` that crosses the river makes a bridge on the map.
+        /// Referenced like --buildings.
+        #[arg(long, value_name = "FILE")]
+        roads: Option<String>,
         /// A building with a confidence below this (0 to 1) is counted apart and never costed
         /// (default 0.7).
         #[arg(long, value_name = "0..1")]
@@ -473,15 +488,37 @@ enum Command {
         /// The cut model: a or b (default a).
         #[arg(long, value_name = "MODEL")]
         model: Option<String>,
-        /// `lattice` (the weir cascade, then the pool lattice; the default) or `windows` (the
-        /// window optimiser: the alignment's line redesigned in windows of 1 to 2 km, each priced
-        /// with the volumes stage's own section and adopted only when it saves at least 1 %; the
-        /// pools and weirs stay as they are).
-        #[arg(long, value_name = "METHOD")]
+        /// Gone (spec 0034): the stage is always the weir cascade and the pool lattice. `windows`
+        /// is refused with the way to `owd refine`.
+        #[arg(long, value_name = "METHOD", hide = true)]
         method: Option<String>,
-        #[arg(long, value_name = "METRES", help = optimise_window_length_help())]
+        /// Gone (spec 0034): a flag of `owd refine`.
+        #[arg(long, value_name = "METRES", hide = true)]
         window_length: Option<f64>,
-        /// With `--method windows`: how many windows to search at once (default: every core).
+        /// Gone (spec 0034): a flag of `owd refine`.
+        #[arg(long, value_name = "N", hide = true)]
+        threads: Option<i64>,
+        #[command(flatten)]
+        out: Out,
+    },
+    /// Refine the design line with the window optimiser, after `owd optimise` (spec 0034), and
+    /// switch the refine stage on. It starts from the optimise stage's line: the weirs stay where
+    /// they are and the pool levels do not change. Switched on, its line is the one the volumes
+    /// read. The optimise stage is not changed.
+    Refine {
+        /// The channel design. `-` is stdin.
+        #[arg(value_parser = crate::project::design_arg)]
+        doc: String,
+        /// A GeoTIFF DEM to record as the document's DEM and use.
+        #[arg(long, value_name = "FILE")]
+        dem: Option<String>,
+        /// Switch the refine stage off and run nothing: the volumes then read the optimise stage's
+        /// line. Its result is kept, so switching it on again does not run it if nothing changed.
+        #[arg(long)]
+        off: bool,
+        #[arg(long, value_name = "METRES", help = refine_window_length_help())]
+        window_length: Option<f64>,
+        /// How many windows to search at once (default: every core). Stored in the design.
         #[arg(long, value_name = "N")]
         threads: Option<i64>,
         #[command(flatten)]
@@ -1202,9 +1239,12 @@ pub fn main() -> ExitCode {
             water_slope,
             water_table,
             water_pools,
+            weir_sites,
+            site_snap,
             buildings,
             points_of_interest,
             settlements,
+            roads,
             building_min_confidence,
             building_min_area,
             building_near_cut,
@@ -1230,8 +1270,12 @@ pub fn main() -> ExitCode {
                 pools: water_pools,
                 holds_bathymetry,
             },
+            commands::SiteFlags {
+                file: weir_sites,
+                snap_m: site_snap,
+            },
             commands::FeatureFlags {
-                files: [buildings, points_of_interest, settlements],
+                files: [buildings, points_of_interest, settlements, roads],
                 min_confidence: building_min_confidence,
                 min_area_m2: building_min_area,
                 near_cut_m: building_near_cut,
@@ -1595,6 +1639,24 @@ pub fn main() -> ExitCode {
             &out.output,
             out.json,
         ),
+        Command::Refine {
+            doc,
+            dem,
+            off,
+            window_length,
+            threads,
+            out,
+        } => commands::refine(
+            &doc,
+            commands::RefineFlags {
+                dem,
+                off,
+                window_length,
+                threads,
+            },
+            &out.output,
+            out.json,
+        ),
         Command::Volumes {
             doc,
             dem,
@@ -1838,13 +1900,13 @@ fn optimise_join_help(key: &str, text: &str) -> String {
     format!("{text} (default {}).", shown_default(&serde_json::json!(v)))
 }
 
-/// The help of `owd optimise --window-length`, with the window optimiser's own defaults.
-fn optimise_window_length_help() -> String {
-    let w = owd_format::design::OptimiseSettings::default().windows;
+/// The help of `owd refine --window-length`, with the window optimiser's own defaults.
+fn refine_window_length_help() -> String {
+    let w = owd_format::design::refine::WindowSettings::default();
     let n = |v: f64| shown_default(&serde_json::json!(v));
     format!(
-        "With `--method windows`: the window length aimed for, in metres (default {}; the band is \
-         {} to {} m, widened to take it).",
+        "The window length aimed for, in metres (default {}; the band is {} to {} m, widened to \
+         take it). Stored in the design.",
         n(w.window_target_m),
         n(w.window_min_m),
         n(w.window_max_m)
@@ -1918,11 +1980,9 @@ fn optimise_flood_distance_help() -> String {
     )
 }
 
-/// The help of `owd optimise --sites`: with no list, a site every `site_step_m`.
+/// The help of `owd optimise --sites`: OWD makes no site (spec 0029).
 fn optimise_sites_help() -> String {
-    let d = owd_format::design::OptimiseSettings::default().to_value();
-    format!(
-        "Candidate weir chainages along the design line, in metres, comma separated (default: a site every {} m).",
-        shown_default(&d["site_step_m"])
-    )
+    "Candidate weir chainages along the design line, in metres, comma separated, each a candidate \
+     site. Default: the engineer's weir sites (`owd import --weir-sites FILE`); with none, no weirs."
+        .to_string()
 }

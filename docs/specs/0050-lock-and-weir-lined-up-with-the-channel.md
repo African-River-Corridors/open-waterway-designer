@@ -1,6 +1,7 @@
 # Spec 0050: Lock and weir lined up with the channel
 
-Status: **approved by the maintainer, 27 November 2026; build after spec 0029.** From the maintainer's answers in grill rounds on 27 November
+Status: **approved by the maintainer, 27 November 2026; build after spec 0029.** Amendments A1
+and A2 (28 November 2026, below) narrow and settle rule 3; to confirm with the maintainer. From the maintainer's answers in grill rounds on 27 November
 2026 (weirs, rounds 1 and 3). Builds on spec 0029 (weir sites from the engineer) and spec 0017
 (stage contracts: the structures seam).
 
@@ -31,9 +32,14 @@ model is realistic, and shows the engineer where a site does not fit.
 3. **At a cut-through, the lock goes in the cut and the weir on the old loop.** [new]
    - A cut-through is a run of the design line outside the river polygon that joins the river at
      both ends, with a loop of river between the two joins.
-   - When a site lies on such a loop, or within `cut_search_m` (default 1,500 m) of a
-     cut-through, the lock stands in the cut (by rule 1, searched along the cut) and the weir
-     stands on the bypassed loop, at the loop point nearest the lock.
+   - When a site lies on such a loop (on the river between the two joins), the lock stands in
+     the cut (by rule 1, searched along the cut) and the weir stands on the bypassed loop, at the
+     loop point nearest the lock. A site outside the loop, even a short way off, is rule 4.
+     (Amendment A1: there is no `cut_search_m`.)
+   - Every site on the loop has its lock in the cut, one lock per site. With two or more, the
+     locks stand in the cut in the same order as their weirs on the loop, at least
+     `lock_straight_m` apart, and never pass each other. Each weir stands at the loop point
+     nearest its own lock, but never past its neighbours' weirs. (Amendment A2.)
    - The cut is a lock canal. The loop carries the flood and holds the upper pool behind its weir.
 4. **Away from a cut-through, the lock and the weir stand side by side** [changes]: the weir across
    the river from the outer lock wall to the far bank, as the placeholder model does today, but at
@@ -43,6 +49,9 @@ model is realistic, and shows the engineer where a site does not fit.
 6. **Report, never force.** When no straight is found, the lock is placed at the site, and the site
    is flagged with the best stretch found (its offset from the chord). When the weir's cross-line
    does not meet both banks, the site is flagged. OWD does not move the site; the engineer does.
+   This holds in a cut too: a cut with no straight keeps the lock in the cut and flags it. The lock
+   never leaves the cut, because an open cut would join the two pools round the weir.
+   (Amendment A1.)
 
 ## Out of scope
 
@@ -51,6 +60,42 @@ model is realistic, and shows the engineer where a site does not fit.
 - Construction quantities. They come once the lock model gives a form; this spec gives them the
   right place and heading.
 - Choosing sites or levels: spec 0029.
+- Making the optimiser avoid cuts too curved for a lock. That is a change to the line search,
+  not to this step. A later spec may add it.
+
+## Amendment A1 (28 November 2026)
+
+Raised while fixing a slow test. In that test, a site 250 m above a cut-through's loop
+pulled the lock into the cut by the old `cut_search_m` rule. The cut was a minimum-radius arc with
+no straight, so `lock_on_straight` failed (10.57 m off the chord, limit 1.0 m). The test hid it by
+setting `cut_search_m` 0.
+
+Settled:
+- Rule 3 applies only to a site on the loop. `cut_search_m` is removed. The rule's words from the
+  maintainer were "lock in the cut, weir on the old loop"; the 1,500 m reach was an addition
+  made in design, not the maintainer's, and it moved weirs the engineer had not put on the loop.
+- A cut with no straight is a warning, not an error and not a move (rule 6). Moving the lock out
+  of the cut leaves the cut open between two pools, so water would bypass the weir.
+- Tests do not hide the warning. A test whose line has a curved cut asserts the warning, with
+  the weir number, site id and offset.
+
+To confirm with the maintainer at the next design round. It narrows rule 3 and adds nothing new.
+
+## Amendment A2 (28 November 2026)
+
+Raised by QA on the build of A1. With two sites on one loop, the build put the first site in list
+order in the cut and lined up the other by rule 4, so the second lock stood off the cut.
+
+Settled: each site on the loop has its own lock in the cut (rule 3). Not the first, not the
+nearest, and not a refusal:
+- The cut is the only navigable path past the loop. It must carry every lift on the loop, so it
+  needs a lock for each weir there. The water between two weirs on the loop is a pool that no
+  boat uses.
+- A refusal would overrule the weir search (spec 0029), which chose both sites.
+- When the cut is too short to hold the locks on straights, `lock_on_straight` warns for each lock
+  that does not fit (rule 6). The engineer then moves or drops a site.
+
+To confirm with the maintainer with A1.
 
 ## What the engineer sees
 
@@ -94,5 +139,16 @@ All on synthetic rivers made in the test. No real place or result.
    counts as flooded at the upper pool level.
 6. **No cut-through near.** The same site moved 5 km from any cut-through: the lock and the weir
    stand side by side.
-7. **Levels unchanged.** On every case above, the pool levels and the chosen sites equal those of
+7. **Site near a cut, not on its loop** (A1). The river and cut of check 5, with the site 250 m
+   upstream of the loop's upper join. The lock and weir stand side by side (rule 4); nothing is
+   placed in the cut. A settings file with `cut_search_m` is refused, naming it.
+8. **Curved cut** (A1). The river of check 5 with the cut drawn as one arc of radius 600 m and a
+   site on the loop. The lock stays in the cut, `lock_on_straight` fails as a warning naming the
+   weir and site, and the design is still written.
+9. **Two sites on one loop** (A2). The river and cut of check 5, with two sites on the loop 1 km
+   apart and a cut long enough for two straights. Both locks stand in the cut, in river order, at
+   least `lock_straight_m` apart, and each weir is on the loop in the same order. With a cut too
+   short for two straights, both locks are still in the cut and `lock_on_straight` warns for the
+   one that does not fit.
+10. **Levels unchanged.** On every case above, the pool levels and the chosen sites equal those of
    spec 0029's search: this step moves structures, never levels.

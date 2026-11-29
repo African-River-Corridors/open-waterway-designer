@@ -3,12 +3,19 @@
 //! is stored as `results.design_line`; once it is there, it is the design line the later stages read. The calls are those of the `optimise_pools` example:
 //! `build_level_table`, `search_cascade` with an earthworks reach cost, then `optimise_pools`.
 //!
+//! It is always the weir cascade and the pool lattice: the window optimiser is the refine stage
+//! after it (spec 0034, `super::refine`), which starts from this stage's line and never writes here.
+//!
 //! A design with no DEM has no ground to cut: the stage then skips the cascade and searches the whole
 //! line on plan area, the m2 of channel footprint outside the river polygon (`PLAN_AREA`), and says so.
 //!
 //! The baseline is the alignment's design line, else the river centreline. Chainages are
 //! metres along it. Weights are settings, not prices: 1.0 / 1.0 minimises volume.
 
+use super::lineup::{
+    DEFAULT_LOCK_SEARCH_M, DEFAULT_STRAIGHT_TOL_M, Lineup, LineupIn, LineupSettings, WeirAt,
+    line_up,
+};
 use super::session::{DesignError, ENGINE_VERSION, Session, Stage, StageStatus};
 use crate::types::TerrainSampler;
 use owd_core::alignment::radius_check::{default_check_chord, min_radius_on_chord, radius_ok};
@@ -50,15 +57,28 @@ pub const FLOOD_CELL_M: f64 = 25.0;
 /// The default least depth of water at a building that counts it as flooded, in metres (BLD-1).
 pub const BUILDING_MIN_DEPTH_M: f64 = 0.3;
 
+/// The default largest lift of a weir, in metres (spec 0029).
+pub const DEFAULT_MAX_LIFT_M: f64 = 10.0;
+
+/// What the cascade says when it had no weir sites to search (spec 0029).
+pub const NO_SITES_NOTE: &str = "no weir sites given: no weirs; the water level is the inputs'";
+
+/// Why a settings file with `cut_search_m` is refused (spec 0050 amendment A1).
+pub const CUT_SEARCH_GONE: &str = "the optimise stage has no setting `cut_search_m`: it was \
+     removed (spec 0050 amendment A1). A site has its lock in a cut only when it is on the cut's \
+     loop; a site off the loop has its lock and weir side by side. Delete the setting";
+
 /// The settings of the optimise stage, typed. A key the stage does not know is refused by name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OptimiseSettings {
-    /// With no candidate sites given: a site every this many metres of design line.
-    pub site_step_m: f64,
-    /// Candidate weir chainages along the design line, in metres; `None`: every `site_step_m`.
+    /// Candidate weir chainages along the design line, in metres, all of use `candidate`; `None`:
+    /// the engineer's weir sites (`inputs.weir_sites`), else no weir search (spec 0029).
     pub candidate_sites_m: Option<Vec<f64>>,
     /// The lifts a weir may have, in metres.
     pub lifts_m: Vec<f64>,
+    /// The largest lift a weir may have, in metres (spec 0029): a lift on the menu above it is
+    /// refused before the search. Written only when it is not [`DEFAULT_MAX_LIFT_M`].
+    pub max_lift_m: f64,
     pub terminal_min_level_m: f64,
     pub min_spacing_m: f64,
     /// The water level below the first weir; `None`: the water level at the line's start.
@@ -150,21 +170,24 @@ pub struct OptimiseSettings {
     /// Between a left curve and a right curve the line runs straight for at least this length, in
     /// metres. 0 (the default) is off; then it is not written into the document.
     pub min_straight_m: f64,
+    /// The straight a lock needs (spec 0050), in metres; `None` (the default): `weir_straight_m`,
+    /// else two vessel lengths. Written only when set.
+    pub lock_straight_m: Option<f64>,
+    /// How far from its site a lock is searched for, in metres (default 500). The three line-up
+    /// settings are written only when they are not the default.
+    pub lock_search_m: f64,
+    /// The most a lock's straight may leave its chord, in metres (default 1).
+    pub straight_tol_m: f64,
     pub cell_m: f64,
     pub check_chord_m: Option<f64>,
-    /// `lattice` (the default: the weir cascade, then the pool lattice) or `windows` (the window
-    /// optimiser, OPT-5, on the alignment's line). Written only when it is not `lattice`.
-    pub method: String,
-    /// The window optimiser's settings: written (as `windows`) only with the window method.
-    pub windows: super::optimise_windows::WindowSettings,
 }
 
 impl Default for OptimiseSettings {
     fn default() -> Self {
         OptimiseSettings {
-            site_step_m: 500.0,
             candidate_sites_m: None,
             lifts_m: vec![0.5, 1.0],
+            max_lift_m: DEFAULT_MAX_LIFT_M,
             terminal_min_level_m: 0.5,
             min_spacing_m: 0.0,
             base_level_m: None,
@@ -203,10 +226,11 @@ impl Default for OptimiseSettings {
             seam_heading_tol_deg: DEFAULT_SEAM_HEADING_TOL_DEG,
             weir_straight_m: None,
             min_straight_m: 0.0,
+            lock_straight_m: None,
+            lock_search_m: DEFAULT_LOCK_SEARCH_M,
+            straight_tol_m: DEFAULT_STRAIGHT_TOL_M,
             cell_m: 2.0,
             check_chord_m: None,
-            method: "lattice".into(),
-            windows: super::optimise_windows::WindowSettings::default(),
         }
     }
 }
@@ -215,7 +239,6 @@ impl OptimiseSettings {
     /// The settings as the stage writes them into the document.
     pub fn to_value(&self) -> Value {
         let mut v = json!({
-            "site_step_m": self.site_step_m,
             "candidate_sites_m": self.candidate_sites_m,
             "lifts_m": self.lifts_m,
             "terminal_min_level_m": self.terminal_min_level_m,
@@ -247,6 +270,9 @@ impl OptimiseSettings {
         // change makes the optimise stage stale.
         if self.length_weight != 0.0 {
             v["length_weight"] = json!(self.length_weight);
+        }
+        if self.max_lift_m != DEFAULT_MAX_LIFT_M {
+            v["max_lift_m"] = json!(self.max_lift_m);
         }
         if self.land_weight != 0.0 {
             v["land_weight"] = json!(self.land_weight);
@@ -299,11 +325,22 @@ impl OptimiseSettings {
         if self.min_straight_m != 0.0 {
             v["min_straight_m"] = json!(self.min_straight_m);
         }
-        // The method (OPT-5), and the window optimiser's settings with it, only when it is not the
-        // pool lattice: a design that never chose it hashes as before.
-        if self.method != "lattice" {
-            v["method"] = json!(self.method);
-            v["windows"] = self.windows.to_value();
+        // The line-up of the locks and weirs (spec 0050): only when not the default, so a design
+        // that never set them hashes as before.
+        if let Some(l) = self.lock_straight_m {
+            v["lock_straight_m"] = json!(l);
+        }
+        for (k, x, d) in [
+            ("lock_search_m", self.lock_search_m, DEFAULT_LOCK_SEARCH_M),
+            (
+                "straight_tol_m",
+                self.straight_tol_m,
+                DEFAULT_STRAIGHT_TOL_M,
+            ),
+        ] {
+            if x != d {
+                v[k] = json!(x);
+            }
         }
         v
     }
@@ -338,7 +375,25 @@ impl OptimiseSettings {
         };
         for (k, v) in o {
             match k.as_str() {
-                "site_step_m" => out.site_step_m = f(k)?,
+                "site_step_m" => {
+                    return Err(DesignError::Input(
+                        "the setting `site_step_m` is gone (spec 0029): OWD no longer makes weir \
+                         sites. Give the engineer's weir sites with `owd import --weir-sites FILE`; \
+                         with none, the optimise stage chooses no weirs"
+                            .into(),
+                    ));
+                }
+                "max_lift_m" => {
+                    let m = f(k)?;
+                    if !(m.is_finite() && m > 0.0) {
+                        return Err(DesignError::Input(
+                            "the setting `max_lift_m` must be a number of metres > 0 (the largest \
+                             lift of a weir)"
+                                .into(),
+                        ));
+                    }
+                    out.max_lift_m = m;
+                }
                 "candidate_sites_m" => {
                     out.candidate_sites_m = match v {
                         Value::Null => None,
@@ -518,6 +573,26 @@ impl OptimiseSettings {
                         )?),
                     }
                 }
+                "lock_straight_m" => {
+                    out.lock_straight_m = match v {
+                        Value::Null => None,
+                        _ => Some(length(
+                            v,
+                            k,
+                            "the straight a lock needs; null takes `weir_straight_m`",
+                        )?),
+                    }
+                }
+                "lock_search_m" => {
+                    out.lock_search_m =
+                        length(v, k, "how far from its site a lock is searched for")?
+                }
+                "straight_tol_m" => {
+                    out.straight_tol_m =
+                        length(v, k, "how far a lock's straight may leave its chord")?
+                }
+                // Removed by spec 0050 amendment A1: refused by name, never quietly ignored.
+                "cut_search_m" => return Err(DesignError::Input(CUT_SEARCH_GONE.into())),
                 "weir_straight_m" => {
                     out.weir_straight_m = match v {
                         Value::Null => None,
@@ -544,25 +619,26 @@ impl OptimiseSettings {
                 }
                 "cell_m" => out.cell_m = f(k)?,
                 "check_chord_m" => out.check_chord_m = maybe(k)?,
-                "method" => {
-                    out.method = match v.as_str() {
-                        Some(m @ ("lattice" | "windows")) => m.to_string(),
-                        _ => {
-                            return Err(DesignError::Input(
-                                "the setting `method` must be `lattice` (the weir cascade and the \
-                                 pool lattice) or `windows` (the window optimiser)"
-                                    .into(),
-                            ));
-                        }
-                    }
+                // The stage is always the weir cascade and the pool lattice (spec 0034): `lattice`
+                // is taken and not kept; the window optimiser is the refine stage.
+                "method" if *v == "lattice" => {}
+                "method" | "windows" => {
+                    return Err(DesignError::Input(super::refine::USE_REFINE.into()));
                 }
-                "windows" => out.windows = out.windows.apply(v)?,
                 other => {
                     return Err(DesignError::Input(format!(
                         "the optimise stage has no setting `{other}`"
                     )));
                 }
             }
+        }
+        // The largest lift (spec 0029): a lift on the menu above it is refused before the search.
+        if let Some(l) = out.lifts_m.iter().find(|l| **l > out.max_lift_m) {
+            return Err(DesignError::Input(format!(
+                "the lift {l} m on the lift menu (`lifts_m`) is above the largest lift `max_lift_m` \
+                 {} m: take it off the menu, or raise `max_lift_m`",
+                out.max_lift_m
+            )));
         }
         Ok(out)
     }
@@ -596,10 +672,79 @@ fn refuse(m: String) -> DesignError {
     DesignError::Input(m)
 }
 
+/// The weir sites one run of the search goes through, on the baseline's chainage.
+struct SitePlan {
+    chainage_m: Vec<f64>,
+    ids: Vec<String>,
+    fixed: Vec<bool>,
+    /// River chainage from the mouth of each site.
+    river_m: Vec<f64>,
+    /// The engineer's sites (`inputs.weir_sites`), not the setting's chainages.
+    engineer: bool,
+}
+
+impl SitePlan {
+    /// How many sites were given, of each use, and how many hold a weir.
+    fn summary(&self, used: usize) -> Value {
+        let fixed = self.fixed.iter().filter(|f| **f).count();
+        json!({
+            "given": self.ids.len(),
+            "fixed": fixed,
+            "candidate": self.ids.len() - fixed,
+            "used": used,
+        })
+    }
+}
+
 impl Session {
+    /// The weir sites the search goes through: the setting's chainages (`candidate_sites_m`, all
+    /// candidates), else the engineer's sites put on the baseline. `None`: no sites, no search.
+    fn site_plan(&self, typed: &OptimiseSettings) -> Result<Option<SitePlan>, DesignError> {
+        let given = self.weir_sites();
+        match &typed.candidate_sites_m {
+            Some(_) if !given.is_empty() => Err(DesignError::Input(
+                "the design has weir sites from the engineer (`inputs.weir_sites`) and the setting \
+                 `candidate_sites_m` too: give the sites one way"
+                    .into(),
+            )),
+            Some(list) if !list.is_empty() => Ok(Some(SitePlan {
+                chainage_m: list.clone(),
+                ids: (1..=list.len()).map(|i| format!("S{i}")).collect(),
+                fixed: vec![false; list.len()],
+                river_m: list.clone(),
+                engineer: false,
+            })),
+            _ if given.is_empty() => Ok(None),
+            _ => {
+                let baseline: Vec<Pt> = match super::design_line::alignment_line_of(&self.doc) {
+                    Some(l) => l.line.0,
+                    None => self.base_line()?,
+                };
+                let centre = self.river_centreline()?;
+                let on_baseline = |c: f64| {
+                    let p = linear::interpolate(&centre, c).unwrap_or([f64::NAN; 2]);
+                    linear::project(&baseline, p)
+                };
+                Ok(Some(SitePlan {
+                    chainage_m: given.iter().map(|s| on_baseline(s.chainage_m)).collect(),
+                    ids: given.iter().map(|s| s.id.clone()).collect(),
+                    fixed: given
+                        .iter()
+                        .map(|s| s.site_use == super::weir_sites::SiteUse::Fixed)
+                        .collect(),
+                    river_m: given.iter().map(|s| s.chainage_m).collect(),
+                    engineer: true,
+                }))
+            }
+        }
+    }
+
     /// The optimise settings: the defaults, then the document's, then `overrides`. A key the stage
     /// does not know, in the document or from the caller, is refused by name.
-    fn optimise_settings(&self, overrides: &Value) -> Result<OptimiseSettings, DesignError> {
+    pub(super) fn optimise_settings(
+        &self,
+        overrides: &Value,
+    ) -> Result<OptimiseSettings, DesignError> {
         OptimiseSettings::default()
             .apply(&self.doc["stages"]["optimise"]["settings"])?
             .apply(overrides)
@@ -664,18 +809,6 @@ impl Session {
         let _ = owd_core::types::grid::take_grid_read();
 
         let typed = self.optimise_settings(overrides)?;
-        // The window optimiser (OPT-5): no cascade, the alignment's line redesigned window by window.
-        if typed.method == super::optimise_windows::WINDOWS {
-            if typed.flood_on() {
-                return Err(DesignError::Input(
-                    "the flood cost, the bank limit and the flood report belong to the weir \
-                     cascade, which the window method does not run: use `method` `lattice` for \
-                     them"
-                        .into(),
-                ));
-            }
-            return self.run_optimise_windows(&typed, terrain);
-        }
         // Flooded land and bank-full are read from the ground levels. With no DEM the stage runs on
         // plan area and chooses no weirs, so there is no pool to price or to limit: a flood cost, a
         // limit above bank-full or the flood report is refused, never dropped.
@@ -696,12 +829,23 @@ impl Session {
                  cost and the building cost at 0, no limit and no flood report."
             )));
         }
+        // The weir sites the search goes through (spec 0029): the engineer's, or the setting's
+        // chainages. None: no weir search, no weirs, and the water level stays the inputs'.
+        let site_plan = self.site_plan(&typed)?;
         // A building cost with no buildings to count is refused here, before any work (BLD-1).
         let stage_buildings = if typed.flood_on() {
             self.stage_buildings(typed.building_cost)?
         } else {
             None
         };
+        if !plan_area && site_plan.is_none() && typed.flood_on() {
+            return Err(DesignError::Input(
+                "the flood cost, the bank limit, the building cost and the flood report price the \
+                 pools the weir search makes, and with no weir sites there is no weir search. Give \
+                 the weir sites (`owd import --weir-sites FILE`), or run with them off."
+                    .into(),
+            ));
+        }
         let settings = typed.to_value();
         let size = self.channel_size()?;
         let (depth, r_min) = (size.design_depth_m, size.min_bend_radius_m);
@@ -732,7 +876,7 @@ impl Session {
         let mut flood_warnings: Vec<String> = Vec::new();
         let mut flood_report: Option<Value> = None;
         let (terrain, base_level, pools, cascade): (TerrainSampler, Option<f64>, Vec<_>, Value) =
-            if let Some(terrain) = terrain {
+            if let (Some(terrain), Some(plan)) = (terrain, &site_plan) {
                 // The water level below the first weir: a setting, else the document's profile at the start
                 // of the baseline (the profile of the inputs; the stage's own pool levels come after).
                 let centre = self.river_centreline()?;
@@ -746,28 +890,15 @@ impl Session {
                     }
                 };
 
-                // The cascade search.
-                let sites: Vec<f64> = match &settings["candidate_sites_m"] {
-                    Value::Null => {
-                        let step = num(&settings, "site_step_m")?;
-                        if !(step.is_finite() && step > 0.0) {
-                            return Err(DesignError::Input(
-                                "the setting `site_step_m` must be a positive number".into(),
-                            ));
-                        }
-                        (1..)
-                            .map(|k| k as f64 * step)
-                            .take_while(|c| *c < length)
-                            .collect()
-                    }
-                    _ => nums(&settings, "candidate_sites_m")?,
-                };
+                // The cascade search, through the given sites only.
                 let mut cfg = CascadeConfig::new(
-                    sites,
+                    plan.chainage_m.clone(),
                     nums(&settings, "lifts_m")?,
                     length,
                     num(&settings, "terminal_min_level_m")?,
                 );
+                cfg.site_ids = Some(plan.ids.clone());
+                cfg.site_fixed = Some(plan.fixed.clone());
                 cfg.base_level_m = base_level;
                 cfg.min_spacing_m = num(&settings, "min_spacing_m")?;
                 cfg.k_best = typed.k_best;
@@ -989,17 +1120,40 @@ impl Session {
                     }
                     report
                 });
-                let cascade = json!({
+                let mut cascade = json!({
                     "total_cost": best.total_cost,
                     "reach_cost": best.reach_cost(),
                     "structure_cost": best.structure_cost(),
-                    "weirs": best.weirs.iter().map(|w| json!({
-                        "site_id": w.site_id, "chainage_m": w.chainage_m,
-                        "pool_level_m": w.pool_level_m, "lift_m": w.lift_m,
-                        "structure_cost": w.structure_cost,
-                    })).collect::<Vec<_>>(),
+                    "weirs": best.weirs.iter().map(|w| {
+                        let mut v = json!({
+                            "site_id": w.site_id, "chainage_m": w.chainage_m,
+                            "pool_level_m": w.pool_level_m, "lift_m": w.lift_m,
+                            "structure_cost": w.structure_cost,
+                        });
+                        // The engineer's site: its use and river chainage beside the weir.
+                        if let Some(i) = plan.engineer.then(|| plan.ids.iter().position(|id| *id == w.site_id)).flatten() {
+                            v["use"] = json!(if plan.fixed[i] { "fixed" } else { "candidate" });
+                            v["river_chainage_m"] = json!(plan.river_m[i]);
+                        }
+                        v
+                    }).collect::<Vec<_>>(),
                 });
+                if plan.engineer {
+                    cascade["sites"] = plan.summary(best.weirs.len());
+                }
                 (terrain, Some(base_level), pools, cascade)
+            } else if let Some(terrain) = terrain {
+                // No weir sites (spec 0029): no weir search, no weirs; the water stays the inputs'.
+                (
+                    terrain,
+                    None,
+                    Vec::new(),
+                    json!({
+                        "total_cost": null, "reach_cost": null, "structure_cost": null,
+                        "weirs": [], "note": NO_SITES_NOTE,
+                        "sites": {"given": 0, "fixed": 0, "candidate": 0, "used": 0},
+                    }),
+                )
             } else {
                 // No weirs are chosen and no pool level is set: the water stays the inputs'.
                 (
@@ -1013,6 +1167,15 @@ impl Session {
         // stretch (cut into pieces like any long pool) at a water level of 0, which no cost reads.
         let stretches: Vec<(f64, f64, f64)> = if plan_area {
             vec![(0.0, length, 0.0)]
+        } else if pools.is_empty() {
+            // No weir sites: the whole line as one stretch, at the inputs' water level halfway along
+            // it. The lattice reads one level a stretch; the stages after it read the inputs' level.
+            let profile = self
+                .input_water_profile()
+                .ok_or_else(|| self.needs_water_profile(Stage::Optimise))?;
+            let centre = self.river_centreline()?;
+            let mid = self.water_level_along(&profile, &baseline, &centre)(length / 2.0);
+            vec![(0.0, length, mid)]
         } else {
             pools.clone()
         };
@@ -1125,6 +1288,15 @@ impl Session {
             })).collect::<Vec<_>>(),
             "self_crossing_m": out.self_crossing_m,
         });
+        // A pool whose cost leaves out line on unknown ground says how long it is. When every
+        // metre is costed, nothing is added.
+        if let Some(ps) = details["pools"].as_array_mut() {
+            for (d, p) in ps.iter_mut().zip(&out.pools) {
+                if p.result.cost_unknown_m > 0.0 {
+                    d["cost_unknown_m"] = json!(p.result.cost_unknown_m);
+                }
+            }
+        }
         // With a length weight on, the details say so, and give each pool's line length and its
         // part of the cost, so the cut part (cost - length_cost) can be read apart. Off, nothing is
         // added: the details are the same as before the setting existed.
@@ -1231,6 +1403,31 @@ impl Session {
         // its line reports what its footprint enters and fails `no_go_clear` when it enters a no-go
         // area or hard-exclusion ground, as every design line does (ticket 13).
         self.mark_optimised_constraints(&mut refined)?;
+        // The lock and the weir of each chosen site lined up with the channel (spec 0050): the
+        // design line's level steps at the lock, the river's at the weir. No level moves.
+        let mut profile_points = self.pool_profile(&baseline, &pools)?;
+        let lock_straight_m = typed.lock_straight_m.unwrap_or(lattice.weir_straight_m);
+        let lineup = self.line_up_weirs(
+            refined.cut_offs.as_deref(),
+            &cascade,
+            &profile_points,
+            &refined.line.0,
+            &typed,
+            lock_straight_m,
+        )?;
+        if let Some(l) = &lineup {
+            set_lineup_checks(&mut refined, l);
+            let triples: Vec<(f64, f64, f64)> = profile_points
+                .chunks(2)
+                .filter(|c| c.len() == 2)
+                .map(|c| (c[0][0], c[1][0], c[0][1]))
+                .collect();
+            profile_points = l
+                .river_pools(&triples)
+                .into_iter()
+                .flat_map(|(a, b, level)| [[a, level], [b, level]])
+                .collect();
+        }
         // The design line's own sanity check, one warning for each pool (or piece) whose search
         // hit its limit (issue #559), and one for each pool join that does not hold R_min (issue #6).
         if let Some(w) = refined.sanity["warnings"].as_array_mut() {
@@ -1280,13 +1477,25 @@ impl Session {
             for p in out.looped_pools() {
                 w.push(json!(looped_warning(p)));
             }
+            // A used pool whose line runs on unknown ground: its cost leaves those metres out.
+            for p in out
+                .pools
+                .iter()
+                .filter(|p| p.used && p.result.cost_unknown_m > 0.0)
+            {
+                w.push(json!(unknown_cost_warning(p)));
+            }
             // A pool whose flooded land runs to the edge of the flood grid: its area is a lower bound.
             for f in &flood_warnings {
                 w.push(json!(f));
             }
+            // A site whose lock has no straight or whose weir does not reach both banks (spec
+            // 0050): named, never moved.
+            if let Some(l) = &lineup {
+                push_lineup_warnings(w, l);
+            }
         }
 
-        let profile_points = self.pool_profile(&baseline, &pools)?;
         let st = &mut self.doc["stages"]["optimise"];
         st["settings"] = settings;
         st["results"] = json!({
@@ -1297,6 +1506,9 @@ impl Session {
             "cascade": cascade,
             "design_line": refined,
         });
+        if let Some(l) = &lineup {
+            st["results"]["lineup"] = json!(l);
+        }
         // With the flood terms on, the cascade says what each pool floods; off, nothing is added.
         if let Some(f) = flood_report {
             st["results"]["cascade"]["flood"] = f;
@@ -1313,6 +1525,106 @@ impl Session {
 }
 
 impl Session {
+    /// The chosen weirs of `cascade` lined up on `line` (spec 0050). `profile` is the pools on
+    /// river chainage, two points each. `None` with no weir, or when the pools do not match the
+    /// weirs.
+    fn line_up_weirs(
+        &self,
+        cut_offs: Option<&[super::design_line::CutOff]>,
+        cascade: &Value,
+        profile: &[[f64; 2]],
+        line: &[Pt],
+        typed: &OptimiseSettings,
+        lock_straight_m: f64,
+    ) -> Result<Option<Lineup>, DesignError> {
+        let Some(chosen) = cascade["weirs"].as_array().filter(|w| !w.is_empty()) else {
+            return Ok(None);
+        };
+        if profile.len() != 2 * (chosen.len() + 1) {
+            return Ok(None);
+        }
+        let weirs: Vec<WeirAt> = chosen
+            .iter()
+            .enumerate()
+            .map(|(i, w)| WeirAt {
+                number: i + 1,
+                site_id: w["site_id"].as_str().map(str::to_string),
+                // The engineer's site's river chainage; else where the pools meet on the river.
+                river_m: w["river_chainage_m"]
+                    .as_f64()
+                    .unwrap_or(profile[2 * i + 1][0]),
+            })
+            .collect();
+        let centre = self.river_centreline()?;
+        let polygons = self.river_polygons().unwrap_or_default();
+        Ok(Some(line_up(&LineupIn {
+            line,
+            centre: &centre,
+            polygons: &polygons,
+            weirs: &weirs,
+            settings: LineupSettings {
+                lock_straight_m,
+                lock_search_m: typed.lock_search_m,
+                straight_tol_m: typed.straight_tol_m,
+            },
+            cut_offs,
+        })))
+    }
+
+    /// Line up the optimise stage's chosen weirs on `line` (spec 0050), with its pools, and put
+    /// the line-up's checks and warnings on the line. The refine stage lines up its own line so,
+    /// by the same rules. `None` with no weir.
+    pub(super) fn line_up_stored_weirs(
+        &self,
+        line: &mut super::design_line::DesignLine,
+        typed: &OptimiseSettings,
+        lock_straight_m: f64,
+    ) -> Result<Option<Lineup>, DesignError> {
+        let opt = &self.doc["stages"]["optimise"]["results"];
+        let baseline: Vec<Pt> = opt["baseline"]["coordinates"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| Some([p[0].as_f64()?, p[1].as_f64()?]))
+            .collect();
+        let pools: Vec<(f64, f64, f64)> = opt["pools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| Some((p[0].as_f64()?, p[1].as_f64()?, p[2].as_f64()?)))
+            .collect();
+        let profile = self.pool_profile(&baseline, &pools)?;
+        let lineup = self.line_up_weirs(
+            line.cut_offs.as_deref(),
+            &opt["cascade"],
+            &profile,
+            &line.line.0,
+            typed,
+            lock_straight_m,
+        )?;
+        if let Some(l) = &lineup {
+            set_lineup_checks(line, l);
+            if let Some(w) = line.sanity["warnings"].as_array_mut() {
+                push_lineup_warnings(w, l);
+            }
+        }
+        Ok(lineup)
+    }
+
+    /// The stored line-up (spec 0050) of the design line the later stages read, when it was made
+    /// on `line_length_m` of design line: the refine stage's while it is switched on and fresh
+    /// (spec 0034), else the optimise stage's. `None` before it, or for another line.
+    pub fn stored_lineup(&self, line_length_m: f64) -> Option<Lineup> {
+        let stage = if self.refine_enabled() && self.refine_status() == StageStatus::Fresh {
+            super::refine::STAGE
+        } else {
+            "optimise"
+        };
+        let v = &self.doc["stages"][stage]["results"]["lineup"];
+        let l: Lineup = serde_json::from_value(v.clone()).ok()?;
+        ((l.line_length_m - line_length_m).abs() < 1e-6).then_some(l)
+    }
+
     /// Mark what an optimised line's footprint enters (the no-go areas, hard-exclusion ground), as
     /// every design line does (ticket 13). Nothing when the design has no constraints.
     pub(super) fn mark_optimised_constraints(
@@ -1348,6 +1660,27 @@ impl Session {
             super::design_line::mark_constraints(refined, &self.channel_size()?, &c, m.as_ref());
         }
         Ok(())
+    }
+}
+
+/// The line-up's checks `lock_on_straight` and `weir_in_river` on `line` (spec 0050).
+fn set_lineup_checks(line: &mut super::design_line::DesignLine, l: &Lineup) {
+    let checks = l.checks();
+    line.checks["lock_on_straight"] = checks["lock_on_straight"].clone();
+    line.checks["weir_in_river"] = checks["weir_in_river"].clone();
+}
+
+/// One warning for each site whose lock has no straight or whose weir does not reach both banks
+/// (spec 0050): named, never moved.
+fn push_lineup_warnings(warnings: &mut Vec<Value>, l: &Lineup) {
+    for p in &l.weirs {
+        if let Some(why) = p.warning() {
+            let site = p
+                .site_id
+                .as_deref()
+                .map_or(String::new(), |id| format!(" ({id})"));
+            warnings.push(json!(format!("weir {}{site}: {why}", p.number)));
+        }
     }
 }
 
@@ -1500,6 +1833,16 @@ fn looped_warning(p: &owd_core::optimise::lattice::PoolAlignment) -> String {
     )
 }
 
+/// The sanity warning for a pool whose line runs on unknown ground (a hole in the ground model, or a
+/// gate's last piece): the pool's cost holds 0 for those metres.
+fn unknown_cost_warning(p: &owd_core::optimise::lattice::PoolAlignment) -> String {
+    format!(
+        "{}: {:.0} m of its line lie on unknown ground, so its cost leaves them out",
+        pool_name(p),
+        p.result.cost_unknown_m
+    )
+}
+
 /// The sanity warning for a pool whose search closed only on an end moved along the baseline.
 fn moved_warning(p: &owd_core::optimise::lattice::PoolAlignment) -> String {
     let from = p.end_moved_from_m.unwrap_or(p.end_m);
@@ -1623,6 +1966,14 @@ mod tests {
             "the pool from 0 m to 100 m keeps the baseline: its search could not end on the pool's \
              end pose, even with the end moved, and its line would have joined the next piece \
              7.3 m and 14.0° off, breaking R_min or crossing itself"
+        );
+
+        // Label: property (a pool whose line runs on unknown ground says how long it is).
+        p.result.cost_unknown_m = 12.4;
+        assert_eq!(
+            unknown_cost_warning(&p),
+            "the pool from 0 m to 100 m: 12 m of its line lie on unknown ground, so its cost \
+             leaves them out"
         );
     }
 }

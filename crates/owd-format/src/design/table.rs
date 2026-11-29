@@ -179,8 +179,11 @@ mod tests {
                 .join("../../examples/synthetic-river.owd"),
         )
         .unwrap();
-        // A 0.4 file: its first rolling-circle option opens as the one design line.
-        let mut doc: Value = serde_json::from_str(&text).unwrap();
+        // The fixture is made as a 0.4 file, whose first rolling-circle option the old reader
+        // moves to the one design line; the result is opened as a one-option 0.6 file.
+        let file: Value = serde_json::from_str(&text).unwrap();
+        let parts = super::super::options::read_file(&file).unwrap();
+        let mut doc = super::super::options::view(&parts.shared, &parts.options[0].data).unwrap();
         doc["format_version"] = json!("0.4");
         doc["options"] = options;
         if doc["options"].as_array().is_some_and(Vec::is_empty) {
@@ -191,7 +194,12 @@ mod tests {
                 doc["stages"][st]["depends_on"] = Value::Null;
             }
         }
-        Session::open(&doc.to_string()).unwrap()
+        super::super::migrate::from_0_4(&mut doc, &[]);
+        let (shared, data) = super::super::options::split(&doc).unwrap();
+        let o =
+            super::super::options::DesignOption::new("opt-1", "Option 1", "#b8432d", data).unwrap();
+        let f = super::super::options::file(&shared, &[o], "opt-1", None).unwrap();
+        Session::open(&f.to_string()).unwrap()
     }
 
     fn option(id: &str, ok: bool, measured: f64) -> Value {

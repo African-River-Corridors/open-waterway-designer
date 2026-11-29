@@ -10,6 +10,8 @@ use owd_shell::state::AppState;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+mod common;
+
 const UTM30: &str = r#""crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 
 fn design() -> String {
@@ -75,7 +77,7 @@ fn both(name: &str, names: &[&str]) -> (Result<Value, String>, Result<Value, Str
     let from_shell = shell
         .set_no_go(&no_go(names).to_string())
         .and_then(|()| shell.set_cut_rate_multiplier(&weights, raster()))
-        .map(|()| serde_json::from_str(&shell.save_text_for(&doc)).unwrap());
+        .map(|()| common::view_of(&shell.save_text_for(&doc)));
 
     let flags = ConstraintFlags {
         no_go: Some(areas.to_string_lossy().into_owned()),
@@ -83,7 +85,7 @@ fn both(name: &str, names: &[&str]) -> (Result<Value, String>, Result<Value, Str
         ..Default::default()
     };
     let from_cli = constraints(&doc.to_string_lossy(), &flags, &None, true)
-        .map(|()| serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap())
+        .map(|()| common::read_view(&doc))
         .map_err(|f| f.message);
     (from_cli, from_shell)
 }

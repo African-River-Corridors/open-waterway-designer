@@ -70,6 +70,14 @@ describe("lineOnScreen", () => {
   it("is null when there is no line", () => {
     assert.equal(lineOnScreen(doc(null, null), stages("alignment:not_run", "optimise:not_run"), null), null);
   });
+  it("names the refined line while step 4b is on and up to date (spec 0034), else step 4's", () => {
+    const d = { stages: { ...doc(line, { design_line: line }).stages, refine: { settings: { enabled: true }, results: { design_line: { id: "w" } } } } };
+    const st = stages("alignment:fresh", "optimise:fresh");
+    assert.equal(lineOnScreen(d, st, "Window optimiser", "fresh"), "Window optimiser (from Refine the line)");
+    assert.equal(lineOnScreen(d, st, "Pool lattice", "stale"), "Pool lattice (from Optimise)");
+    const off = { stages: { ...d.stages, refine: { ...d.stages.refine, settings: { enabled: false } } } };
+    assert.equal(lineOnScreen(off, st, "Pool lattice", "fresh"), "Pool lattice (from Optimise)");
+  });
   it("uses the line id when the table has no name yet", () => {
     assert.equal(lineOnScreen(doc(line, null), stages("alignment:fresh"), null), "x (from Alignment)");
   });

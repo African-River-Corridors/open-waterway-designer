@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ATTRIBUTION, BASEMAP_TILES } from "../src/lib/basemap.ts";
 import {
-  DEFAULT_IMAGERY, ESRI_FAILED, ESRI_MIN_ZOOM, ESRI_POWERED, ESRI_TILES, esriAttribution, layerFor, loadImagery, maskKey, parse, saveImagery, serialise, usable, validTileUrl,
+  CUSTOM_FAILED, DEFAULT_IMAGERY, ESRI_FAILED, ESRI_MIN_ZOOM, ESRI_POWERED, ESRI_TILES, esriAttribution, layerFor, loadImagery, maskKey, parse, saveImagery, serialise, usable, validTileUrl,
 } from "../src/lib/imagery.ts";
 
 const FAKE = "FAKE-KEY-not-real-abcd1234";
@@ -86,5 +86,19 @@ describe("custom tiles", () => {
 describe("messages", () => {
   it("say what to do and never hold a key", () => {
     assert.equal(ESRI_FAILED, "Esri imagery could not load: check your key (it needs the basemap privilege) or choose another imagery source");
+    assert.equal(CUSTOM_FAILED, "The custom imagery could not load: check the tile address or choose another imagery source");
+    // A key in use and saved does not reach either message: each is fixed text, with no place to
+    // fill in, so neither the key nor its masked end can appear.
+    const store = new Map();
+    globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+    saveImagery({ ...DEFAULT_IMAGERY, source: "esri", esriKey: FAKE });
+    layerFor(loadImagery());
+    for (const m of [ESRI_FAILED, CUSTOM_FAILED]) {
+      assert.equal(typeof m, "string", "a message is text, not built from the settings");
+      assert.ok(!/[{}$]/.test(m), `no place to fill in: ${m}`);
+      assert.ok(!m.includes(FAKE) && !m.includes(maskKey(FAKE)) && !m.includes("1234"), m);
+      assert.ok(m.includes("check") && m.endsWith("choose another imagery source"), m);
+    }
+    delete globalThis.localStorage;
   });
 });

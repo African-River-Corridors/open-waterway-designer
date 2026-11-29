@@ -8,6 +8,8 @@ use owd_shell::state::AppState;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
+mod common;
+
 fn example() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/web/river-example.owd")
 }
@@ -58,7 +60,7 @@ fn the_shell_and_the_cli_give_the_same_centreline_option() {
         false,
     )
     .unwrap_or_else(|f| panic!("the CLI: {}", f.message));
-    let written: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    let written: Value = common::read_view(&out);
     let from_cli = centreline_option(&written);
     std::fs::remove_dir_all(&dir).ok();
 

@@ -13,6 +13,8 @@ use owd_format::types::TerrainSampler;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+mod common;
+
 fn web() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/web")
 }
@@ -48,7 +50,7 @@ fn draw(o: &DrawOptions) -> Vec<Sheet> {
 /// The stored stretches of the example's option.
 fn stored() -> Vec<Value> {
     let (text, _) = example();
-    let doc: Value = serde_json::from_str(&text).unwrap();
+    let doc: Value = common::view_of(&text);
     doc["stages"]["volumes"]["results"]["screening"]["constraint_stretches"]
         .as_array()
         .unwrap()

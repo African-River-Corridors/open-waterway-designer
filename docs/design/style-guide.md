@@ -188,7 +188,10 @@ All fonts are SIL OFL 1.1 and bundled as woff2 (subset to Latin) in `app/src/fon
 - **Option table:** a hatched swatch per option, the name, tabular numbers, and a status chip. The
   selected row has `--accent-soft` ground and a 3 px ink rule at its left.
 - **Checks:** a status chip, the value against its limit, and the source on a second line in `--ink-3`.
-- **Map legend:** a surface box with an ink border at the top right: "OPTIONS", then each swatch and name.
+- **Map legend (spec 0032):** a small surface box with an ink border, opened by the Legend button under
+  the Layers button, moved by its title bar. It lists only the ticked layers drawn in the view, in the
+  Layers list's order: each symbol as the map draws it, on a hillshade chip, and a short plain name.
+  Graded layers show a colour scale with its ends in metres.
 - **Map markers:** a tight bend is a cream disc with an ink rim and a ✕ in `--fail`, with a cream label
   ("✕ R 610 m < R min 800 m"). The station is plate ink in a cream ring.
 - **Plots:** ink lines on surface; design low water dashed; the option's channel in its own colour,

@@ -351,8 +351,20 @@ fn s14_an_empty_band_places_seams_and_says_so() {
             .iter()
             .any(|w| w.contains("no seam in the band"))
     );
+    // Forced or not, the seams keep the window lengths: every stretch between two seams is between
+    // the least and the most window length, and there is one window to each stretch.
+    for s in out.seams.windows(2) {
+        let gap = s[1].at_m - s[0].at_m;
+        assert!(
+            gap >= cfg.window_min_m - 1e-6 && gap <= cfg.window_max_m + 1e-6,
+            "{gap} m between seams at {} and {}",
+            s[0].at_m,
+            s[1].at_m
+        );
+    }
+    assert_eq!(out.windows.len(), out.seams.len() - 1, "{:?}", out.windows);
     for w in &out.windows {
-        assert!(w.end_m - w.start_m >= cfg.window_min_m - 1e-6 || w.end_m - w.start_m > 0.0);
+        assert!(w.end_m > w.start_m, "{w:?}");
     }
 }
 

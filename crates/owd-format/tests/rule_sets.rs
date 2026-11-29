@@ -34,7 +34,7 @@ fn a_new_design_opens_with_pianc_wg141_quality_c_all_marked_default() {
             .unwrap();
         assert_eq!(x["hash"], set.hash.as_str());
     }
-    assert_eq!(s.document()["format_version"], "0.5");
+    assert_eq!(s.document()["format_version"], "0.6");
     assert!(s.validate().is_empty(), "{:?}", s.validate());
     // Nothing to size until a vessel is chosen, and `run` does not try.
     let mut s = s;
@@ -131,8 +131,8 @@ fn a_version_2_file_is_refused_with_a_message_to_rebuild() {
         let e = Session::open(&doc.to_string()).unwrap_err();
         let m = e.to_string();
         assert!(matches!(e, DesignError::Input(_)), "{m}");
-        assert!(m.contains(&format!("version {v}")), "{m}");
-        assert!(m.contains("Rebuild the design"), "{m}");
+        assert!(m.contains(&format!("format {v}")), "{m}");
+        assert!(m.contains("rebuild the design"), "{m}");
     }
 }
 

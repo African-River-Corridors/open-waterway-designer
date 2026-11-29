@@ -43,6 +43,13 @@ pub fn failed_checks(option: &Value) -> Vec<&'static str> {
     if c["no_go_clear"]["ok"].as_bool() == Some(false) {
         failed.push("no_go_clear");
     }
+    // The lock and the weir lined up with the channel (spec 0050).
+    if c["lock_on_straight"]["ok"].as_bool() == Some(false) {
+        failed.push("lock_on_straight");
+    }
+    if c["weir_in_river"]["ok"].as_bool() == Some(false) {
+        failed.push("weir_in_river");
+    }
     failed
 }
 

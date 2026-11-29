@@ -59,21 +59,27 @@ export function roundedFall(fall: string): string {
 export const FALL_HELP =
   "Positive: the water level drops as chainage grows. Negative: it rises as chainage grows (a river that falls towards its mouth, with the mouth set at chainage 0, shows a negative number).";
 
-/** The design line the screen draws, named with the stage that made it: the optimise stage's refined
- * line while that stage is fresh, else the alignment's own (the engine's one rule, as the table and
- * the map use it). `tableName` is the name the table gives the line. Null: no line yet. */
+/** The design line the screen draws, named with the stage that made it: step 4b's refined line while it
+ * is switched on and fresh (spec 0034), else the optimise stage's line while that stage is fresh, else
+ * the alignment's own (the engine's one rule, as the table and the map use it). `tableName` is the name
+ * the table gives the line; `refineStatus` the refine stage's status. Null: no line yet. */
 export function lineOnScreen(
-  doc: { stages: { alignment: { results: unknown }; optimise: { results: unknown } } } | null | undefined,
+  doc: { stages: { alignment: { results: unknown }; optimise: { results: unknown }; refine?: { settings: { enabled?: boolean } | null; results: unknown } } } | null | undefined,
   stages: { name: string; status: string }[] | undefined,
   tableName: string | null | undefined,
+  refineStatus?: string,
 ): string | null {
   if (!doc) return null;
   const isObj = (x: unknown): x is { id?: string } => typeof x === "object" && x !== null;
+  const windows = (doc.stages.refine?.results as { design_line?: unknown } | null | undefined)?.design_line;
   const refined = (doc.stages.optimise.results as { design_line?: unknown } | null)?.design_line;
   const optimiseFresh = (stages ?? []).some((s) => s.name === "optimise" && s.status === "fresh");
   let line: { id?: string } | null = null;
   let stage = "";
-  if (isObj(refined) && optimiseFresh) {
+  if (isObj(windows) && doc.stages.refine?.settings?.enabled === true && refineStatus === "fresh") {
+    line = windows;
+    stage = "Refine the line";
+  } else if (isObj(refined) && optimiseFresh) {
     line = refined;
     stage = "Optimise";
   } else if (isObj(doc.stages.alignment.results)) {
@@ -88,3 +94,12 @@ export function lineOnScreen(
 export function demNotLoaded(warnings: string[] | undefined): boolean {
   return (warnings ?? []).some((w) => /^the DEM `.+` is missing:/.test(w));
 }
+
+/** The display name of each stage (step); the stage names and their order come from the session. */
+export const STAGE_LABEL: Record<string, string> = {
+  sizing: "Sizing",
+  alignment: "Alignment",
+  optimise: "Optimise",
+  refine: "Refine the line",
+  volumes: "Volumes",
+};

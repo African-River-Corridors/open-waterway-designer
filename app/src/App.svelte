@@ -2,12 +2,14 @@
   import { onMount, tick, untrack } from "svelte";
   import * as api from "./lib/api";
   import type { ChannelView } from "./lib/channel";
-  import type { Choices, CrossSection as CrossSectionData, CustomFields, FitsSelection, FloodSetting, Hillshade, InputRole, LongSection as LongSectionData, MapGeometry, OptionTable, ProjectLook, ProjectStatus, RunMethod, Snapshot, StageName, StretchCollection, TerrainInfo } from "./lib/api";
+  import type { BuildingConflicts, Choices, CrossSection as CrossSectionData, CustomFields, FitsSelection, FloodSetting, Hillshade, InputRole, LongSection as LongSectionData, LonLat, MapGeometry, MapStructures, OptionTable, ProjectLook, ProjectStatus, RunMethod, Snapshot, StageName, StretchCollection, TerrainInfo } from "./lib/api";
   import ProjectDialog from "./lib/ProjectDialog.svelte";
   import CrossSection from "./lib/CrossSection.svelte";
   import LongSection from "./lib/LongSection.svelte";
   import FloatPanel from "./lib/FloatPanel.svelte";
-  import StretchesDrawer from "./lib/StretchesDrawer.svelte";
+  import ResultsPanel from "./lib/ResultsPanel.svelte";
+  import { takePick } from "./lib/structuresLayer";
+  import type { Focus, TabId } from "./lib/results";
   import { currentTheme, optionVar, setTheme, type ThemeChoice } from "./lib/theme";
   import { BASEMAP_TILES } from "./lib/basemap";
   import MapPanel from "./lib/MapPanel.svelte";
@@ -15,13 +17,24 @@
   import { layerFor, DEFAULT_IMAGERY, type ImageryLayer } from "./lib/imagery";
   import BankEditor from "./lib/BankEditor.svelte";
   import StartFromRiver from "./lib/StartFromRiver.svelte";
-  import { lineOnScreen, plainNote, plainWarning, sectionReason } from "./lib/words";
+  import { lineOnScreen, plainNote, plainWarning, sectionReason, STAGE_LABEL } from "./lib/words";
   import SheetsView from "./lib/SheetsView.svelte";
   import type * as maplibregl from "maplibre-gl";
-  import LeftPanel from "./lib/LeftPanel.svelte";
+  import StepsPanel from "./lib/StepsPanel.svelte";
+  import StepBody from "./lib/StepBody.svelte";
+  import SettingsWindow from "./lib/SettingsWindow.svelte";
+  import SizingForm from "./lib/SizingForm.svelte";
+  import { STEPS, activeOption, refineOn, stepNeeds, stepStatus, stepSummary, type Step, type StepNumber } from "./lib/steps";
+  import * as settings from "./lib/settings";
   import { platform } from "./lib/platform";
   import markLight from "./assets/owd-mark.svg";
   import markDark from "./assets/owd-mark-reversed-clear.svg";
+  import Menu from "./lib/Menu.svelte";
+  import MessageBar from "./lib/MessageBar.svelte";
+  import StartCard from "./lib/StartCard.svelte";
+  import VesselBar from "./lib/VesselBar.svelte";
+  import { outsideText, vesselModel, type VesselModel } from "./lib/vessel";
+  import { arrivalOrder, ordered, type Message } from "./lib/messages";
 
   // Display state only: the channel design, its stage status and its results all come from Rust.
   let snap = $state<Snapshot | null>(null);
@@ -50,6 +63,16 @@
   let reachView = $state(false);
   /** The Sheets view over the map and sections (spec 0004): the drawing sheets of the active option. */
   let sheetsView = $state(false);
+  /** The sheet the Sheets view opens at, asked for from step 7's list; null: the first. */
+  let sheetAsk = $state<{ number: string } | null>(null);
+  function openSheet(number: string) {
+    sheetAsk = { number };
+    sheetsView = true;
+  }
+  // Closed, the view forgets the sheet asked for: the Sheets button opens it at the first sheet.
+  $effect(() => {
+    if (!sheetsView) sheetAsk = null;
+  });
   /** Set while a map click picks a point of the reach. */
   let reachPicker = $state<((lon: number, lat: number) => void) | undefined>();
 
@@ -79,9 +102,9 @@
     if (selectedStretch && selectedStretch.option !== selectedId) selectedStretch = null;
   });
 
-  // A stage running on a worker: which, and how many DEM points it has read so far.
+  // A stage running on a worker: which, and the engine's line on how far it has got (spec 0034).
   let busy = $state<StageName | null>(null);
-  let samples = $state(0);
+  let progressLine = $state("");
   let notice = $state<string | null>(null);
   /** What opening a project added to the design (BLD-1): normal, so a calm line, not a warning. */
   let projectAdded = $state<string | null>(null);
@@ -90,7 +113,7 @@
   async function run(stage: StageName, method?: RunMethod): Promise<boolean> {
     await flush();
     busy = stage;
-    samples = 0;
+    progressLine = "";
     notice = null;
     const next = await guard(() => api.runStage(stage, method));
     busy = null;
@@ -125,106 +148,13 @@
     await fileAction(() => api.loadInput(role, path));
   }
 
-  /** The rolling circle's water-aware mode (#494): a single pick, sent at once after any queued edit. */
-  async function useWater(choice: api.UseWater) {
-    await fileAction(() => api.setUseWater(choice));
-  }
-
   /** River-following settings (OPT-4): the seed's tolerance, a cut-through forced on or off. */
   async function riverFollowing(settings: Record<string, unknown>) {
     await fileAction(() => api.setRiverFollowing(settings));
   }
 
-  async function water(level: string, fall: string) {
-    await fileAction(() => api.setWater(level, fall));
-  }
-
-  async function terrainLimit(gib: string) {
-    await fileAction(() => api.setTerrainLimit(gib));
-  }
-
-  async function riverMouth(mouth: string) {
-    await fileAction(() => api.setMouth(mouth));
-  }
-  async function runInputs(objective: string, limits: string, level: string) {
-    await fileAction(() => api.setRunInputs(objective, limits, level));
-  }
-  async function optimiseLength(weight: string) {
-    const x = Number(weight);
-    if (weight.trim() === "" || !Number.isFinite(x) || x < 0) {
-      error = "The cost per metre of line must be a number, 0 or more.";
-      return;
-    }
-    await fileAction(() => api.setOptimiseSettings({ length_weight: x }));
-  }
-  async function optimiseLand(weight: string) {
-    const x = Number(weight);
-    if (weight.trim() === "" || !Number.isFinite(x) || x < 0) {
-      error = "The cost per m² of land must be a number, 0 or more.";
-      return;
-    }
-    await fileAction(() => api.setOptimiseSettings({ land_weight: x }));
-  }
-  async function corridorLimit(on: boolean) {
-    await fileAction(() => api.setOptimiseSettings({ corridor_limit: on }));
-  }
-  /** Set a flood setting of the weir search: the cost per hectare of flooded land, or the limit above bank-full (empty: no limit). */
-  async function optimiseFlood(setting: FloodSetting, value: string) {
-    const text = value.trim();
-    if (setting === "max_above_bank_m" && text === "") {
-      await fileAction(() => api.setOptimiseSettings({ max_above_bank_m: null }));
-      return;
-    }
-    const x = Number(text);
-    if (text === "" || !Number.isFinite(x) || x < 0) {
-      error =
-        setting === "flood_cost_per_ha"
-          ? "The cost per hectare of flooded land must be a number, 0 or more."
-          : setting === "building_cost"
-          ? "The cost per building flooded must be a number, 0 or more."
-          : "The limit above bank-full must be a number of metres, 0 or more, or empty for no limit.";
-      return;
-    }
-    await fileAction(() => api.setOptimiseSettings({ [setting]: x }));
-  }
-  /** A join setting of the pool search (OPT-3): a tick box, or a length in metres. An empty straight through a weir site means two vessel lengths. */
-  async function joinSetting(key: api.JoinSetting, value: boolean | string) {
-    if (typeof value === "boolean") {
-      await fileAction(() => api.setOptimiseSettings({ [key]: value }));
-      return;
-    }
-    if (key === "weir_straight_m" && value.trim() === "") {
-      await fileAction(() => api.setOptimiseSettings({ weir_straight_m: null }));
-      return;
-    }
-    const x = Number(value);
-    if (value.trim() === "" || !Number.isFinite(x) || x < 0) {
-      error = "The length must be a number of metres, 0 or more.";
-      return;
-    }
-    await fileAction(() => api.setOptimiseSettings({ [key]: x }));
-  }
-  /** The optimise stage's method: the pool lattice or the window optimiser (OPT-5). */
-  async function optimiseMethod(method: api.OptimiseMethod) {
-    await fileAction(() => api.setOptimiseSettings({ method }));
-  }
-  /** The window optimiser's window length; the band widens to take it. */
-  async function windowLength(value: string) {
-    const x = Number(value);
-    if (value.trim() === "" || !Number.isFinite(x) || x < 100) {
-      error = "The window length must be a number of metres, 100 or more.";
-      return;
-    }
-    await fileAction(() =>
-      api.setOptimiseSettings({ windows: { window_target_m: x, window_min_m: Math.min(800, x), window_max_m: Math.max(2500, x) } }),
-    );
-  }
   /** The design line the screen draws, and the stage that made it. */
-  let lineName = $derived(lineOnScreen(snap?.document, snap?.stages, table?.rows[0]?.name));
-  async function downstreamPoint(point: string) {
-    await fileAction(() => api.setDownstreamPoint(point));
-  }
-
+  let lineName = $derived(lineOnScreen(snap?.document, snap?.stages, table?.rows[0]?.name, snap?.refine_status));
   async function exportAs(kind: "geojson" | "csv") {
     await flush();
     notice = null;
@@ -242,15 +172,12 @@
     return (el?.closest("[data-drop-role]")?.getAttribute("data-drop-role") as InputRole | null) ?? null;
   }
 
-  let leftWidth = $state(340);
-
-  // The map fills the space beside the left panel. The profile (the long section) and the cross-section
-  // float over it, and the constraint stretches open in a drawer: all closed until asked for.
+  // The map fills the window under the menu bar. The steps panel (spec 0021), the results panel (spec
+  // 0023), the profile (the long section) and the cross-section float over it.
   let profileOpen = $state(false);
   let sectionOpen = $state(false);
-  let stretchesOpen = $state(false);
-  let profileToggle = $state<HTMLButtonElement | undefined>();
-  let sectionToggle = $state<HTMLButtonElement | undefined>();
+  /** The Panels menu's button: the focus goes back to it when a panel closes by Escape. */
+  let panelsButton = $state<HTMLButtonElement | undefined>();
   let profilePanel = $state<FloatPanel | undefined>();
   let sectionPanel = $state<FloatPanel | undefined>();
   /** A toolbar toggle: show or hide a floating panel. An opened panel takes the focus, so Escape closes it. */
@@ -260,11 +187,98 @@
     await tick();
     (which === "profile" ? profilePanel : sectionPanel)?.focus();
   }
-  async function toggleStretches() {
-    stretchesOpen = !stretchesOpen;
-    await tick();
-    if (stretchesOpen) document.getElementById("stretches-drawer")?.focus();
+
+  // --- the results panel (spec 0023) --------------------------------------------------------------------
+  let resultsShown = $state(true);
+  let resultsMinimised = $state(false);
+  let resultsTab = $state<TabId>("summary");
+  /** How far the results panel covers the map from the bottom, when docked there: the map's notes move above it. */
+  let resultsInset = $state(0);
+  /** Show the results panel at a tab: a step's link to its table. */
+  function openResults(tab: TabId) {
+    resultsShown = true;
+    resultsMinimised = false;
+    resultsTab = tab;
   }
+  function toggleResults() {
+    resultsShown = !resultsShown;
+    resultsMinimised = false;
+  }
+  /** The place a row of the panel stands for: the map flies there and marks it. */
+  let focus = $state<Focus | null>(null);
+  /** A row picked: fly the map there; with the profile or the section open, move the station there too. */
+  function onFocus(f: Focus) {
+    focus = { ...f };
+    if (f.chainage != null) pickChainage(f.chainage);
+  }
+  function onSelectStretch(s: { option: string; index: number }, chainage: number) {
+    selectedStretch = s;
+    pickChainage(chainage);
+  }
+  // The weirs and pools, and the buildings in the cut, for the summary: asked again whenever the design changes.
+  let structures = $state<MapStructures | null>(null);
+  let conflicts = $state<BuildingConflicts | null>(null);
+  $effect(() => {
+    void snap?.document;
+    void geometry;
+    api.mapStructures().then(
+      (m) => (structures = m),
+      () => (structures = null),
+    );
+    api.buildingConflicts().then(
+      (c) => (conflicts = c),
+      () => (conflicts = null),
+    );
+  });
+
+  // --- the design vessel in the bends (spec 0024) --------------------------------------------------------
+  /** The vessel moving along the design line: worked out once for each line and vessel. The map's geometry
+   * is asked for again after every change, so the model is kept while the channel and the line are the same. */
+  let vesselKept: { key: string; model: VesselModel | null } | null = null;
+  const vessel = $derived.by(() => {
+    const path = channel?.geometry?.vessel;
+    const line = geometry?.options[0];
+    if (!channel || !path || !line) return null;
+    const key = `${channel.key}|${line.id}|${line.length_m}|${line.line.coordinates.length}`;
+    if (vesselKept?.key !== key) vesselKept = { key, model: vesselModel(path, line.line.coordinates as LonLat[], line.length_m) };
+    return vesselKept.model;
+  });
+  let vesselOpen = $state(false);
+  /** The vessel's place (the chainage of its middle), and the stretch it has been along since the control opened. */
+  let vesselAt = $state(0);
+  let vesselFrom = $state(0);
+  let vesselTo = $state(0);
+  /** The station the vessel last moved the profile to: a station change from elsewhere moves the vessel. */
+  let stationByVessel: number | null = null;
+  // A new line or vessel: the vessel goes back to the start and its swept path is cleared.
+  $effect(() => {
+    const v = vessel;
+    untrack(() => {
+      vesselAt = vesselFrom = vesselTo = v?.min ?? 0;
+    });
+  });
+  function moveVessel(c: number) {
+    if (!vessel) return;
+    const at = Math.min(Math.max(c, vessel.min), vessel.max);
+    vesselAt = at;
+    vesselFrom = Math.min(vesselFrom, at);
+    vesselTo = Math.max(vesselTo, at);
+    // The slider and the profile and section share the station.
+    if (longSection) {
+      pickChainage(at);
+      stationByVessel = station;
+    }
+  }
+  $effect(() => {
+    const s = station;
+    if (s == null || s === stationByVessel) return;
+    untrack(() => moveVessel(s));
+  });
+  function toggleVessel() {
+    vesselOpen = !vesselOpen;
+    if (vesselOpen && vessel) vesselFrom = vesselTo = vesselAt;
+  }
+  let resultsInput = $derived({ snap, table, line: geometry?.options[0] ?? null, structures, conflicts, swept: outsideText(vessel) });
 
   // Sizing recomputes live, after a pause in typing (about 150 ms); nothing else reruns by itself.
   const PAUSE_MS = 150;
@@ -421,15 +435,98 @@
    * different design starts with all of them shown again. */
   let dismissedWarnings = $state<string[]>([]);
   let openInfoDismissed = $state(false);
-  let openInfoDetails = $state(false);
   let shownWarnings = $derived((snap?.warnings ?? []).filter((w) => !dismissedWarnings.includes(w)));
-  let openInfo = $derived((snap?.open_notes ?? []).filter((n) => n.kind === "info"));
+  /** A structures layer edited outside OWD (spec 0030): its own note, not one about an older format. */
+  const STRUCTURES_CHANGED = "The structures changed";
+  let openInfo = $derived((snap?.open_notes ?? []).filter((n) => n.kind === "info" && !n.text.startsWith(STRUCTURES_CHANGED)));
+  let structuresChanged = $derived((snap?.open_notes ?? []).find((n) => n.text.startsWith(STRUCTURES_CHANGED))?.text ?? null);
   /** True when opening also left something to do: then the row does not say "Nothing was lost". */
   let openHasActions = $derived((snap?.open_notes ?? []).some((n) => n.kind === "action"));
   function freshNotes() {
     dismissedWarnings = [];
     openInfoDismissed = false;
-    openInfoDetails = false;
+  }
+
+  // --- the one message bar (spec 0020): every error, warning and note, newest first -------------------
+  let messages = $derived.by<Message[]>(() => {
+    const list: Message[] = [];
+    if (error) list.push({ key: `error:${error}`, kind: "error", text: plainWarning(error), testid: "error" });
+    if (notice) list.push({ key: `notice:${notice}`, kind: "note", text: notice, testid: "notice" });
+    if (projectAdded) list.push({ key: `added:${projectAdded}`, kind: "note", text: projectAdded, testid: "project-added" });
+    if (imageryNote) list.push({ key: `imagery:${imageryNote}`, kind: "warning", text: imageryNote, testid: "imagery-note" });
+    for (const w of shownWarnings) list.push({ key: `warning:${w}`, kind: "warning", text: plainWarning(w), testid: "warning" });
+    if (structuresChanged && !openInfoDismissed) list.push({ key: `structures:${structuresChanged}`, kind: "note", text: plainNote(structuresChanged), testid: "structures-changed" });
+    if (openInfo.length && !openInfoDismissed) {
+      const text = `Opened from an older format.${openHasActions ? "" : " Nothing was lost."}`;
+      list.push({ key: "open-info", kind: "note", text, testid: "open-info", details: openInfo.map((n) => plainNote(n.text)) });
+    }
+    return list;
+  });
+  /** The keys in the order they came, newest first; kept between changes, not state. */
+  let arrived: string[] = [];
+  let shownMessages = $derived.by(() => {
+    arrived = arrivalOrder(arrived, messages.map((m) => m.key));
+    return ordered(arrived, messages);
+  });
+  function dismiss(m: Message) {
+    if (m.testid === "error") error = null;
+    else if (m.testid === "notice") notice = null;
+    else if (m.testid === "project-added") projectAdded = null;
+    else if (m.testid === "imagery-note") imageryNote = null;
+    else if (m.testid === "open-info" || m.testid === "structures-changed") openInfoDismissed = true;
+    else if (m.testid === "warning") dismissedWarnings = [...dismissedWarnings, m.key.slice("warning:".length)];
+  }
+  function dismissAll() {
+    for (const m of shownMessages) dismiss(m);
+  }
+
+  // --- the start card (spec 0018, web app): the ways to start, while no design is open ----------------
+  /** The card may show: at the start, and again after New. A design opening, Escape or Close shut it. */
+  let startOpen = $state(isWeb);
+  /** No design is open: none of the river inputs is loaded. (A reload brings the last design back with a
+   * file name, so the name does not count.) */
+  let blank = $derived(!!snap && (["left_bank", "right_bank", "centreline", "river_polygon", "dem", "water_level"] as const).every((k) => snap!.document.inputs[k] == null));
+  let startShowing = $derived(startOpen && blank && !reachView);
+  /** The part of the map the results panel covers at the bottom: the profile and the section start above it. */
+  let below = $derived(resultsShown && !startShowing ? resultsInset : 0);
+  function startFromRiver() {
+    reachView = !reachView;
+    if (reachView) {
+      startOpen = false;
+      // "Start from a river" is one way to make the data: step 1 shows it.
+      stepOpen = 1;
+      stepsShown = true;
+      stepsMinimised = false;
+    }
+  }
+  function openProjectButton() {
+    if (canProject) chooseProject(api.projectPick);
+    else notice = NO_PROJECT;
+  }
+  function forgetProject() {
+    api.projectForget().catch(() => {}).finally(() => (lastProject = null));
+  }
+
+  // --- the study's name (spec 0019): click it to rename the study ---------------------------------------
+  let renaming = $state(false);
+  let titleInput = $state<HTMLInputElement | undefined>();
+  async function startRename() {
+    renaming = true;
+    await tick();
+    titleInput?.select();
+  }
+  async function rename() {
+    if (!renaming) return;
+    const title = titleInput?.value ?? "";
+    renaming = false;
+    if (title.trim() !== snap?.document.project.title) await fileAction(() => api.setTitle(title));
+  }
+  function renameKey(e: KeyboardEvent) {
+    if (e.key === "Enter") rename();
+    else if (e.key === "Escape") {
+      e.stopPropagation();
+      renaming = false;
+    }
   }
 
   /** A snapshot from "Start from a river": a new study keeps no selection from the old one. */
@@ -449,12 +546,17 @@
     fileBusy = true;
     try {
       await flush();
+      // A new design starts an empty message list (spec 0020).
+      notice = null;
+      projectAdded = null;
       const next = await guard(action);
       if (!next) return;
       selectedId = null;
       station = null;
       freshNotes();
       snap = next;
+      // New brings the start card back; any other design closes it (spec 0018).
+      startOpen = isWeb && action === api.newFile;
     } finally {
       fileRunning = false;
       fileBusy = false;
@@ -463,6 +565,10 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    if (e.key === "Escape" && startShowing) {
+      startOpen = false;
+      return;
+    }
     if (!(e.metaKey || e.ctrlKey)) return;
     const k = e.key.toLowerCase();
     if (k === "s") {
@@ -580,6 +686,7 @@
   /** A map click. On the design line: go to the nearest station and show both panels. Elsewhere it
    * moves the station only while a panel shows it; with both hidden the map is left alone. */
   async function pickPoint(lon: number, lat: number) {
+    if (takePick(lon, lat)) return;
     if (!selectedId || !longSection) return;
     const onLine = onDesignLine(lon, lat);
     if (!onLine && !(profileOpen || sectionOpen)) return;
@@ -646,7 +753,7 @@
     const undo: (() => void)[] = [];
     // Outside the Tauri window (a browser test of the desktop build) these have nothing to listen to.
     platform()
-      .onProgress((n) => (samples = n))
+      .onProgress((p) => (progressLine = p.line))
       .then((un) => undo.push(un))
       .catch(() => {});
     platform()
@@ -674,19 +781,6 @@
     return () => undo.forEach((u) => u());
   });
 
-  /** Drag the rule between the left panel and the map. */
-  function dragLeft(down: PointerEvent) {
-    const target = down.currentTarget as HTMLElement;
-    target.setPointerCapture(down.pointerId);
-    const move = (e: PointerEvent) => (leftWidth = Math.min(Math.max(e.clientX, 220), window.innerWidth - 300));
-    const up = () => {
-      target.removeEventListener("pointermove", move);
-      target.removeEventListener("pointerup", up);
-    };
-    target.addEventListener("pointermove", move);
-    target.addEventListener("pointerup", up);
-  }
-
   /** The key of the custom vessel's row in the "what fits" answer, which has no class id. */
   const CUSTOM_ROW = "custom";
 
@@ -710,6 +804,127 @@
     notice = `Vessel set: ${named} under ${choice}. Next: run the alignment, then the volumes.`;
   }
 
+  // --- the steps panel (spec 0021) and the step settings windows (spec 0022) ---------------------------
+  let stepOpen = $state<StepNumber | null>(1);
+  let stepsMinimised = $state(false);
+  let stepsShown = $state(true);
+  /** How far the steps panel covers the map from the left, when docked there: the map's notes move past it. */
+  let stepsInset = $state(0);
+  /** The method the next design line run uses: step 3's main choice. */
+  let alignMethod = $state<RunMethod>("rolling_circle");
+  const statusOf = (s: Step) => stepStatus(s, snap, table, busy);
+  const summaryOf = (s: Step) => stepSummary(s, snap, table);
+  const needsOf = (s: Step) => stepNeeds(s, snap);
+  async function toggleSteps() {
+    stepsShown = !stepsShown;
+    stepsMinimised = false;
+  }
+
+  /** The one settings window open: a step's, or the active option's (spec 0028); null: none. */
+  let settingsFor = $state<StepNumber | "option" | null>(null);
+  let settingsReturn = $state<HTMLElement | null>(null);
+  function openSettings(which: StepNumber | "option", button: HTMLElement) {
+    heldSizing = {};
+    settingsReturn = button;
+    // A different window replaces the open one: made anew, so its held values start from the design.
+    settingsFor = null;
+    tick().then(() => (settingsFor = which));
+  }
+  let dataFields = $derived(settings.dataFields(snap));
+  let stored = $derived({
+    1: settings.dataValues(snap),
+    3: settings.alignmentValues(snap),
+    4: settings.optimiseValues(snap?.document.stages.optimise.settings),
+    "4b": settings.refineValues(snap?.document.stages.refine?.settings),
+    option: settings.runValues(snap),
+  });
+  let gears = $derived<Partial<Record<StepNumber, boolean>>>({
+    1: settings.anyNotDefault(dataFields, stored[1]),
+    2: settings.sizingNotDefault(snap),
+    3: settings.anyNotDefault(settings.ALIGNMENT_FIELDS, stored[3]),
+    4: settings.anyNotDefault(settings.OPTIMISE_FIELDS, stored[4]),
+    "4b": settings.anyNotDefault(settings.REFINE_FIELDS, stored["4b"]),
+  });
+  /** Step 4b's switch, in its row (spec 0034): sent at once; nothing runs. */
+  let switches = $derived({
+    "4b": { on: refineOn(snap), label: "Refine the line after the weirs", disabled: busy !== null || fileBusy, onChange: (on: boolean) => fileAction(() => api.setRefineSettings({ enabled: on })) },
+  });
+  let optionDot = $derived(settings.anyNotDefault(settings.RUN_FIELDS, stored.option));
+
+  /** Send held changes one call at a time; stop at the first refusal (its reason is in the message bar). */
+  async function sendAll(calls: (() => Promise<Snapshot>)[]): Promise<boolean> {
+    for (const call of calls) if (!(await fileAction(call))) return false;
+    return true;
+  }
+  function applyData(held: settings.Values): Promise<boolean> {
+    const was = stored[1];
+    const calls: (() => Promise<Snapshot>)[] = [];
+    const t = (id: string) => held[id] as string;
+    if (t("water-level") !== was["water-level"] || t("water-fall") !== was["water-fall"]) {
+      // An unchanged fall goes as the design holds it, exactly, not as the field rounds it.
+      const fall = t("water-fall") === was["water-fall"] ? settings.exactFall(snap) : t("water-fall");
+      calls.push(() => api.setWater(t("water-level"), fall));
+    }
+    if (t("river-mouth") !== was["river-mouth"]) calls.push(() => api.setMouth(t("river-mouth")));
+    if (t("downstream-point") !== was["downstream-point"]) calls.push(() => api.setDownstreamPoint(t("downstream-point")));
+    if (t("terrain-limit") !== was["terrain-limit"]) calls.push(() => api.setTerrainLimit(t("terrain-limit")));
+    return sendAll(calls);
+  }
+  function applyAlignment(held: settings.Values): Promise<boolean> {
+    const was = stored[3];
+    const calls: (() => Promise<Snapshot>)[] = [];
+    if (held["use-water"] !== was["use-water"]) calls.push(() => api.setUseWater(held["use-water"] as api.UseWater));
+    const tol = (held["rf-tolerance"] as string).trim();
+    if (tol !== was["rf-tolerance"]) calls.push(() => api.setRiverFollowing({ seed_tolerance_m: tol === "" ? null : Number(tol) }));
+    return sendAll(calls);
+  }
+  function applyOptimise(held: settings.Values): Promise<boolean> {
+    const patch = settings.optimisePatch(held, stored[4]);
+    return sendAll(Object.keys(patch).length ? [() => api.setOptimiseSettings(patch)] : []);
+  }
+  function applyRefine(held: settings.Values): Promise<boolean> {
+    const patch = settings.refinePatch(held, stored["4b"]);
+    return sendAll(Object.keys(patch).length ? [() => api.setRefineSettings(patch)] : []);
+  }
+  function applyRun(held: settings.Values): Promise<boolean> {
+    if (settings.changed(settings.RUN_FIELDS, held, stored.option).length === 0) return Promise.resolve(true);
+    return sendAll([() => api.setRunInputs(held["run-objective"] as string, held["run-limits"] as string, held["run-target-level"] as string)]);
+  }
+
+  // Step 2's window holds the Rule Sets and the vessel as the sizing form gives them, until Apply.
+  let heldSizing = $state<{ sets?: [string[], Record<string, string>]; vessel?: [string, string]; custom?: CustomFields }>({});
+  function holdSets(ids: string[], inputs: Record<string, string>) {
+    const was = heldSizing.sets;
+    heldSizing.sets = [ids.length ? ids : (was?.[0] ?? []), { ...(was?.[1] ?? {}), ...inputs }];
+  }
+  function holdVessel(vessel: string, draught: string) {
+    heldSizing.custom = undefined;
+    heldSizing.vessel = [vessel, draught];
+  }
+  function holdCustom(fields: CustomFields) {
+    heldSizing.vessel = undefined;
+    heldSizing.custom = fields;
+  }
+  /** Reset step 2: each set input back to its default, the draught back to the vessel class's own. */
+  function resetSizing() {
+    const s = snap?.document.stages.sizing.settings;
+    const keys = (s?.rule_sets ?? [])
+      .filter((r) => r.id !== "owd")
+      .map((r) => {
+        const listed = choices?.rule_sets.find((c) => c.id === r.id && c.version === r.version);
+        return listed ? api.ruleSetKey(listed) : `${r.id}@${r.version}`;
+      });
+    heldSizing = { sets: [keys, {}], ...(s?.vessel_standard_id ? { vessel: [s.vessel_standard_id, ""] as [string, string] } : {}) };
+  }
+  function applySizing(): Promise<boolean> {
+    const h = heldSizing;
+    const calls: (() => Promise<Snapshot>)[] = [];
+    if (h.sets) calls.push(() => api.setRuleSets(h.sets![0], h.sets![1]));
+    if (h.vessel) calls.push(() => api.setVessel(h.vessel![0], h.vessel![1]));
+    if (h.custom) calls.push(() => api.setCustomVessel(h.custom!));
+    return sendAll(calls);
+  }
+
   let theme = $state<ThemeChoice>(currentTheme());
 
   let anyStale = $derived((snap?.due.length ?? 0) > 0);
@@ -717,116 +932,115 @@
 
 <svelte:window onkeydown={onKey} />
 
+{#snippet sizingChoices()}
+  <SizingForm {snap} {choices} part="choices" onRuleSets={holdSets} onVessel={holdVessel} onCustomVessel={holdCustom} onChoices={(c) => (choices = c)} />
+  {#if heldSizing.sets || heldSizing.vessel || heldSizing.custom}<p class="held" data-testid="sizing-held">Held until Apply.</p>{/if}
+{/snippet}
+
 <div class="shell">
-  <header>
+  <!-- The menu bar (spec 0019): the study's name, File, Panels and Run; Imagery, Settings and "?" at the right. -->
+  <header data-testid="menu-bar">
     <span class="brand"><img class="mark-light" src={markLight} alt="OWD" /><img class="mark-dark" src={markDark} alt="OWD" /></span>
-    <button onclick={() => openDoc(api.newFile)}>New</button>
-    {#if isWeb}<button onclick={() => openDoc(api.openExample)} data-testid="open-example" title="A short synthetic river with its DEM">Open the example</button>{/if}
-    <button onclick={() => openDoc(api.openFile)}>Open</button>
-    {#if isWeb}<button data-testid="open-project" disabled={fileBusy} aria-disabled={!canProject} title={canProject ? "Open a project folder: OWD reads its owd-project.json, opens the design and loads the DEM in one step. Nothing is uploaded." : NO_PROJECT} onclick={() => (canProject ? chooseProject(api.projectPick) : (notice = NO_PROJECT))}>{canProject ? "Open project" : "Open project (Chrome or Edge only)"}</button>{/if}
-    <button class:on={reachView} data-testid="start-from-river" aria-pressed={reachView} onclick={() => (reachView = !reachView)} title="Make a study's inputs from open data for a river reach">Start from a river</button>
-    <button disabled={fileBusy} data-testid="save" title={SAVE_TITLE} onclick={(e) => saveButton(e, api.save)}>Save</button>
-    <button disabled={fileBusy} data-testid="save-as" title={SAVE_AS_TITLE} onclick={(e) => saveButton(e, api.saveAs)}>Save as</button>
-    <button class:on={sheetsView} data-testid="sheets-toggle" aria-pressed={sheetsView} disabled={!(table?.rows.length)} onclick={() => (sheetsView = !sheetsView)} title="The drawing sheets of the active option, as owd draw makes them">Sheets</button>
-    <button bind:this={profileToggle} class:on={profileOpen} data-testid="profile-toggle" aria-pressed={profileOpen} onclick={() => togglePanel("profile")} title="Show or hide the profile (the long section) over the map">Profile</button>
-    <button bind:this={sectionToggle} class:on={sectionOpen} data-testid="section-toggle" aria-pressed={sectionOpen} onclick={() => togglePanel("section")} title="Show or hide the cross-section at the station over the map">Section</button>
-    <button disabled={!(table?.rows.length)} onclick={() => exportAs("geojson")} title="Design line options as GeoJSON (WGS84), with their checks">Export GeoJSON</button>
-    <button disabled={!(table?.rows.length)} onclick={() => exportAs("csv")} title="The quantity table as CSV">Export CSV</button>
-    <button class="primary" disabled={!anyStale || busy !== null} onclick={runStale} title="Run every stage that is due (stale, or set up and not run yet), in order">Run stale</button>
+    {#if snap}
+      <span class="study" data-testid="study">
+        {#if renaming}
+          <input bind:this={titleInput} class="title-input" data-testid="study-title-input" aria-label="Study name" value={snap.document.project.title} onkeydown={renameKey} onblur={rename} />
+        {:else}
+          <button class="title" data-testid="study-title" title="Rename the study" onclick={startRename}>{snap.document.project.title}</button>
+        {/if}
+        <span class="file" data-testid="file-label">{snap.file_name}{#if snap.dirty} <span class="dirty" data-testid="unsaved">(unsaved)</span>{/if}</span>
+      </span>
+    {/if}
+    <Menu label="File" testid="file-menu">
+      <button role="menuitem" data-testid="new" onclick={() => openDoc(api.newFile)}>New<span class="key">Ctrl+N</span></button>
+      {#if isWeb}<button role="menuitem" data-testid="open-project" disabled={fileBusy} aria-disabled={!canProject} title={canProject ? "Open a project folder: OWD reads its owd-project.json, opens the design and loads the DEM in one step. Nothing is uploaded." : NO_PROJECT} onclick={openProjectButton}>{canProject ? "Open project" : "Open project (Chrome or Edge only)"}</button>{/if}
+      {#if isWeb && lastProject && !project}<button role="menuitem" data-testid="menu-reopen-project" disabled={fileBusy} onclick={() => chooseProject(api.projectReopen)}>Reopen {lastProject.title}</button>{/if}
+      <button role="menuitem" data-testid="open" onclick={() => openDoc(api.openFile)}>Open<span class="key">Ctrl+O</span></button>
+      {#if isWeb}<button role="menuitem" data-testid="open-example" onclick={() => openDoc(api.openExample)} title="A short synthetic river with its DEM">Open the example</button>{/if}
+      <button role="menuitemcheckbox" data-testid="start-from-river" aria-checked={reachView} onclick={startFromRiver} title="Make a study's inputs from open data for a river reach">Start from a river</button>
+      <button role="menuitem" disabled={fileBusy} data-testid="save" title={SAVE_TITLE} onclick={(e) => saveButton(e, api.save)}>Save<span class="key">Ctrl+S</span></button>
+      <button role="menuitem" disabled={fileBusy} data-testid="save-as" title={SAVE_AS_TITLE} onclick={(e) => saveButton(e, api.saveAs)}>Save as<span class="key">Ctrl+Shift+S</span></button>
+      <hr data-testid="file-divider" />
+      <button role="menuitem" data-testid="export-geojson" disabled={!(table?.rows.length)} onclick={() => exportAs("geojson")} title="Design line options as GeoJSON (WGS84), with their checks">Export GeoJSON</button>
+      <button role="menuitem" data-testid="export-csv" disabled={!(table?.rows.length)} onclick={() => exportAs("csv")} title="The quantity table as CSV">Export CSV</button>
+    </Menu>
+    <Menu label="Panels" testid="panels-menu" bind:button={panelsButton}>
+      <button role="menuitemcheckbox" aria-checked={stepsShown} data-testid="steps-toggle" onclick={toggleSteps} title="Show or hide the steps panel over the map">Steps</button>
+      <button role="menuitemcheckbox" aria-checked={resultsShown} data-testid="results-toggle" onclick={toggleResults} title="Show or hide the results panel over the map">Results</button>
+      <button role="menuitemcheckbox" aria-checked={profileOpen} data-testid="profile-toggle" onclick={() => togglePanel("profile")} title="Show or hide the profile (the long section) over the map">Profile</button>
+      <button role="menuitemcheckbox" aria-checked={sectionOpen} data-testid="section-toggle" onclick={() => togglePanel("section")} title="Show or hide the cross-section at the station over the map">Section</button>
+      <button role="menuitemcheckbox" aria-checked={vesselOpen && !!vessel} data-testid="vessel-toggle" disabled={!vessel} onclick={toggleVessel} title={vessel ? "Show or hide the design vessel moving along the design line, with its swept path" : "The vessel needs a vessel (step 2) and a design line (step 3)"}>Vessel</button>
+      <button role="menuitemcheckbox" aria-checked={sheetsView} data-testid="sheets-toggle" disabled={!(table?.rows.length)} onclick={() => (sheetsView = !sheetsView)} title="The drawing sheets of the active option, as owd draw makes them">Sheets</button>
+    </Menu>
+    {#if busy}
+      <span class="running" data-testid="run-step">Running {STAGE_LABEL[busy] ?? busy}…</span>
+      <button data-testid="run-cancel" onclick={cancel}>Cancel</button>
+    {:else}
+      <button class="primary" data-testid="run-button" disabled={!anyStale} onclick={runStale} title={anyStale ? "Run the steps that are out of date, in order" : "No step is out of date"}>{anyStale ? "Run" : "Up to date"}</button>
+    {/if}
     <span class="grow"></span>
     {#if tiles}<ImageryControl bind:this={imageryControl} openTiles={tiles} bind:layer={imagery} bind:note={imageryNote} />{/if}
-    <label class="theme">
-      Theme
-      <select aria-label="Theme" bind:value={theme} onchange={() => setTheme(theme)}>
-        <option value="auto">Auto</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
-    </label>
-    {#if isWeb}
-      <span class="meta" data-testid="web-label">Web version: runs in this browser, nothing is uploaded. <a href="/owd/docs#install">Get the desktop app</a></span>
-    {/if}
-    {#if snap}
-      <span class="meta" data-testid="file-label">{snap.file_name}{snap.dirty ? " (unsaved)" : ""}</span>
-      <span class="meta" data-testid="study-title">{snap.document.project.title}</span>
-      <span class="meta" data-testid="engine-version">Engine {snap.engine_version}</span>
-    {/if}
+    <Menu label="Settings" testid="settings-menu" align="right">
+      <label class="line theme">
+        Theme
+        <select aria-label="Theme" data-testid="theme-select" bind:value={theme} onchange={() => setTheme(theme)}>
+          <option value="auto">Auto</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </Menu>
+    <Menu label="?" testid="help-menu" title="About this app" align="right">
+      {#if snap}<span class="line" data-testid="engine-version">Engine {snap.engine_version}</span>{/if}
+      {#if isWeb}<span class="line" data-testid="web-label">Web version: runs in this browser, nothing is uploaded. <a href="/owd/docs#install">Get the desktop app</a></span>{/if}
+    </Menu>
   </header>
+  <div class="narrow" data-testid="narrow-note">OWD is made for screens 1280 px wide and up. In this window you can look at the map; nothing else is promised.</div>
 
-  {#if error}
-    <div class="banner error" role="alert" data-testid="error">
-      {plainWarning(error)}
-      <button onclick={() => (error = null)}>Dismiss</button>
-    </div>
-  {/if}
-  {#if notice}
-    <div class="banner warn" role="status" data-testid="notice">
-      {notice}
-      <button onclick={() => (notice = null)}>Dismiss</button>
-    </div>
-  {/if}
-  {#if projectProgress}
-    <div class="banner info" role="status" data-testid="project-progress">{projectProgress}</div>
-  {/if}
-  {#if projectAdded}
-    <div class="banner info" role="status" data-testid="project-added">{projectAdded}<button onclick={() => (projectAdded = null)}>Dismiss</button></div>
-  {/if}
-  {#if lastProject && !project}
-    <div class="banner info" role="status" data-testid="reopen-banner">
-      <span>Your last project folder: {lastProject.folder}/. Your browser will ask you to allow it again.</span>
-      <button data-testid="reopen-project" disabled={fileBusy} onclick={() => chooseProject(api.projectReopen)}>Reopen {lastProject.title}</button>
-      <button data-testid="reopen-dismiss" onclick={() => (lastProject = null)}>Not now</button>
-      <button data-testid="reopen-forget" onclick={() => api.projectForget().catch(() => {}).finally(() => (lastProject = null))} title="OWD will not offer this folder again">Forget it</button>
-    </div>
-  {/if}
-  {#if imageryNote}
-    <div class="banner warn" role="status" data-testid="imagery-note">
-      {imageryNote}
-      <button onclick={() => (imageryNote = null)}>Dismiss</button>
-    </div>
-  {/if}
-  {#each shownWarnings as w (w)}
-    <div class="banner warn" role="status" data-testid="warning">
-      <span>{plainWarning(w)}</span>
-      <button data-testid="warning-dismiss" onclick={() => (dismissedWarnings = [...dismissedWarnings, w])}>Dismiss</button>
-    </div>
-  {/each}
-  {#if openInfo.length && !openInfoDismissed}
-    <div class="banner info" role="status" data-testid="open-info">
-      <span>Opened from an older format.{openHasActions ? "" : " Nothing was lost."}</span>
-      <button data-testid="open-info-details" aria-expanded={openInfoDetails} onclick={() => (openInfoDetails = !openInfoDetails)}>{openInfoDetails ? "Hide details" : "Details"}</button>
-      <button data-testid="open-info-dismiss" onclick={() => (openInfoDismissed = true)}>Dismiss</button>
-      {#if openInfoDetails}
-        <ul data-testid="open-info-list">
-          {#each openInfo as n}<li data-testid="open-info-note">{plainNote(n.text)}</li>{/each}
-        </ul>
-      {/if}
-    </div>
-  {/if}
+  <MessageBar messages={shownMessages} progress={projectProgress} onDismiss={dismiss} onDismissAll={dismissAll} />
 
-  <div class="body" style:grid-template-columns="{leftWidth}px 6px 1fr">
-    <section class="left">
-      {#if reachView}
-        <StartFromRiver {map} {snap} onSnap={(next) => openDocDone(next)} onError={(m) => (error = m)} onUseVessel={useVessel} bind:picker={reachPicker} />
-      {:else}
-        <LeftPanel {snap} {choices} {onRuleSets} {onVessel} {onCustomVessel} {busy} {samples} {dropTarget} onRun={run} onCancel={cancel} onUseWater={useWater} onLoad={(r) => load(r)} onFetch={fetchDem} onWater={water} onTerrainLimit={terrainLimit} onDownstream={downstreamPoint} onMouth={riverMouth} onRunInputs={runInputs} onOptimiseLength={optimiseLength} onOptimiseFlood={optimiseFlood} onOptimiseLand={optimiseLand} onCorridorLimit={corridorLimit} onJoinSetting={joinSetting} {lineName} {table} {indexOf} {selectedId} onSelect={(id) => (selectedId = id)} {stretchesOpen} onStretches={toggleStretches} {project} onProjectLoad={loadProjectItem} onFeatureAction={(a) => fileAction(a)} onOptimiseMethod={optimiseMethod} onWindowLength={windowLength} onRiverFollowing={riverFollowing} />
-      {/if}
-    </section>
-    <div class="handle v" role="separator" aria-orientation="vertical" onpointerdown={dragLeft}></div>
+  <div class="body">
     <section class="main">
-      {#if sheetsView}<SheetsView option={selectedId} onNotice={(m) => (notice = m)} onError={(m) => (error = m)} />{/if}
+      {#if sheetsView}<SheetsView option={selectedId} at={sheetAsk} onNotice={(m) => (notice = m)} onError={(m) => (error = m)} />{/if}
       <div class="maparea" data-testid="map-area">
-      <div class="mapbox">
-        {#if tiles}<MapPanel {geometry} {selectedId} {stretches} {selectedStretch} {hillshade} {terrain} {channel} terrainNote={TERRAIN_NOTE} {imagery} onImageryFail={(src) => imageryControl?.fail(src)} stationPosition={profileOpen || sectionOpen ? (crossSection?.position ?? null) : null} onPick={editingBanks ? undefined : reachView && reachPicker ? reachPicker : pickPoint} onReady={(m) => (map = m)} bind:offline features={snap?.feature_inputs} />{/if}
+      <div class="mapbox" style:--steps-inset="{stepsShown ? stepsInset : 0}px" style:--results-inset="{below}px">
+        {#if tiles}<MapPanel {geometry} {selectedId} {stretches} {selectedStretch} {hillshade} {terrain} {channel} terrainNote={TERRAIN_NOTE} {imagery} onImageryFail={(src) => imageryControl?.fail(src)} stationPosition={profileOpen || sectionOpen ? (crossSection?.position ?? null) : null} onPick={editingBanks ? undefined : reachView && reachPicker ? reachPicker : pickPoint} onReady={(m) => (map = m)} bind:offline features={snap?.feature_inputs} structuresLayer={snap?.structures_layer ?? null} {focus} vessel={vesselOpen && vessel ? { model: vessel, at: vesselAt, from: vesselFrom, to: vesselTo } : null} />{/if}
         <BankEditor {map} {geometry} {snap} onSnap={(next) => (snap = next)} bind:active={editingBanks} />
-        {#if snap?.notices?.length}
-          <ul class="notices" data-testid="map-notices" aria-label="Data notices">
-            {#each snap.notices as n}<li>{n}</li>{/each}
-          </ul>
+        {#if startShowing}
+          <StartCard {canProject} lastProject={project ? null : lastProject} busy={fileBusy} onProject={() => chooseProject(api.projectPick)} onRiver={startFromRiver} onExample={() => openDoc(api.openExample)} onReopen={() => chooseProject(api.projectReopen)} onForget={forgetProject} onOpenFile={() => openDoc(api.openFile)} onClose={() => (startOpen = false)} />
+        {/if}
+        {#if stepsShown}
+          <StepsPanel bind:open={stepOpen} bind:minimised={stepsMinimised} bind:inset={stepsInset} status={statusOf} summary={summaryOf} needs={needsOf} {gears} {switches} onGear={(n, button) => openSettings(n, button)} onHide={() => (stepsShown = false)} onOptionGear={(button) => openSettings("option", button)} {optionDot} option={activeOption(snap)} startOnly={startShowing}>
+            {#snippet body(step: Step)}
+              {#if step.n === 1 && reachView}
+                <StartFromRiver {map} {snap} onSnap={(next) => openDocDone(next)} onError={(m) => (error = m)} onUseVessel={useVessel} bind:picker={reachPicker} />
+              {:else}
+                <StepBody {step} {snap} {choices} {table} {busy} {dropTarget} {lineName} bind:method={alignMethod} {onVessel} onLoad={(r) => load(r)} onFetch={fetchDem} onFeatureAction={(a) => fileAction(a)} {project} onProjectLoad={loadProjectItem} {indexOf} {selectedId} onSelect={(id) => (selectedId = id)} onResults={openResults} sheetsOpen={sheetsView} onSheets={() => (sheetsView = !sheetsView)} onSheet={openSheet} isOpen={stepOpen === step.n} onExport={exportAs} onNotice={(m) => (notice = m)} onError={(m) => (error = m)} />
+              {/if}
+            {/snippet}
+            {#snippet actions(step: Step)}
+              {#if step.stage && step.waits}
+                <p class="step-run">
+                  {#if busy === step.stage}
+                    <button data-testid="cancel-{step.stage}" onclick={cancel}>Cancel</button>
+                    <span class="progress" role="status" data-testid="progress">Running {step.name.toLowerCase()}{progressLine ? `: ${progressLine}` : "…"}</span>
+                  {:else}
+                    <button class="primary" data-testid="run-{step.stage}" disabled={busy !== null || stepNeeds(step, snap) !== null || (step.stage === "refine" && !refineOn(snap))} onclick={() => run(step.stage!, step.stage === "alignment" ? alignMethod : undefined)}>Run</button>
+                  {/if}
+                </p>
+              {/if}
+            {/snippet}
+          </StepsPanel>
+        {/if}
+        {#if vesselOpen && vessel && !startShowing}
+          <VesselBar min={vessel.min} max={vessel.max} at={vesselAt} onMove={moveVessel} onClose={() => (vesselOpen = false)} />
+        {/if}
+        {#if resultsShown && !startShowing}
+          <ResultsPanel bind:active={resultsTab} bind:minimised={resultsMinimised} bind:inset={resultsInset} left={stepsShown ? stepsInset : 0} input={resultsInput} busy={busy !== null} centreline={(geometry?.centreline?.coordinates ?? null) as LonLat[] | null} {selectedId} {stretches} {selectedStretch} {onSelectStretch} onForce={riverFollowing} {onFocus} onHide={() => (resultsShown = false)} />
         {/if}
       </div>
       {#if profileOpen}
-        <FloatPanel bind:this={profilePanel} id="profile" title="Profile" place={(w, h) => ({ x: 12, y: h - 260 - 56, w: Math.min(560, w * 0.5 - 18), h: 260 })} onClose={() => (profileOpen = false)} returnFocus={profileToggle}>
+        <FloatPanel bind:this={profilePanel} id="profile" title="Profile" place={(w, h) => ({ x: 12, y: h - below - 260 - 56, w: Math.min(560, w * 0.5 - 18), h: 260 })} onClose={() => (profileOpen = false)} returnFocus={panelsButton}>
           <div class="longbox">
             {#if longSection}
               <LongSection data={longSection} {station} colour={selectedId ? colourOf(selectedId) : "var(--ink)"} onPick={pickChainage} />
@@ -837,7 +1051,7 @@
         </FloatPanel>
       {/if}
       {#if sectionOpen}
-        <FloatPanel bind:this={sectionPanel} id="section" title="Cross-section" place={(w, h) => { const pw = Math.min(520, w * 0.5 - 18); return { x: w - pw - 12, y: h - 300 - 56, w: pw, h: 300 }; }} onClose={() => (sectionOpen = false)} returnFocus={sectionToggle}>
+        <FloatPanel bind:this={sectionPanel} id="section" title="Cross-section" place={(w, h) => { const pw = Math.min(520, w * 0.5 - 18); return { x: w - pw - 12, y: h - below - 300 - 56, w: pw, h: 300 }; }} onClose={() => (sectionOpen = false)} returnFocus={panelsButton}>
           <label class="slider">
             Station
             <input
@@ -861,10 +1075,20 @@
           </div>
         </FloatPanel>
       {/if}
-      </div>
-      {#if stretchesOpen}
-        <StretchesDrawer {table} {snap} {stretches} {selectedId} {selectedStretch} onSelectStretch={(s) => (selectedStretch = s)} onClose={() => (stretchesOpen = false)} returnFocus={document.querySelector<HTMLElement>("[data-testid=stretches-toggle]")} />
+      {#if settingsFor === "option"}
+        <SettingsWindow title="Design: objective and limits" fields={settings.RUN_FIELDS} stored={stored.option} busy={busy !== null || fileBusy} onApply={applyRun} onClose={() => (settingsFor = null)} returnFocus={settingsReturn} />
+      {:else if settingsFor === 1}
+        <SettingsWindow title="1 Project and data: settings" fields={dataFields} stored={stored[1]} busy={busy !== null || fileBusy} onApply={applyData} onClose={() => (settingsFor = null)} returnFocus={settingsReturn} />
+      {:else if settingsFor === 2}
+        <SettingsWindow title="2 Vessel and channel: settings" fields={[]} stored={{}} busy={busy !== null || fileBusy} onApply={async () => true} onClose={() => (settingsFor = null)} returnFocus={settingsReturn} extra={{ body: sizingChoices, changed: Object.values(heldSizing).some((v) => v !== undefined), reset: resetSizing, apply: applySizing }} />
+      {:else if settingsFor === 3}
+        <SettingsWindow title="3 Design line: settings" fields={settings.ALIGNMENT_FIELDS} stored={stored[3]} method={alignMethod} busy={busy !== null || fileBusy} onApply={applyAlignment} onClose={() => (settingsFor = null)} returnFocus={settingsReturn} />
+      {:else if settingsFor === 4}
+        <SettingsWindow title="4 Weirs and pools: settings" fields={settings.OPTIMISE_FIELDS} stored={stored[4]} method="lattice" busy={busy !== null || fileBusy} onApply={applyOptimise} onClose={() => (settingsFor = null)} returnFocus={settingsReturn} />
+      {:else if settingsFor === "4b"}
+        <SettingsWindow title="4b Refine the line: settings" fields={settings.REFINE_FIELDS} stored={stored["4b"]} method="windows" busy={busy !== null || fileBusy} onApply={applyRefine} onClose={() => (settingsFor = null)} returnFocus={settingsReturn} />
       {/if}
+      </div>
     </section>
   </div>
 
@@ -875,38 +1099,39 @@
 
 <style>
   .shell { display: flex; flex-direction: column; height: 100vh; }
-  header { display: flex; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-3); border-bottom: var(--lw-thin) solid var(--ink); background: var(--paper); }
-  .brand { display: flex; align-items: center; margin-right: var(--sp-3); }
+  /* One row, never wrapping: below 1280 px the study's name is cut short, the menus keep their place. */
+  header { display: flex; flex-wrap: nowrap; gap: var(--sp-2); align-items: center; height: 44px; box-sizing: border-box; padding: 0 var(--sp-3); border-bottom: var(--lw-thin) solid var(--ink); background: var(--paper); white-space: nowrap; }
+  header > :global(*) { flex: none; }
+  .brand { display: flex; align-items: center; margin-right: var(--sp-1); }
   .brand img { height: 26px; }
   .mark-dark { display: none; }
-  .grow { flex: 1; }
-  .theme { display: flex; gap: var(--sp-1); align-items: center; font-size: var(--fs-12); color: var(--ink-3); }
+  .grow { flex: 1 1 0; min-width: 0; }
+  header > .study { flex: 0 1 auto; min-width: 60px; display: flex; gap: var(--sp-2); align-items: baseline; overflow: hidden; margin-right: var(--sp-2); }
+  .study .title { min-width: 0; max-width: 28ch; padding: 2px 4px; overflow: hidden; text-overflow: ellipsis; border-color: transparent; background: transparent; font-weight: 600; }
+  .study .title:hover { border-color: var(--rule-strong); }
+  .title-input { width: 24ch; font-weight: 600; }
+  .study .file { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-3); font-size: var(--fs-12); }
+  .dirty { color: var(--warn); font-weight: 600; }
+  .running { font-size: var(--fs-12); color: var(--ink-2); }
+  .theme { display: flex; gap: var(--sp-2); align-items: center; }
   .theme select { padding: 2px 6px; font-size: var(--fs-12); }
-  .meta { color: var(--ink-3); font-size: var(--fs-12); margin-left: var(--sp-3); font-variant-numeric: tabular-nums; }
-  .banner { display: flex; gap: var(--sp-2); align-items: center; padding: 6px var(--sp-3); font-size: var(--fs-13); border-bottom: var(--lw-thin) solid var(--rule); }
-  .banner.error { background: var(--fail-soft); color: var(--fail); }
-  .banner.error::before { content: "✕"; font-weight: 700; }
-  .banner.warn { background: var(--warn-soft); color: var(--warn); }
-  .banner.warn::before { content: "!"; font-weight: 700; }
-  .banner.info { flex-wrap: wrap; padding: 3px var(--sp-3); background: var(--surface); color: var(--ink-2); font-size: var(--fs-12); }
-  .banner.info ul { flex-basis: 100%; margin: 0 0 var(--sp-1); padding-left: var(--sp-4, 16px); }
-  .banner button { padding: 1px 8px; font-size: var(--fs-12); }
-  .body { flex: 1; display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; }
-  .body > section { overflow: auto; min-width: 0; min-height: 0; }
-  .left { grid-column: 1; background: var(--surface); }
-  .handle.v { grid-column: 2; cursor: col-resize; background: var(--ink); }
-  /* The map fills the space beside the left panel; the panels float over it. */
-  .body > .main { grid-column: 3; overflow: hidden; position: relative; display: flex; flex-direction: column; }
+  .narrow { padding: 3px var(--sp-3); font-size: var(--fs-12); background: var(--surface); color: var(--ink-2); border-bottom: var(--lw-thin) solid var(--rule); }
+  @media (min-width: 1280px) {
+    .narrow { display: none; }
+  }
+  .body { flex: 1; display: flex; min-height: 0; }
+  /* The map fills the window; the panels float over it. */
+  .body > .main { flex: 1; min-width: 0; overflow: hidden; position: relative; display: flex; flex-direction: column; }
   .maparea { flex: 1; min-height: 120px; position: relative; overflow: hidden; }
   .mapbox { position: absolute; inset: 0; }
   .longbox { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
   .csbody { flex: 1; min-height: 0; min-width: 0; }
   .slider { display: flex; gap: var(--sp-2); align-items: center; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-12); color: var(--ink-3); }
   .slider input { flex: 1; accent-color: var(--ink); }
+  .step-run { display: flex; gap: var(--sp-2); align-items: center; margin: var(--sp-3) 0 0; }
+  .progress { font-size: var(--fs-12); color: var(--ink-3); }
+  .held { margin: var(--sp-2) 0 0; font-size: var(--fs-12); color: var(--ink-3); }
   .slot { color: var(--ink-3); font-style: italic; margin: var(--sp-2) 10px; font-size: var(--fs-13); }
-  .handle:hover { background: var(--ink-2); }
-  .notices { position: absolute; right: var(--sp-2); bottom: 28px; z-index: 2; margin: 0; padding: 2px var(--sp-2); max-width: 60%; list-style: none; background: var(--surface); color: var(--ink-2); border: var(--lw-thin) solid var(--rule); font-size: var(--fs-11); }
-  header button.on { background: var(--accent); color: var(--accent-ink); }
   footer { padding: var(--sp-1) var(--sp-3); background: var(--accent); color: var(--accent-ink); font: 600 var(--fs-12) var(--font-ui); letter-spacing: 0.04em; }
 
   /* The reversed mark shows on the dark theme: chosen by the OS, or by data-theme. */

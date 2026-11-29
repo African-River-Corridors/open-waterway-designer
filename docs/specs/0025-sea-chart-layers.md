@@ -33,3 +33,12 @@ use and their display in an open-source tool.
    works.
 5. A licence note for both sources is in the repository's third-party notices before the layer
    ships (checked by the builder: OpenSeaMap's licence and GEBCO's terms of use).
+
+## Build notes (27 Nov 2026)
+
+- The terms of both sources allow this use: `docs/licences/sea-charts.md` records them, and `NOTICE`
+  names both (check 5).
+- Sea-bed depth uses GEBCO's web map service, layer `GEBCO_LATEST_2`. The page clears the land from each
+  picture by its colour (check 3).
+- **Open:** the depth contours and the depth under the cursor (check 2). GEBCO's map service has no contour
+  layer, and its GetFeatureInfo returned no value. Both need the grid's numbers from another GEBCO service.

@@ -3,6 +3,7 @@
 // of its own, so no request leaves the page. Which ground the 3D view shows (before or after the cut) is a
 // setting of this machine, like the layer ticks: kept in localStorage, never in the design file.
 import type { LonLat } from "./api";
+import type { VesselPath } from "./vessel";
 
 /** The two edges of one kind, as lines, and the band between them as closed rings: one of each for every
  * run of stations on the DEM. */
@@ -24,6 +25,8 @@ export interface ChannelGeometry {
   water_surface: ChannelEdges;
   /** Where the cut slopes meet the existing ground. Null with no ground read or no stored stations. */
   daylight: ChannelEdges | null;
+  /** The design vessel along the line (spec 0024). Null while the sizing is not up to date. */
+  vessel?: VesselPath | null;
 }
 
 /** One depth class of the cut-depth picture, with its two colours. */

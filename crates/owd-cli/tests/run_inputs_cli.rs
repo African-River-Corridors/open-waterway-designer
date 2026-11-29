@@ -7,6 +7,8 @@ use owd_format::design::{Role, Session};
 use serde_json::{Value, json};
 use std::process::Command;
 
+mod common;
+
 fn owd(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_owd"))
         .args(args)
@@ -53,7 +55,7 @@ fn the_flags_set_the_run_inputs_and_no_flag_prints_them() {
         "concept",
     ]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let d: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+    let d: Value = common::read_view(&p);
     assert_eq!(d["inputs"]["run"]["objective"]["measure"], "total_cut");
     assert_eq!(d["inputs"]["run"]["limits"].as_array().unwrap().len(), 2);
     let saved = std::fs::read_to_string(&p).unwrap();

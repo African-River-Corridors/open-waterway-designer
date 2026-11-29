@@ -7,6 +7,8 @@
 use serde_json::{Value, json};
 use std::process::Command;
 
+mod common;
+
 fn owd(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_owd"))
         .args(args)
@@ -15,7 +17,7 @@ fn owd(args: &[&str]) -> std::process::Output {
 }
 
 fn read(p: &std::path::Path) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+    common::read_view(p)
 }
 
 #[test]
