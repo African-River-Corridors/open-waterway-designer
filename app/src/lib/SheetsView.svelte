@@ -1,14 +1,18 @@
 <script lang="ts">
   import * as api from "./api";
   import type { ReportAsk, SheetPage } from "./api";
+  import { sheetAt } from "./sheetList";
 
   let {
     option,
+    at = null,
     onNotice,
     onError,
   }: {
     /** The active design line option. */
     option: string | null;
+    /** The sheet the view opens at, by its number (step 7's list asks for one); null: the first. */
+    at?: { number: string } | null;
     onNotice: (message: string) => void;
     onError: (message: string) => void;
   } = $props();
@@ -49,7 +53,7 @@
       (p) => {
         if (ask !== asked) return;
         pages = p;
-        chosen = 0;
+        chosen = sheetAt(p, at?.number ?? null);
         note = p.length ? null : "The option has no sheets to draw.";
       },
       (e) => {

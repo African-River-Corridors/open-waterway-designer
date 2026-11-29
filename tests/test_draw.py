@@ -40,11 +40,11 @@ def test_draw_returns_five_files_per_sheet_and_writes_them(tmp_path):
         assert doc["status"] == "concept" and doc["standard_version"] == version
 
 
-def test_the_example_is_format_0_5_and_draws(tmp_path):
-    """Spec 0017 ticket 6: the wheel reads format 0.5, one design line per design."""
+def test_the_example_is_format_0_6_and_draws(tmp_path):
+    """Spec 0033 task B3: the wheel reads format 0.6, a design with its options."""
     text = EXAMPLE.read_text()
-    assert '"format_version": "0.5",' in text
-    assert '"options"' not in text
+    assert '"format_version": "0.6",' in text
+    assert '"options"' in text
     files = owd.draw(EXAMPLE)
     assert files
 

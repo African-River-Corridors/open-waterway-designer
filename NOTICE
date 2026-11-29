@@ -11,5 +11,12 @@ Libre Caslon Text Project Authors) and IBM Plex Mono (Copyright 2017 IBM Corp., 
 are bundled in app/src/fonts/ and website/fonts/ under the SIL Open Font License 1.1. Their licence texts
 are beside them.
 
+Map layers from outside servers (spec 0025), off by default and fetched only while ticked; nothing of
+them is bundled. Sea marks: OpenSeaMap tiles (CC BY-SA 2.0) of OpenStreetMap data (ODbL), © OpenSeaMap
+contributors, data © OpenStreetMap contributors. Sea-bed depth: imagery reproduced from the GEBCO_2026
+Grid, GEBCO Compilation Group (2026) GEBCO 2026 Grid (doi:10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa);
+the GEBCO Grid is in the public domain and is not for navigation. docs/licences/sea-charts.md has the
+terms of each.
+
 The name "Open Waterway Designer", "OWD" and the OWD mark are not licensed under the Apache License 2.0
 (section 6). TRADEMARKS.md says how you may use them.

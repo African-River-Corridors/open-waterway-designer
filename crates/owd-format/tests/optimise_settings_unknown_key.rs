@@ -10,6 +10,8 @@ use owd_format::design::Session;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+mod common;
+
 /// `lifts_m`, misspelt.
 const WRONG: &str = "lift_m";
 
@@ -36,10 +38,10 @@ fn a_setting_the_caller_gives_and_the_stage_does_not_know_is_refused_by_name() {
 
 #[test]
 fn a_setting_the_document_holds_and_the_stage_does_not_know_is_refused_by_name() {
-    let mut doc: Value = serde_json::from_str(&example()).unwrap();
+    let mut doc: Value = common::view_of(&example());
     doc["stages"]["optimise"]["settings"] = json!({ WRONG: [0.5] });
     // The door may refuse the document, or the stage may refuse to run. Either names the setting.
-    let said = match Session::open(&doc.to_string()) {
+    let said = match Session::open(&common::one_option_text(&doc)) {
         Err(e) => e.to_string(),
         Ok(mut s) => s
             .run_optimise(&Value::Null, None)

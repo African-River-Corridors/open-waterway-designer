@@ -180,6 +180,10 @@ pub(super) fn basis_of(doc: &Value) -> String {
 /// Move a reference line stored the old way (`inputs.reference_line`) to its stage record, keeping
 /// its hash, and say what happened in plain words. For any format: on the raw JSON, before the
 /// schema check. A file that also holds the stage record keeps the record; the old copy goes.
+///
+/// Format 0.6 holds no `inputs.reference_line` (spec 0033), so open no longer calls this. Task B10
+/// deletes it with the rest of the old-format work.
+#[allow(dead_code)]
 pub(super) fn move_from_inputs(doc: &mut Value) -> (Vec<OpenNote>, bool) {
     let Some(old) = doc
         .get_mut("inputs")

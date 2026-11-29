@@ -1,0 +1,31 @@
+$ owd align new-methods.owd --method river-following
+River-following line: minimum radius 263 m on a 85 m chord against R_min 255 m: ok
+$ owd optimise new-methods.owd
+weirs: none (no weir sites given: no weirs; the water level is the inputs')
+Pool lattice: 2 pool(s) re-routed, minimum radius 255 m on a 85 m chord against R_min 255 m: ok
+$ owd refine new-methods.owd --threads 3
+Window optimiser: 1 of 13 window(s) adopted; cost 770996 -> 770948 (0.0 % saved), plain cut 770996 -> 770948 m3; minimum radius 255 m on a 85 m chord against R_min 255 m: ok; 120 s
+  window 0 (pass 1) 0-1224 m: 101638 -> 91761 none (left_river)
+  window 1 (pass 1) 1224-1800 m: 59001 -> 62154 none (dearer)
+  window 2 (pass 1) 1800-1890 m: 23088 -> - none (not_closed)
+  window 3 (pass 1) 1890-2721 m: 87428 -> 79659 found (gain)
+  window 4 (pass 1) 2721-2840 m: 40171 -> - none (no_path)
+  window 5 (pass 1) 2840-3354 m: 132885 -> - none (not_closed)
+  window 6 (pass 1) 3354-3360 m: 61427 -> - none (too_short)
+  window 7 (pass 1) 3360-3565 m: 145130 -> - none (no_path)
+  window 8 (pass 1) 3565-3674 m: 132600 -> - none (too_short)
+  window 9 (pass 1) 3674-3735 m: 95320 -> - none (not_closed)
+  window 10 (pass 1) 3735-4011 m: 160259 -> - none (not_closed)
+  window 11 (pass 1) 4011-4475 m: 158435 -> 159348 none (dearer)
+  window 12 (pass 1) 4475-6832 m: 168315 -> 163928 none (short_straight)
+owd: warning: Window optimiser: the windows' savings add up to 7769 but the line measured end to end saves 49: more than 0.5 % of the starting line's cost (770996) apart
+owd: warning: Window optimiser: at 1850 m the straight between two opposite curves is 41 m, under the 85 m asked
+owd: warning: Window optimiser: at 1936 m the straight between two opposite curves is 18 m, under the 85 m asked
+owd: warning: Window optimiser: at 1961 m the straight between two opposite curves is 4 m, under the 85 m asked
+owd: warning: Window optimiser: at 2516 m the straight between two opposite curves is 8 m, under the 85 m asked
+owd: warning: Window optimiser: at 2543 m the straight between two opposite curves is 3 m, under the 85 m asked
+owd: warning: Window optimiser: at 2652 m the straight between two opposite curves is 63 m, under the 85 m asked
+owd: warning: Window optimiser: at 3831 m the straight between two opposite curves is 1 m, under the 85 m asked
+$ owd volumes new-methods.owd
+Window optimiser: dredge 357912 m3, dry cut 408744 m3, tallest face 6.4 m
+  total cut 766656 m3, +/- 239 m3 by where the sections fall: the mean of 25 walks of the 25 m stations, each moved on 1.0 m; one walk alone reads 762239 to 770454 m3

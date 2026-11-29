@@ -22,6 +22,8 @@ use owd_format::geotiff::Dem;
 use owd_format::types::{Polyline, RiverPolygon};
 use serde_json::{Value, json};
 
+mod common;
+
 const UTM30: &str = r#""crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 
 fn at(x: f64, y: f64) -> [f64; 2] {
@@ -121,36 +123,11 @@ fn old_line_hash(doc: &Value) -> String {
     }))
 }
 
-/// `doc` with its reference line put back where an older OWD kept it (`inputs.reference_line`).
-fn to_old_place(doc: &Value, depends_on: &str) -> Value {
-    let mut doc = doc.clone();
-    let rec = doc["stages"]
-        .as_object_mut()
-        .unwrap()
-        .remove("reference_line")
-        .unwrap();
-    doc["inputs"]["reference_line"] = json!({
-        "line": rec["results"]["line"],
-        "parameters": rec["settings"],
-        "depends_on": depends_on,
-        "low_confidence": rec["results"]["low_confidence"],
-        "outside_water": rec["results"]["outside_water"],
-        "notes": rec["results"]["notes"],
-    });
-    doc
-}
-
-fn volumes_numbers(s: &Session) -> Value {
-    let r = &s.document()["stages"]["volumes"]["results"];
-    json!([r["dredge_m3"], r["excav_m3"], r["total_m3"]])
-}
-
-/// Blocking item 1. An older file whose reference line was fresh, with a bed model and fresh
-/// volumes, opens with all of them fresh, and `owd run` changes nothing. The line's hash is the
-/// old formula, so the volumes' record (which holds the line's hash while the line is fresh) is
-/// the one the older OWD wrote.
+/// Blocking item 1, as it still holds in format 0.6: the line's shape is keyed by what makes it
+/// (the formula an older OWD used). Format 0.6 opens no older file (spec 0033), so the tests of a
+/// line stored in its old place (`inputs.reference_line`) are gone; task B10 removes that reader.
 #[test]
-fn an_old_file_with_a_fresh_line_and_a_bed_keeps_its_volumes_fresh_and_run_keeps_them() {
+fn the_line_basis_is_keyed_by_the_banks_the_polygon_the_crs_and_the_parameters() {
     let s = bedded_with_volumes();
     let doc = s.document();
     assert_eq!(
@@ -158,28 +135,6 @@ fn an_old_file_with_a_fresh_line_and_a_bed_keeps_its_volumes_fresh_and_run_keeps
         json!(old_line_hash(doc)),
         "the line's shape is keyed by what makes it: banks, polygon, CRS, parameters"
     );
-    let before = volumes_numbers(&s);
-    let old = to_old_place(doc, &old_line_hash(doc));
-    let mut back = Session::open(&old.to_string()).unwrap();
-    assert_eq!(back.reference_line_status(), StageStatus::Fresh);
-    assert_eq!(back.stage_status(Stage::Volumes), StageStatus::Fresh);
-    let ran = back.run_stale_with(Some(&flat)).unwrap();
-    assert!(ran.is_empty(), "nothing is due: {ran:?}");
-    assert_eq!(volumes_numbers(&back), before);
-    // A moved line that was stale stays stale.
-    let stale = to_old_place(doc, &"1".repeat(64));
-    let back = Session::open(&stale.to_string()).unwrap();
-    assert_eq!(back.reference_line_status(), StageStatus::Stale);
-}
-
-/// Item 10: a file saved after the move reopens unchanged.
-#[test]
-fn a_moved_file_saved_again_reopens_unchanged() {
-    let s = bedded_with_volumes();
-    let old = to_old_place(s.document(), &old_line_hash(s.document()));
-    let once = Session::open(&old.to_string()).unwrap().to_text();
-    let twice = Session::open(&once).unwrap().to_text();
-    assert_eq!(once, twice);
 }
 
 /// Item 2, and QA item 11 on the second pass. The centreline and the banks' notes place the
@@ -239,7 +194,7 @@ fn edited(s: &Session, pointer: &str, v: Value) -> Session {
     let mut doc = s.document().clone();
     *doc.pointer_mut(pointer)
         .unwrap_or_else(|| panic!("{pointer} is in the document")) = v;
-    Session::open(&doc.to_string()).unwrap()
+    Session::open(&common::one_option_text(&doc)).unwrap()
 }
 
 /// Item 7. The project CRS is part of what the line, fits and the envelope read.
@@ -420,7 +375,7 @@ fn a_full_answer_goes_stale_when_the_bed_axis_changes() {
     if let Some(r) = doc["stages"]["reference_line"]["results"].as_object_mut() {
         r.insert("line_basis".into(), json!("1".repeat(64)));
     }
-    let t = Session::open(&doc.to_string()).unwrap();
+    let t = Session::open(&common::one_option_text(&doc)).unwrap();
     assert_eq!(t.fits_status(), StageStatus::Stale, "bed axis");
 }
 
@@ -435,19 +390,6 @@ fn an_envelope_answer_with_an_unknown_field_is_refused() {
     r["a_field_from_elsewhere"] = json!(1);
     let e = serde_json::from_value::<EnvelopeResult>(r).unwrap_err();
     assert!(e.to_string().contains("a_field_from_elsewhere"), "{e}");
-}
-
-/// Item 6. Opening an older file says that the line moved, and whether it is fresh.
-#[test]
-fn opening_an_old_file_says_the_line_moved() {
-    let s = bedded_with_volumes();
-    let old = to_old_place(s.document(), &old_line_hash(s.document()));
-    let back = Session::open(&old.to_string()).unwrap();
-    let notes = back.open_notes().join("\n");
-    assert!(
-        notes.contains("reference line") && notes.contains("stages.reference_line"),
-        "{notes}"
-    );
 }
 
 /// What an older OWD hashed for a plan-only fits answer (PR 558's branch, by hand).
@@ -489,38 +431,13 @@ fn an_answer_stored_by_an_older_owd_opens_stale_with_a_note() {
     let mut doc = s.document().clone();
     doc["fits"]["depends_on"] = json!(old_fits_hash(&doc));
     doc["stages"]["envelope"]["depends_on"] = json!(old_envelope_hash(&doc));
-    let back = Session::open(&doc.to_string()).unwrap();
+    let back = Session::open(&common::one_option_text(&doc)).unwrap();
     assert_eq!(back.fits_status(), StageStatus::Stale);
     assert_eq!(back.envelope_status(), StageStatus::Stale);
     let notes = back.open_notes().join("\n");
     assert!(
         notes.contains("owd fits") && notes.contains("owd envelope"),
         "{notes}"
-    );
-}
-
-/// Item 8. A file with the line in both places keeps the stage record and says so.
-#[test]
-fn a_line_in_both_places_keeps_the_stage_record() {
-    let mut s = river(true);
-    s.run_reference_line().unwrap();
-    let mut doc = s.document().clone();
-    let kept = doc["stages"]["reference_line"].clone();
-    doc["inputs"]["reference_line"] = json!({
-        "line": {"type": "LineString", "coordinates": [at(0.0, 0.0), at(10.0, 0.0)]},
-        "parameters": {},
-        "depends_on": "an old hash",
-        "low_confidence": [],
-        "outside_water": [],
-        "notes": [],
-    });
-    let back = Session::open(&doc.to_string()).unwrap();
-    assert_eq!(back.document()["stages"]["reference_line"], kept);
-    assert!(back.document()["inputs"].get("reference_line").is_none());
-    assert!(
-        back.open_notes().join("\n").contains("two places"),
-        "{:?}",
-        back.open_notes()
     );
 }
 

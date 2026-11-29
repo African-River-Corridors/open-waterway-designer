@@ -9,8 +9,6 @@
     selectedId,
     selectedStretch,
     onSelectStretch,
-    onClose,
-    returnFocus = null,
   }: {
     table: OptionTable | null;
     snap: Snapshot | null;
@@ -18,10 +16,8 @@
     stretches: StretchCollection | null;
     selectedId: string | null;
     selectedStretch: { option: string; index: number } | null;
-    onSelectStretch: (s: { option: string; index: number } | null) => void;
-    onClose: () => void;
-    /** What takes the focus when Escape closes the drawer: the button that opened it. */
-    returnFocus?: HTMLElement | null;
+    /** A row picked: the map moves to it; the station goes to its middle chainage. */
+    onSelectStretch: (s: { option: string; index: number }, chainage: number) => void;
   } = $props();
 
   /** The screening outputs of the design line, from the document's volumes results. */
@@ -45,21 +41,10 @@
         : null,
   );
 
-  function onKey(e: KeyboardEvent) {
-    if (e.key !== "Escape") return;
-    e.stopPropagation();
-    onClose();
-    returnFocus?.focus();
-  }
 </script>
 
-<!-- The key handler is Escape, which closes this panel from anywhere inside it. -->
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="drawer" id="stretches-drawer" aria-label="Constraint stretches" tabindex="-1" data-testid="stretches-panel" onkeydown={onKey}>
-  <header>
-    <span class="title">Constraint stretches{#if screening}{" "}({screening.constraint_stretches.length}){/if}</span>
-    <button data-testid="stretches-close" aria-label="Close the constraint stretches" title="Close (Escape)" onclick={onClose}>Close</button>
-  </header>
+<!-- The constraint stretches of the design line (spec 0023: the Stretches tab of the results panel). -->
+<section aria-label="Constraint stretches" data-testid="stretches">
   <div class="body">
     {#if screening}
       <p class="notice" data-testid="screening-notice"><strong>{screening.notice}.</strong> {screening.rules_notice}</p>
@@ -76,15 +61,16 @@
           <tbody>
             {#each screening.constraint_stretches as c, i}
               {@const pick = { option: selectedId!, index: i }}
+              {@const mid = (c.start_chainage_m + c.end_chainage_m) / 2}
               <tr
                 class:selected={selectedStretch?.option === selectedId && selectedStretch?.index === i}
                 data-testid="stretch-row"
                 data-kind={c.kind}
                 data-index={i}
-                onclick={() => onSelectStretch(pick)}
+                onclick={() => onSelectStretch(pick, mid)}
                 tabindex="0"
                 aria-selected={selectedStretch?.option === selectedId && selectedStretch?.index === i}
-                onkeydown={(e) => (e.key === "Enter" || e.key === " ") && onSelectStretch(pick)}
+                onkeydown={(e) => (e.key === "Enter" || e.key === " ") && onSelectStretch(pick, mid)}
               >
                 <td class="name"><span class="mark kind"><span aria-hidden="true">{KIND[c.kind]}</span> {c.kind}</span></td>
                 <td>{m(c.start_chainage_m, 0)}</td>
@@ -107,17 +93,13 @@
       {/if}
       {#if stale}<p class="note">{stale}</p>{/if}
     {:else}
-      <p class="slot" data-testid="no-screening">Run volumes to see the verdict and the constraint stretches of the selected option.</p>
+      <p class="slot" data-testid="no-screening">Run step 5 to see the verdict and the constraint stretches of the design line.</p>
     {/if}
   </div>
 </section>
 
 <style>
-  .drawer { flex: none; display: flex; flex-direction: column; max-height: 45%; min-height: 96px; background: var(--surface); color: var(--ink); border-top: var(--lw-thick) solid var(--ink); }
-  header { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: 3px var(--sp-2); background: var(--surface-2); border-bottom: var(--lw-thin) solid var(--rule-strong); }
-  .title { flex: 1; font: 600 var(--fs-11) var(--font-ui); letter-spacing: var(--track-caps); text-transform: uppercase; }
-  header button { padding: 1px 8px; font-size: var(--fs-11); cursor: pointer; }
-  .body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-3) var(--sp-2); }
+  .body { padding: 0 0 var(--sp-2); }
   table { width: 100%; border-collapse: collapse; font-size: var(--fs-13); }
   th { text-align: right; font: 600 var(--fs-11) var(--font-ui); letter-spacing: 0.04em; color: var(--ink-2); padding: var(--sp-1) var(--sp-2); border-bottom: var(--lw-thin) solid var(--ink); position: sticky; top: 0; background: var(--surface-2); }
   th:first-child, td.name { text-align: left; }

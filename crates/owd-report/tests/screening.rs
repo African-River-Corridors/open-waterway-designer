@@ -51,7 +51,7 @@ fn the_same_input_gives_the_same_bytes() {
 #[test]
 fn every_number_is_the_documents() {
     let (design, dem) = web_with_fits();
-    let doc: Value = serde_json::from_str(&design).unwrap();
+    let doc: Value = common::view_of(&design);
     let r = report(&design, Some(&dem));
     let html = html_text(&r.render(Format::Html).unwrap().bytes);
     let pdf = pdf_pages(&r.render(Format::Pdf).unwrap().bytes).join(" ");
@@ -267,11 +267,11 @@ fn the_box_names_the_rule_sets_the_answers_used() {
         "{b}"
     );
     // Sizing not run: its selection is marked as unused.
-    let mut v: Value = serde_json::from_str(&design).unwrap();
+    let mut v: Value = common::view_of(&design);
     for k in ["results", "depends_on", "engine_version"] {
         v["stages"]["sizing"][k] = Value::Null;
     }
-    let text = v.to_string();
+    let text = common::one_option_text(&v);
     Session::open(&text).expect("a design whose sizing has not run opens");
     let b = data_box(&text, Some(&dem));
     assert!(

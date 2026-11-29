@@ -11,6 +11,8 @@ use owd_format::design::fits::PlanLine;
 use owd_format::design::{Role, Session, StageStatus};
 use serde_json::{Value, json};
 
+mod common;
+
 const UTM30: &str = r#""crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 
 fn line(pts: &[[f64; 2]]) -> String {
@@ -231,7 +233,7 @@ fn with_a_bed_model_a_new_reference_line_makes_the_volumes_stale() {
     s.run_reference_line().unwrap();
     assert_ne!(s.stage_hash(Stage::Volumes), h0);
     // Without a bed model, the reference line does not touch the volumes.
-    let mut t = Session::open(&serde_json::to_string(&before).unwrap()).unwrap();
+    let mut t = Session::open(&common::one_option_text(&before)).unwrap();
     t.clear_bed_model();
     let h1 = t.stage_hash(Stage::Volumes);
     t.run_reference_line().unwrap();

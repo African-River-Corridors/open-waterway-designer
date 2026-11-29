@@ -27,6 +27,8 @@ use owd_format::types::{Chainage, Polyline, RiverPolygon, TerrainSampler, WaterP
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+mod common;
+
 fn web() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/web")
 }
@@ -495,6 +497,7 @@ fn volumes_input() -> VolumesIn {
             pools: vec![],
             beyond_pools: Default::default(),
             step_m: 20.0,
+            locks: vec![],
         },
         river_polygon: Some(RiverPolygon {
             shell: ring(-100.0, 2100.0, -200.0, 200.0),
@@ -535,9 +538,9 @@ fn a_patch_of_two_over_half_the_stations_weighs_their_cut_twice_by_hand() {
         assert_eq!(p.weighted_dredge_area_m2, None);
     }
     assert!(lo > 0 && hi > 0);
-    // Every section has the same cut (a prism): the weighted volume is (lo + 2 hi) / n of the plain.
-    let n = (lo + hi) as f64;
-    let want = plain.totals.dredge_m3 * (lo as f64 + 2.0 * hi as f64) / n;
+    // Every section has the same cut (a prism), and the volumes read a section every metre of the
+    // 2000 m line: the weighted volume is the plain one on the near half and twice it on the far.
+    let want = plain.totals.dredge_m3 * 1.5;
     assert!(close(w.totals.weighted_dredge_m3.unwrap(), want));
     let by_reach: f64 = w
         .by_reach
@@ -703,7 +706,7 @@ fn a_document_with_no_constraints_designs_its_line_again_byte_for_byte() {
     // `no_go_clear` check is written, and nothing else moves.
     let (text, mut s) = example();
     s.run_stage_with(Stage::Alignment, None).unwrap();
-    let before: Value = serde_json::from_str(&text).unwrap();
+    let before: Value = common::view_of(&text);
     assert_eq!(
         s.document()["stages"]["alignment"],
         before["stages"]["alignment"]

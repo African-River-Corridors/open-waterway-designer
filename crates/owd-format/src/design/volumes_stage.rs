@@ -6,6 +6,12 @@
 //! the same [`Volumes`] as `stages.volumes.results.sections`, beside the numbers it has always
 //! stored.
 //!
+//! **The totals are the mean of the walks at every place.** The stations every 25 m are what the
+//! drawings read. The volumes, by reach and in total, are the mean of 25 walks of the same stations,
+//! each moved on 1 m from the last ([`every_place`]): one walk alone reads the ground only where its
+//! stations fall, and can be out by more than a real saving between two lines. The totals say how
+//! far one walk can be out and how far their mean can be ([`Sampling`]).
+//!
 //! An island (a hole in the river polygon) is dry land: its samples are not wet, so their cut is dry
 //! cut, not dredge. The river polygon reaches the walk with its holes (ticket 3).
 //!
@@ -24,7 +30,8 @@ use crate::types::{Chainage, Polyline, RiverPolygon, StageError, TerrainSampler}
 use owd_core::cut_model::{WIDEN_RMAX, widened_hb_from_shape};
 use owd_core::geom::{Polygon, Pt};
 use owd_core::volumes::sections::{
-    CrossSection, HalfWidth, Level, SectionVolumes, section_volumes_weighted,
+    CrossSection, DEFAULT_WALKS, EveryPlace, HalfWidth, Level, SectionVolumes,
+    section_volumes_weighted, walks_at_every_place,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -150,7 +157,26 @@ pub struct ReachVolumes {
     pub weighted_total_m3: Option<f64>,
 }
 
-/// The totals over every station.
+/// How much where the stations fall can move the totals. The totals are the mean of `walks` walks of
+/// the stations, each moved on from the last by the station step over `walks`; one walk alone reads
+/// the line only where its stations fall.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Sampling {
+    /// The walks the totals are the mean of.
+    pub walks: usize,
+    /// The length of line each section of the walks stands for, metres.
+    pub slice_m: f64,
+    /// The total cut can be out by this much either way: half the gap between the mean of the walks
+    /// at even places and the mean of those at odd places.
+    pub band_m3: f64,
+    /// The lowest total cut of one walk alone.
+    pub one_walk_min_m3: f64,
+    /// The highest total cut of one walk alone.
+    pub one_walk_max_m3: f64,
+}
+
+/// The totals over the line: the volumes of the walks at every place, the tallest face and the
+/// stations of the walk that is kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VolumeTotals {
     pub dredge_m3: f64,
@@ -168,12 +194,16 @@ pub struct VolumeTotals {
     pub weighted_excav_m3: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weighted_total_m3: Option<f64>,
+    /// How much where the stations fall can move the totals. Absent in a document written before
+    /// the totals were the mean of the walks at every place: there the totals are one walk's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sampling: Option<Sampling>,
 }
 
 /// What the volumes stage returns.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Volumes {
-    /// The station step, metres: each station stands for this length.
+    /// The station step of the kept walk, metres.
     pub station_m: f64,
     /// Every station, in order of chainage.
     pub stations: Vec<VolumeStation>,
@@ -282,6 +312,59 @@ pub(super) fn walk(
     Ok(v)
 }
 
+/// The walks of `line` at every place of its stations, cut as [`walk`] cuts its stations: the same
+/// settings, the same bend widening (read on each walk's own stations) and the same level. The
+/// totals are their mean; [`walk`] keeps the stations the drawings read. Run it after [`walk`],
+/// which gives the refusals.
+pub(super) fn every_place(
+    line: &[Pt],
+    size: &ChannelSize,
+    river: &[Polygon],
+    level: &dyn Fn(f64) -> f64,
+    settings: &VolumesSettings,
+    terrain: TerrainSampler,
+    weight: Option<TerrainSampler>,
+) -> Result<EveryPlace, StageError> {
+    let engine_shape;
+    let from_shape;
+    let half_width = match settings.half_width_m {
+        Some(h) => HalfWidth::Fixed(h),
+        None => {
+            engine_shape = size.shape()?;
+            from_shape = |xy: &[Pt]| widened_hb_from_shape(xy, engine_shape, WIDEN_RMAX);
+            HalfWidth::FromStations(&from_shape)
+        }
+    };
+    walks_at_every_place(
+        line,
+        terrain,
+        river,
+        &Level::AtChainage(level),
+        size.design_depth_m,
+        &half_width,
+        &settings.cut_model,
+        settings.wet_slope,
+        settings.station_m,
+        DEFAULT_WALKS,
+        settings.maxw_m,
+        settings.dx_m,
+        weight,
+    )
+    .map_err(|e| refuse("VOLUMES_WALK", &e))
+}
+
+/// How much where the stations fall can move the totals of `every`.
+pub(super) fn sampling(every: &EveryPlace) -> Sampling {
+    let (one_walk_min_m3, one_walk_max_m3) = every.walk_range_m3();
+    Sampling {
+        walks: every.walk_totals_m3.len(),
+        slice_m: every.slice_m,
+        band_m3: every.band_m3(),
+        one_walk_min_m3,
+        one_walk_max_m3,
+    }
+}
+
 fn opt(v: f64) -> Option<f64> {
     v.is_finite().then_some(v)
 }
@@ -354,9 +437,14 @@ fn profiled(st: &[CrossSection], profile_at: &[f64]) -> std::collections::BTreeS
     keep
 }
 
-/// The output of a walk: its stations (with profiles where kept), its volumes by the water stage's
-/// stretches, and its totals.
-pub(super) fn summarise(v: &SectionVolumes, water: &DesignWater, profile_at: &[f64]) -> Volumes {
+/// The output of a walk: its stations (with profiles where kept), and the volumes of the walks at
+/// every place (`every`) by the water stage's stretches and in total.
+pub(super) fn summarise(
+    v: &SectionVolumes,
+    every: &EveryPlace,
+    water: &DesignWater,
+    profile_at: &[f64],
+) -> Volumes {
     let keep = profiled(&v.stations, profile_at);
     let stations: Vec<VolumeStation> = v
         .stations
@@ -389,15 +477,17 @@ pub(super) fn summarise(v: &SectionVolumes, water: &DesignWater, profile_at: &[f
             weighted_excav_area_m2: s.weighted_excav_area_m2,
         })
         .collect();
-    // Weighted volumes only when every station has them (a walk with a multiplier).
-    let weighted = !v.stations.is_empty()
-        && v.stations
+    // Weighted volumes only when every section has them (walks with a multiplier).
+    let weighted = !every.sections.is_empty()
+        && every
+            .sections
             .iter()
             .all(|s| s.weighted_dredge_area_m2.is_some() && s.weighted_excav_area_m2.is_some());
     let sum =
-        |xs: &mut dyn Iterator<Item = f64>| owd_core::alignment::bends::py_sum(xs) * v.station_m;
+        |xs: &mut dyn Iterator<Item = f64>| owd_core::alignment::bends::py_sum(xs) * every.slice_m;
 
-    // Each station in the last stretch that starts at or before it (the upper one at a boundary).
+    // Each station and each section in the last stretch that starts at or before it (the upper one
+    // at a boundary).
     let stretches = &water.stretches;
     let reach_of = |c: f64| -> usize { stretches.iter().rposition(|r| r.from.0 <= c).unwrap_or(0) };
     let mut by_reach: Vec<ReachVolumes> = stretches
@@ -417,22 +507,22 @@ pub(super) fn summarise(v: &SectionVolumes, water: &DesignWater, profile_at: &[f
         })
         .collect();
     if !by_reach.is_empty() {
-        let mut dredge: Vec<Vec<f64>> = vec![vec![]; by_reach.len()];
-        let mut excav: Vec<Vec<f64>> = vec![vec![]; by_reach.len()];
-        let mut w_dredge: Vec<Vec<f64>> = vec![vec![]; by_reach.len()];
-        let mut w_excav: Vec<Vec<f64>> = vec![vec![]; by_reach.len()];
-        for s in &v.stations {
+        let n = by_reach.len();
+        let (mut dredge, mut excav) = (vec![vec![]; n], vec![vec![]; n]);
+        let (mut w_dredge, mut w_excav) = (vec![vec![]; n], vec![vec![]; n]);
+        for s in &every.sections {
             let k = reach_of(s.chainage_m);
             dredge[k].push(s.dredge_area_m2);
             excav[k].push(s.excav_area_m2);
             w_dredge[k].push(s.weighted_dredge_area_m2.unwrap_or(f64::NAN));
             w_excav[k].push(s.weighted_excav_area_m2.unwrap_or(f64::NAN));
         }
+        for s in &v.stations {
+            by_reach[reach_of(s.chainage_m)].stations += 1;
+        }
         for (k, r) in by_reach.iter_mut().enumerate() {
-            r.stations = dredge[k].len();
-            r.dredge_m3 =
-                owd_core::alignment::bends::py_sum(dredge[k].iter().copied()) * v.station_m;
-            r.excav_m3 = owd_core::alignment::bends::py_sum(excav[k].iter().copied()) * v.station_m;
+            r.dredge_m3 = sum(&mut dredge[k].iter().copied());
+            r.excav_m3 = sum(&mut excav[k].iter().copied());
             r.total_m3 = r.dredge_m3 + r.excav_m3;
             if weighted {
                 let d = sum(&mut w_dredge[k].iter().copied());
@@ -442,28 +532,37 @@ pub(super) fn summarise(v: &SectionVolumes, water: &DesignWater, profile_at: &[f
                 r.weighted_total_m3 = Some(d + x);
             }
         }
-        // A stretch with no station (two points at one chainage) is not a reach.
-        by_reach.retain(|r| r.stations > 0);
+        // A stretch with no station and no section (two points at one chainage) is not a reach.
+        let mut has_section = vec![false; n];
+        for s in &every.sections {
+            has_section[reach_of(s.chainage_m)] = true;
+        }
+        let mut k = 0;
+        by_reach.retain(|r| {
+            let keep = r.stations > 0 || has_section[k];
+            k += 1;
+            keep
+        });
     }
+    let (w_dredge, w_excav) = (every.weighted_dredge_m3(), every.weighted_excav_m3());
     Volumes {
         station_m: v.station_m,
         totals: VolumeTotals {
-            dredge_m3: v.dredge_m3(),
-            excav_m3: v.excav_m3(),
-            total_m3: v.total_m3(),
-            in_river_m3: v.in_river_m3(),
-            widening_m3: v.widening_m3(),
-            cut_through_m3: v.cut_through_m3(),
+            dredge_m3: every.dredge_m3(),
+            excav_m3: every.excav_m3(),
+            total_m3: every.total_m3(),
+            in_river_m3: every.in_river_m3(),
+            widening_m3: every.widening_m3(),
+            cut_through_m3: every.cut_through_m3(),
             max_face_h_m: v.max_face_h_m(),
             stations: v.stations.len(),
-            weighted_dredge_m3: weighted
-                .then(|| sum(&mut v.stations.iter().filter_map(|s| s.weighted_dredge_area_m2))),
-            weighted_excav_m3: weighted
-                .then(|| sum(&mut v.stations.iter().filter_map(|s| s.weighted_excav_area_m2))),
-            weighted_total_m3: weighted.then(|| {
-                sum(&mut v.stations.iter().filter_map(|s| s.weighted_dredge_area_m2))
-                    + sum(&mut v.stations.iter().filter_map(|s| s.weighted_excav_area_m2))
-            }),
+            weighted_dredge_m3: w_dredge.filter(|_| weighted),
+            weighted_excav_m3: w_excav.filter(|_| weighted),
+            weighted_total_m3: w_dredge
+                .zip(w_excav)
+                .map(|(d, x)| d + x)
+                .filter(|_| weighted),
+            sampling: Some(sampling(every)),
         },
         stations,
         by_reach,
@@ -506,5 +605,14 @@ pub fn volumes_stage_with(
         terrain,
         multiplier,
     )?;
-    Ok(summarise(&v, &w, &input.profile_at))
+    let every = every_place(
+        &input.design_line.0,
+        &input.size,
+        &river,
+        &level,
+        &input.settings,
+        terrain,
+        multiplier,
+    )?;
+    Ok(summarise(&v, &every, &w, &input.profile_at))
 }

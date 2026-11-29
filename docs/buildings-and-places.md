@@ -140,7 +140,9 @@ A place may carry `model` (today only `"block"`), `bearing_deg` (clockwise from 
 `width_m`, `height_m` and `deck_level_m`. A `bridge` with a length and a width is drawn as a deck
 across the river at `deck_level_m`; a `quay` as a slab along the bank, `height_m` tall. Both are
 labelled "placeholder model, not a design", like the weirs and locks, and stand up in the 3D view the
-same way (the map measures a block's height from the terrain at its middle).
+same way (the map measures a block's height from the terrain at its middle). A bridge's block is now
+a model with a deck, two abutments and piers, and its card gives the clearance over the pool water:
+see [Roads and bridges](roads-and-bridges.md).
 
 A real model file could later be attached the same way as the buildings: a glTF file named by path and
 SHA-256 from the place's `model` property, placed at its point, turned to `bearing_deg` and set at

@@ -10,9 +10,10 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
-import { remote } from "webdriverio";
+import { launch } from "./browser.mjs";
+import { item, press, showMessage } from "./menu.mjs";
 import { serve } from "./web-server.mjs";
-import { buildings, places, settlements } from "./synthetic-places.mjs";
+import { buildings, places, roads, settlements } from "./synthetic-places.mjs";
 
 const here = import.meta.dirname;
 const FIXTURES = path.resolve(here, "../../examples/web");
@@ -32,19 +33,10 @@ const STANDARD = {
   client_ref: "kept as it is",
 };
 
-const chrome = (args = []) => ({
-  browserName: "chrome",
-  "wdio:enforceWebDriverClassic": true,
-  "goog:chromeOptions": {
-    ...(process.env.CHROME_BINARY ? { binary: process.env.CHROME_BINARY } : fs.existsSync("/Applications/Google Chrome.app") ? { binary: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" } : {}),
-    args: ["--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1500,950", ...args],
-  },
-});
-
 let origin, server;
 const sessions = [];
 async function start(args) {
-  const b = await remote({ logLevel: "warn", strictSelectors: false, capabilities: chrome(args) });
+  const b = await launch({ args });
   sessions.push(b);
   await b.url(`${origin}/owd/app`);
   await until(b, "the app", async () => (await exists(b, "file-label")) && (await exists(b, "web-label")));
@@ -117,7 +109,7 @@ const standardFiles = (extra = {}) => ({
   "inputs/pools.csv": POOLS,
   ...extra,
 });
-const openProject = async (b) => (await tid(b, "open-project")).click();
+const openProject = async (b) => press(b, "open-project");
 const opened = (b) => until(b, "the project's design", async () => (await text(b, "file-label")).includes("reach-a.owd") && (await exists(b, "project-panel")));
 
 before(async () => {
@@ -136,7 +128,7 @@ after(async () => {
 describe("OWD web: the project folder", () => {
   it("Open project loads the design and its DEM in one step; Save writes back into the folder; exports land in exports/", async () => {
     const b = await start();
-    assert.equal(await text(b, "open-project"), "Open project");
+    assert.equal(await (await item(b, "open-project")).getText(), "Open project");
     await folder(b, standardFiles());
     await openProject(b);
     await opened(b);
@@ -154,6 +146,7 @@ describe("OWD web: the project folder", () => {
     assert.ok(progress.some((l) => /Loading the design and the DEM/.test(l)), `a progress line for the load: ${JSON.stringify(progress)}`);
     assert.ok(!progress.some((l) => /Reading the DEM: .* of .* MB/.test(l)), `no read-the-whole-file progress: ${JSON.stringify(progress)}`);
     assert.equal(await exists(b, "project-progress"), false, "the progress line goes when the project is open");
+    assert.equal(await showMessage(b, "project-progress").catch(() => false), false, "the progress line leaves no message behind (spec 0020)");
     assert.equal(await exists(b, "error"), false);
 
     // The Project panel: the title, and each listed item with its state.
@@ -171,7 +164,7 @@ describe("OWD web: the project folder", () => {
     assert.match(await text(b, "notice"), /named its DEM as `river-dem\.tif`.*`\.\.\/terrain\/reach-a-dem\.tif`.*Save/);
 
     // Save writes back to the design file in the folder, with no dialog.
-    await (await tid(b, "save")).click();
+    await press(b, "save");
     await until(b, "the save notice", async () => (await exists(b, "notice")) && /Saved design\/reach-a\.owd in the project folder/.test(await text(b, "notice")));
     assert.doesNotMatch(await text(b, "file-label"), /unsaved/);
     const saved = await fileText(b, "design/reach-a.owd");
@@ -185,17 +178,17 @@ describe("OWD web: the project folder", () => {
 
     // An export lands in exports/ (made here: the folder had none), and one notice says where.
     assert.equal(await fileText(b, "exports/reach-a.csv"), null);
-    await (await b.$("button=Export CSV")).click();
+    await press(b, "export-csv");
     await until(b, "the CSV notice", async () => (await exists(b, "notice")) && /Exported to exports\/reach-a\.csv in the project folder/.test(await text(b, "notice")));
     const csv = await fileText(b, "exports/reach-a.csv");
     assert.ok(csv && csv.split("\n").length > 2, "the CSV is in exports/");
-    await (await b.$("button=Export GeoJSON")).click();
+    await press(b, "export-geojson");
     await until(b, "the GeoJSON notice", async () => /Exported to exports\/reach-a\.geojson in the project folder/.test(await text(b, "notice")));
     const geojson = await fileText(b, "exports/reach-a.geojson");
     assert.equal(JSON.parse(geojson).type, "FeatureCollection");
     for (const out of [csv, geojson]) assert.equal(out.includes(FOLDER), false, "an export does not name the project folder");
     // The sheets go there too.
-    await (await tid(b, "sheets-toggle")).click();
+    await press(b, "sheets-toggle");
     await until(b, "the sheets", async () => (await exists(b, "export-sheets")) && (await tid(b, "export-sheets")).isEnabled());
     await (await tid(b, "export-sheets")).click();
     await until(b, "the sheets notice", async () => /Sheets exported as PDF: \d+ PDFs? in exports\/ in the project folder/.test(await text(b, "notice")), 240000);
@@ -255,7 +248,7 @@ describe("OWD web: the project folder", () => {
     await until(b, "the picked design", async () => (await text(b, "file-label")).includes("reach-b.owd") && (await exists(b, "project-panel")));
     assert.equal(JSON.parse(await fileText(b, "owd-project.json")).design, "design/reach-b.owd");
     // Its DEM was pointed at the project's, so it is unsaved: save it, or the next Open project asks first.
-    await (await tid(b, "save")).click();
+    await press(b, "save");
     await until(b, "saved", async () => !/unsaved/.test(await text(b, "file-label")));
     assert.equal(JSON.parse(await fileText(b, "design/reach-b.owd")).inputs.dem.path, "../terrain/reach-a-dem.tif");
 
@@ -271,29 +264,31 @@ describe("OWD web: the project folder", () => {
   });
 
 
-  it("buildings, places and settlements the project names are loaded by Open project, said in one calm line, and checked against their hash after a save (BLD-1)", async () => {
+  it("buildings, places, settlements and roads the project names are loaded by Open project, said in one calm line, and checked against their hash after a save (BLD-1)", async () => {
     const b = await start();
-    const project = { ...STANDARD, inputs: { ...STANDARD.inputs, buildings: "inputs/buildings.geojson", points_of_interest: "inputs/points-of-interest.geojson", settlements: "inputs/settlements.geojson" } };
+    const project = { ...STANDARD, inputs: { ...STANDARD.inputs, buildings: "inputs/buildings.geojson", points_of_interest: "inputs/points-of-interest.geojson", settlements: "inputs/settlements.geojson", roads: "inputs/roads.geojson" } };
     const files = standardFiles({
       "owd-project.json": JSON.stringify(project, null, 2),
       "inputs/buildings.geojson": JSON.stringify(buildings(50, { reach: 300 })),
       "inputs/points-of-interest.geojson": JSON.stringify(places()),
       "inputs/settlements.geojson": JSON.stringify(settlements()),
+      "inputs/roads.geojson": JSON.stringify(roads()),
     });
     await folder(b, files);
     await openProject(b);
     await opened(b);
     // One calm line however many inputs, with no warning mark; the design is unsaved.
-    await until(b, "the added line", () => exists(b, "project-added"));
-    assert.equal(await text(b, "project-added").then((t) => t.replace(/Dismiss$/, "").trim()), "The project added 3 inputs to the design (buildings, places, settlements). Save to keep them.");
-    assert.equal(await b.execute(() => document.querySelector('[data-testid="project-added"]').className.includes("warn")), false);
+    await until(b, "the added line", () => showMessage(b, "project-added"));
+    assert.equal(await text(b, "project-added"), "The project added 4 inputs to the design (buildings, places, settlements, roads). Save to keep them.");
+    assert.equal(await (await tid(b, "message-kind")).getText(), "Note", "a note, not a warning");
     assert.match(await text(b, "file-label"), /unsaved/);
-    for (const k of ["buildings", "points_of_interest", "settlements"]) assert.equal(await state(b, k), "loaded", k);
+    for (const k of ["buildings", "points_of_interest", "settlements", "roads"]) assert.equal(await state(b, k), "loaded", k);
     const snap = await snapshot(b);
     assert.equal(snap.document.inputs.buildings.path, "../inputs/buildings.geojson");
+    assert.equal(snap.document.inputs.roads.path, "../inputs/roads.geojson");
     assert.deepEqual(snap.warnings, []);
     // Saved, then opened again: the design names them, so they are attached, and no line is said.
-    await (await tid(b, "save")).click();
+    await press(b, "save");
     await until(b, "the save", async () => !/unsaved/.test(await text(b, "file-label")));
     assert.equal(await exists(b, "project-added"), false);
     await openProject(b);
@@ -347,17 +342,27 @@ describe("OWD web: the project folder", () => {
     assert.match(await text(b, "file-label"), /Untitled/);
   });
 
-  it("remembers the folder and offers Reopen on the next start", async () => {
+  it("remembers the folder and offers Reopen on the next start: on the start card, or in the File menu when a design is open (spec 0018)", async () => {
     const b = await start();
-    assert.equal(await exists(b, "reopen-banner"), false, "nothing to offer the first time");
+    assert.equal(await exists(b, "reopen-row"), false, "nothing to offer the first time");
+    assert.equal(await exists(b, "menu-reopen-project"), false);
     await folder(b, standardFiles());
     await openProject(b);
     await opened(b);
-    await (await tid(b, "save")).click();
+    await press(b, "save");
     await until(b, "saved", async () => !/unsaved/.test(await text(b, "file-label")));
-    // A new start: the folder is offered by its title, and one press opens the design with its DEM again.
+    // A new start that brings the design back: a design is open, so no card; the File menu offers the folder.
+    await b.url(`${origin}/owd/app`);
+    await until(b, "the offer in the File menu", async () => exists(b, "menu-reopen-project"));
+    assert.equal(await exists(b, "start-card"), false);
+    assert.equal(await (await item(b, "menu-reopen-project")).getText(), "Reopen Reach A screening");
+    await b.keys("Escape");
+    // A new start with nothing open: the start card, with its Reopen row; the old Reopen bar is gone.
+    await b.execute(async () => await window.__owdPlatform.call("new_file"));
     await b.url(`${origin}/owd/app`);
     await until(b, "the offer", async () => exists(b, "reopen-project"));
+    assert.equal(await exists(b, "reopen-banner"), false, "no Reopen bar");
+    assert.equal(await (await tid(b, "reopen-row")).isDisplayed(), true);
     assert.equal(await text(b, "reopen-project"), "Reopen Reach A screening");
     assert.equal(await exists(b, "project-panel"), false, "the folder is offered, not opened by itself");
     // Nothing about the folder is in the browser's plain storage: the handle is in IndexedDB.
@@ -367,29 +372,35 @@ describe("OWD web: the project folder", () => {
     assert.equal(await state(b, "dem"), "loaded");
     assert.deepEqual((await snapshot(b)).warnings, []);
     assert.doesNotMatch(await text(b, "file-label"), /unsaved/, "the saved design names its DEM as the project does");
-    assert.equal(await exists(b, "reopen-banner"), false);
-    // Open (a single file) leaves the project: the panel goes.
+    assert.equal(await exists(b, "start-card"), false, "the card closes once the design is open");
+    assert.equal(await exists(b, "menu-reopen-project"), false, "the open project is not offered again");
+    // Forget it: the row goes, and the folder is not offered again.
     await b.execute(async () => await window.__owdPlatform.call("new_file"));
     await b.url(`${origin}/owd/app`);
     await until(b, "the offer again", async () => exists(b, "reopen-project"));
     await (await tid(b, "reopen-forget")).click();
     // The offer goes when the folder is forgotten (the store has answered).
-    await until(b, "the folder forgotten", async () => !(await exists(b, "reopen-banner")));
+    await until(b, "the folder forgotten", async () => !(await exists(b, "reopen-row")));
+    assert.equal(await exists(b, "start-card"), true, "the card stays, without the row");
     await b.url(`${origin}/owd/app`);
     await until(b, "the app", async () => exists(b, "file-label"));
     await new Promise((r) => setTimeout(r, 500));
-    assert.equal(await exists(b, "reopen-banner"), false, "a forgotten folder is not offered");
+    assert.equal(await exists(b, "reopen-row"), false, "a forgotten folder is not offered");
+    assert.equal(await exists(b, "menu-reopen-project"), false);
   });
 
   it("where the browser has no folder dialog the button says so, and Open and Load… stay", async () => {
     // Chrome without the File System Access dialogs is what Firefox and Safari give the page.
     const b = await start(["--disable-blink-features=FileSystemAccessLocal"]);
     assert.equal(await b.execute(() => typeof window.showDirectoryPicker), "undefined");
-    assert.equal(await text(b, "open-project"), "Open project (Chrome or Edge only)");
-    await (await tid(b, "open-project")).click();
+    assert.equal(await (await item(b, "open-project")).getText(), "Open project (Chrome or Edge only)");
+    await press(b, "open-project");
     await until(b, "the plain notice", async () => exists(b, "notice"));
     assert.match(await text(b, "notice"), /This browser cannot open a folder: Chrome and Edge can\. Use Open for the design and Load… for the DEM\./);
-    assert.equal(await (await b.$("button=Open")).isExisting(), true);
+    assert.equal(await exists(b, "open"), true);
+    // The start card closes (Escape): the step panel is whole, with Load….
+    await b.keys("Escape");
+    await until(b, "the start card to close", async () => !(await exists(b, "start-card")));
     assert.equal(await exists(b, "load-dem"), true);
     assert.equal(await exists(b, "error"), false);
   });

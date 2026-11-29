@@ -6,6 +6,8 @@
 use serde_json::{Value, json};
 use std::process::Command;
 
+mod common;
+
 fn owd(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_owd"))
         .args(args)
@@ -41,7 +43,7 @@ fn rates_are_stored_and_a_design_without_stored_volumes_is_refused_by_code() {
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("COST_NO_VOLUMES"), "{err}");
     // The rates were stored all the same.
-    let d: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let d: Value = common::read_view(&doc);
     assert_eq!(d["inputs"]["rates"], table);
 
     // A table in two currencies is refused, and the stored one stays.
@@ -56,7 +58,7 @@ fn rates_are_stored_and_a_design_without_stored_volumes_is_refused_by_code() {
     ]);
     assert_eq!(o.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&o.stderr).contains("COST_MIXED_CURRENCY"));
-    let d: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let d: Value = common::read_view(&doc);
     assert_eq!(d["inputs"]["rates"], table);
     let _ = std::fs::remove_dir_all(&dir);
 }

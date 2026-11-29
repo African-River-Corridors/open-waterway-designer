@@ -10,6 +10,8 @@ use owd_shell::state::AppState;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+mod common;
+
 const UTM30: &str = r#""crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 
 fn design() -> String {
@@ -54,7 +56,7 @@ fn both(
     let mut shell = AppState::open(&doc, &text, None).unwrap();
     let from_shell = shell
         .set_run_inputs(objective, &limits.join("\n"), level)
-        .map(|()| serde_json::from_str(&shell.save_text_for(&doc)).unwrap());
+        .map(|()| common::view_of(&shell.save_text_for(&doc)));
 
     let flags = RunFlags {
         objective: Some(objective.to_string()),
@@ -63,7 +65,7 @@ fn both(
         target_level: Some(level.to_string()),
     };
     let from_cli = run_inputs(&doc.to_string_lossy(), &flags, &None, true)
-        .map(|()| serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap())
+        .map(|()| common::read_view(&doc))
         .map_err(|f| f.message);
     (from_cli, from_shell)
 }

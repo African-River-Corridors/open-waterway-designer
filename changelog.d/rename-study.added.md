@@ -1,0 +1,1 @@
+- **Rename the study.** Click the study's name in the menu bar to rename it. Only the title changes: no step goes out of date. An empty name is refused.

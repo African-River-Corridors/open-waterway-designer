@@ -5,6 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod common;
+
 fn owd(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_owd"))
         .args(args)
@@ -15,15 +17,14 @@ fn owd(args: &[&str]) -> std::process::Output {
 /// A copy of the web example with its terrain and its water level taken away.
 fn no_terrain(tag: &str) -> PathBuf {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/web/river-example.owd");
-    let mut doc: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(src).unwrap()).unwrap();
+    let mut doc: serde_json::Value = common::read_view(src);
     doc["inputs"]["dem"] = serde_json::Value::Null;
     doc["inputs"]["water_level"] = serde_json::Value::Null;
     let dir = std::env::temp_dir().join(format!("owd-plan-cut-cmd-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("d.owd");
-    std::fs::write(&path, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+    common::write_view(&path, &doc);
     path
 }
 
@@ -36,8 +37,7 @@ fn plan_cut_runs_with_no_terrain_and_prints_a_plan_only_result() {
 
     // The printed result is the stored one.
     let printed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let doc: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let doc: serde_json::Value = common::read_view(&path);
     let stored = &doc["stages"]["plan_cut"]["results"];
     assert_eq!(&printed, stored);
     assert!(

@@ -20,6 +20,11 @@
 //!
 //! The mouth (spec 0017, chainage from the mouth) is worked out after the move: see
 //! [`Session::old_file_mouth`]. The move itself runs on the raw JSON, before the schema check.
+//!
+//! Format 0.6 (spec 0033 task B3) opens no older file, so nothing opens through this reader now.
+//! Task B10 deletes it with the rest of the old-format work; until then it is kept as it was.
+
+#![allow(dead_code)]
 
 use super::design_line::DesignLine;
 use super::hash::hash_value;
@@ -269,6 +274,7 @@ pub fn from_0_4(doc: &mut Value, fresh: &[Stage]) -> (Vec<OpenNote>, Vec<Stage>)
     }
     if let Some(l) = lattice
         && !keep.contains(&Stage::Optimise)
+        && DesignLine::from_old_option(l).is_some()
     {
         notes.push(OpenNote::action(format!(
             "the pool lattice's line `{}` is kept in the optimise stage; it is the design line again \
@@ -303,7 +309,23 @@ pub fn from_0_4(doc: &mut Value, fresh: &[Stage]) -> (Vec<OpenNote>, Vec<Stage>)
         let kept = chosen.is_some_and(|c| c["id"] == o["id"])
             || lattice.is_some_and(|l| l["id"] == o["id"])
             || given_kept.as_ref().is_some_and(|g| *g == o["id"]);
-        if !kept {
+        // A chosen or lattice option whose line has fewer than two points makes no design line.
+        if kept && DesignLine::from_old_option(o).is_none() {
+            let run = if o["method"] == "lattice" {
+                "owd optimise".to_string()
+            } else {
+                format!(
+                    "owd align --method {}",
+                    o["method"].as_str().unwrap_or("?").replace('_', "-")
+                )
+            };
+            notes.push(OpenNote::action(format!(
+                "the option `{}` ({}) is not kept: its line has fewer than two points; run `{run}` \
+                 to make a new line",
+                o["id"].as_str().unwrap_or("?"),
+                o["name"].as_str().unwrap_or("?"),
+            )));
+        } else if !kept {
             notes.push(OpenNote::action(format!(
                 "the option `{}` ({}) is not kept: one design line per run; run `owd align --method {}` to make it the design line",
                 o["id"].as_str().unwrap_or("?"),

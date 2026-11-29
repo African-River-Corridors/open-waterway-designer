@@ -113,11 +113,12 @@ fn section_m2(s: &Session, river_half_m: f64) -> (f64, f64) {
     (all, inside)
 }
 
-/// The numbers the stage reports today, against the closed form: they must not move.
+/// The numbers the stage reports today, against the closed form: they must not move. The totals
+/// count the line's own length, 3000 m: the 121 stations every 25 m stand for 120 steps of it.
 fn todays_numbers_hold(s: &Session, river_half_m: f64) {
     let r = row(s);
     let (all, inside) = section_m2(s, river_half_m);
-    let to_m3 = STATION_M * STATIONS;
+    let to_m3 = STATION_M * (STATIONS - 1.0);
     assert_eq!(r["stations"], json!(121));
     close(num(&r, "dredge_m3"), inside * to_m3, "dredge_m3");
     close(num(&r, "excav_m3"), (all - inside) * to_m3, "excav_m3");

@@ -1,16 +1,25 @@
 # The window optimiser
 
-The window optimiser is a method of the optimise stage (`method: "windows"`, `owd optimise
---method windows`). It makes a design line cheaper to dig, a stretch of 1 to 2 km at a time, and it
-judges every change with the same measure the volumes stage reports. It is off by default.
+The window optimiser is the refine stage (spec 0034), after the optimise stage: an option's
+`stages.refine`, run with `owd refine`, switched off with `owd refine --off`. It makes a design
+line cheaper to dig, one window of 800 to 2,500 m at a time (1,500 m aimed for), and it judges every change with the
+same measure the volumes stage reports. It is off by default. Switched on and up to date, its line
+is the one the volumes measure; off, they measure the optimise stage's line, and its result is
+kept. It never changes the optimise stage.
+
+In the app it is step 4b, Refine the line, between Weirs and pools and Quantities. The switch in its
+row turns it on; it then waits for Run, like steps 3 to 5. Its settings window holds the window
+length, the least gain to keep a change and the polish settings. The Windows tab of the results
+panel lists its windows. The map draws its line as the design line, and the Layers tick *Weir step
+line* shows step 4's line beside it, thin and dashed.
 
 ## What it does
 
-1. **It takes a starting line.** The alignment's design line, or a line given with
-   `owd design-line`. With no alignment, the river centreline.
+1. **It takes a starting line.** The optimise stage's design line: the pool lattice's line, with
+   its weirs and pools.
 2. **It cuts the line into windows.** A seam (the point where two windows meet) is forced at each
-   end of the line, at each weir site of an earlier pool-lattice run, and at each end of a recorded
-   cut-through. Between forced seams, free seams go every 800 to 2,500 m (1,500 m preferred) where
+   end of the line, at each weir site of the optimise stage, and at each end of a permitted
+   stretch of a river-following line (a cut-through or a forced stretch). Between forced seams, free seams go every 800 to 2,500 m (1,500 m preferred) where
    the line is straight, inside the river and near its centreline. Of all the chains of seams that
    fit, the one whose worst seam is straightest is chosen, then the one nearest the preferred length.
    Where no seam can stand on such a straight, one is placed anyway and the record says so
@@ -42,9 +51,9 @@ judges every change with the same measure the volumes stage reports. It is off b
 
 ## What it keeps
 
-The weir cascade is not run. When the optimise stage has a fresh run of the pool lattice, its pools,
-pool levels and weirs are kept, and each weir is a forced seam with a straight of two vessel lengths
-through it. Otherwise the design's own water level is used. With no DEM the windows are optimised on
+The weir cascade is not run again. The optimise stage's pools, pool levels and weirs are kept, and
+each weir is a forced seam with a straight of two vessel lengths through it. With no weirs, the
+design's own water level is used. With no DEM the windows are optimised on
 plan area: the channel's footprint outside the river polygon, times the land weight (1 when not set),
 plus the length cost.
 
@@ -52,7 +61,8 @@ plus the length cost.
 (`method: "river_following"`) and a given line may move only inside the river and inside the room of
 their permitted stretches. For a river-following line these are its record's
 `permitted_stretches` (`{id, kind: cut_through | forced, from, to, room_m}`, design-line chainage,
-read from the line's details); a cut-through's two ends are also forced seams. A given line has no
+read from the alignment line's details and put on the starting line); the two ends of every permitted stretch, cut-through or forced, are
+also forced seams. A given line has no
 record: its own off-river stretches (the design line's `cut_offs`) are its permitted ground, with a
 room of `cut_through_room_m` either side, and they are not seams. `"on"` holds any line the same
 way; `"off"` frees it (the land weight then carries the preference for water).
@@ -74,7 +84,7 @@ totals give the whole line's cost before and after, measured end to end.
 
 ## Settings
 
-All under `windows` in the optimise settings. A setting left `null` takes its value from the sizing.
+All in the refine stage's settings (`stages.refine.settings` of the option), beside the switch `enabled`. A setting left `null` takes its value from the sizing.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -96,7 +106,7 @@ All under `windows` in the optimise settings. A setting left `null` takes its va
 | `heuristic` | `c_min` | `c_min` (the length weight per metre: exact) or `none` |
 | `max_expand`, `max_states` | 2,000,000, 2,000,000 | Caps per window (a state takes about 600 bytes with its grid and polish) |
 | `window_time_s` | none | A wall-clock limit per window (s). Off by default: the caps `max_expand` and `max_states` bound a window, so a busy machine gives the same answer, later |
-| `polish` | true | With `polish_spacings_m` (R_min / 3.6 … / 1.44), `polish_max_shift_m` (½ bottom width, ≥ 15), `polish_station_m` 20, `polish_radius_margin_m` (max 20 m, 6 % of R_min) |
+| `polish` | true | With `polish_spacings_m` (R_min / 3.6 … / 1.44), `polish_max_shift_m` (½ bottom width, ≥ 15), `polish_station_m` 20, `polish_radius_margin_m` (6 % of R_min, at least 20 m) |
 | `adopt_threshold` | 0.01 | Adopt at 1 % cheaper |
 | `turn_limit_deg`, `length_ratio_limit` | 1,080, 3 | The loop test |
 | `search_rake_step_m`, `search_ds_m` | 2, 8 | The search's sampling across and along |

@@ -10,6 +10,8 @@
 use owd_format::design::{AlignMethod, Role, Session, Stage, StageStatus};
 use serde_json::{Value, json};
 
+mod common;
+
 const UTM30: &str = r#","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 
 fn design() -> Session {
@@ -51,9 +53,9 @@ fn with_fresh_lattice() -> Session {
     op["results"] = json!({"design_line": lattice});
     op["engine_version"] = engine;
     op["depends_on"] = json!("0".repeat(64));
-    let s = Session::open(&doc.to_string()).unwrap();
+    let s = Session::open(&common::one_option_text(&doc)).unwrap();
     doc["stages"]["optimise"]["depends_on"] = json!(s.stage_hash(Stage::Optimise));
-    let s = Session::open(&doc.to_string()).unwrap();
+    let s = Session::open(&common::one_option_text(&doc)).unwrap();
     assert_eq!(s.stage_status(Stage::Optimise), StageStatus::Fresh);
     s
 }

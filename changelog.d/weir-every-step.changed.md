@@ -1,0 +1,1 @@
+- **Pool labels start off on the map.** The Pool levels layer (each pool's reach and its label) now starts unticked, so the weirs' labels show without the pools' crowding them. It stays in the Layers list. A user who had unticked Pool levels before finds it ticked once, as the stored ticks name only the layers that differ from the default.

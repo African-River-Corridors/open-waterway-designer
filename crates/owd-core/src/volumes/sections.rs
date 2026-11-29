@@ -407,6 +407,258 @@ pub fn section_volumes_weighted(
     Ok(out)
 }
 
+/// The walks a volume total is the mean of: one for every metre of a 25 m station step.
+pub const DEFAULT_WALKS: usize = 25;
+
+/// The areas of one section of [`walks_at_every_place`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlaceAreas {
+    pub chainage_m: f64,
+    pub dredge_area_m2: f64,
+    pub excav_area_m2: f64,
+    pub max_face_h_m: f64,
+    /// See [`CrossSection::has_water`].
+    pub has_water: bool,
+    pub weighted_dredge_area_m2: Option<f64>,
+    pub weighted_excav_area_m2: Option<f64>,
+}
+
+/// The volumes of a line as the mean of its station walks at every place.
+///
+/// Why: one walk with a station every 25 m reads the ground and the bend widening only at its
+/// stations. Where they change within 25 m, the total depends on where the stations fall: in a
+/// worked example the same line read up to 0.6 % more or less when its stations moved by 1 to
+/// 24 m, which hides a real saving between two lines. A walk at every metre reads the line evenly.
+/// Each of its sections is cut as a 25 m walk cuts it, with the heading and the bend widening of
+/// that walk's own stations, so the cut model and the widening rule do not change: only where the
+/// sections stand. The spread of the walks is what one 25 m walk can be out by.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EveryPlace {
+    /// Every section of every walk, in order of chainage.
+    pub sections: Vec<PlaceAreas>,
+    /// The length each section stands for: the line's length over the number of sections.
+    pub slice_m: f64,
+    /// The total cut (dredge and dry cut) of each walk alone, in order of its place.
+    pub walk_totals_m3: Vec<f64>,
+}
+
+impl EveryPlace {
+    fn sum(&self, f: impl Fn(&PlaceAreas) -> f64) -> f64 {
+        py_sum(self.sections.iter().map(f)) * self.slice_m
+    }
+
+    pub fn dredge_m3(&self) -> f64 {
+        self.sum(|s| s.dredge_area_m2)
+    }
+
+    pub fn excav_m3(&self) -> f64 {
+        self.sum(|s| s.excav_area_m2)
+    }
+
+    pub fn total_m3(&self) -> f64 {
+        self.dredge_m3() + self.excav_m3()
+    }
+
+    pub fn in_river_m3(&self) -> f64 {
+        self.dredge_m3()
+    }
+
+    pub fn widening_m3(&self) -> f64 {
+        self.sum(|s| if s.has_water { s.excav_area_m2 } else { 0.0 })
+    }
+
+    pub fn cut_through_m3(&self) -> f64 {
+        self.sum(|s| if s.has_water { 0.0 } else { s.excav_area_m2 })
+    }
+
+    /// The weighted dredge; `None` when the walks had no multiplier.
+    pub fn weighted_dredge_m3(&self) -> Option<f64> {
+        self.weighted(|s| s.weighted_dredge_area_m2)
+    }
+
+    pub fn weighted_excav_m3(&self) -> Option<f64> {
+        self.weighted(|s| s.weighted_excav_area_m2)
+    }
+
+    fn weighted(&self, f: impl Fn(&PlaceAreas) -> Option<f64>) -> Option<f64> {
+        let first = self.sections.first()?;
+        f(first)?;
+        Some(self.sum(|s| f(s).unwrap_or(0.0)))
+    }
+
+    /// The lowest and the highest total of one walk alone.
+    pub fn walk_range_m3(&self) -> (f64, f64) {
+        self.walk_totals_m3
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), t| {
+                (lo.min(*t), hi.max(*t))
+            })
+    }
+
+    /// The sampling error of [`EveryPlace::total_m3`], stated as a band: half the gap between the
+    /// mean of the walks at even places and the mean of those at odd places. Each half is a walk
+    /// every 2 m; the total is their mean, so half their gap is what the total can be out by.
+    pub fn band_m3(&self) -> f64 {
+        let mean = |odd: usize| {
+            let t: Vec<f64> = self
+                .walk_totals_m3
+                .iter()
+                .skip(odd)
+                .step_by(2)
+                .copied()
+                .collect();
+            if t.is_empty() {
+                f64::NAN
+            } else {
+                py_sum(t.iter().copied()) / t.len() as f64
+            }
+        };
+        let gap = 0.5 * (mean(0) - mean(1)).abs();
+        if gap.is_finite() { gap } else { 0.0 }
+    }
+}
+
+/// The station walks of `line` at every place: `walks` walks, each with a station every
+/// `station_m` or a little less (the line's length over a whole number of steps, at least two), the
+/// first station of walk `o` at `(o + 0.5) / walks` of a step from the start. Every section is cut
+/// as [`section_volumes_weighted`] cuts a station, with the heading and the half-width of its own
+/// walk's stations. Together they are one walk with a section every `station_m / walks` (each
+/// standing for that length, so the sections count the line's own length) and their mean is its
+/// total. See [`EveryPlace`] for why.
+#[allow(clippy::too_many_arguments)]
+pub fn walks_at_every_place(
+    line: &[Pt],
+    terrain: TerrainSampler,
+    river_polygon: &[Polygon],
+    wl: &Level,
+    depth: f64,
+    hb: &HalfWidth,
+    model: &str,
+    wet_slope: f64,
+    station_m: f64,
+    walks: usize,
+    maxw_m: f64,
+    dx_m: f64,
+    weight: Option<TerrainSampler>,
+) -> Result<EveryPlace, Refusal> {
+    let mdl = normalise_model(model);
+    if mdl != CUT_MODEL && mdl != CUT_MODEL_B {
+        return Err(format!(
+            "unknown cut model {}; use 'a' or 'b'",
+            repr_str(model)
+        ));
+    }
+    let walks = walks.max(1);
+    let length = linear::length(line);
+    let steps = ((length / station_m).round() as usize).max(2);
+    let step = length / steps as f64;
+    let cut = SectionCut::new(
+        river_polygon,
+        depth,
+        &mdl,
+        wet_slope,
+        maxw_m,
+        dx_m,
+        None,
+        None,
+    );
+    let m = cut.offs.len();
+    let mut sections = Vec::with_capacity(steps * walks);
+    let mut walk_totals_m3 = Vec::with_capacity(walks);
+    let mut buf = CutBuffers::default();
+    for o in 0..walks {
+        let start = step * (o as f64 + 0.5) / walks as f64;
+        let chain: Vec<f64> = (0..steps).map(|i| start + i as f64 * step).collect();
+        let xy: Vec<Pt> = chain
+            .iter()
+            .map(|&d| linear::interpolate(line, d).unwrap_or([f64::NAN, f64::NAN]))
+            .collect();
+        let th = gradient_headings(&xy);
+        let hb_st: Vec<f64> = match hb {
+            HalfWidth::Fixed(v) => vec![*v; xy.len()],
+            HalfWidth::PerStation(_) => {
+                return Err("the walks at every place read the half-width from the line".into());
+            }
+            HalfWidth::FromStations(f) => f(&xy),
+        };
+        let mut walk_area = 0.0;
+        let mut a = 0;
+        while a < xy.len() {
+            let b = std::cmp::min(a + DEFAULT_CHUNK, xy.len());
+            let mut ax = Vec::with_capacity((b - a) * m);
+            let mut ay = Vec::with_capacity((b - a) * m);
+            for i in a..b {
+                cut.sample_points(xy[i], th[i], &mut ax, &mut ay);
+            }
+            let z_all = terrain(&ax, &ay);
+            let w_all = weight.map(|f| f(&ax, &ay));
+            if z_all.len() != (b - a) * m || w_all.as_ref().is_some_and(|w| w.len() != z_all.len())
+            {
+                return Err(format!(
+                    "the terrain or the multiplier gave the wrong number of values for {} samples",
+                    (b - a) * m
+                ));
+            }
+            for (j, i) in (a..b).enumerate() {
+                let st = StationAt {
+                    chainage_m: chain[i],
+                    xy: xy[i],
+                    heading_rad: th[i],
+                    hb: hb_st[i],
+                    wl: wl.at(chain[i]),
+                };
+                let span = j * m..(j + 1) * m;
+                let StationAreas { areas, has_water } = cut.areas(
+                    &st,
+                    &ax[span.clone()],
+                    &ay[span.clone()],
+                    &z_all[span.clone()],
+                    w_all.as_ref().map(|w| &w[span]),
+                    &mut buf,
+                )?;
+                walk_area += areas.dredge + areas.excav;
+                sections.push(PlaceAreas {
+                    chainage_m: chain[i],
+                    dredge_area_m2: areas.dredge,
+                    excav_area_m2: areas.excav,
+                    max_face_h_m: areas.max_face_h,
+                    has_water,
+                    weighted_dredge_area_m2: areas.weighted_dredge,
+                    weighted_excav_area_m2: areas.weighted_excav,
+                });
+            }
+            a = b;
+        }
+        walk_totals_m3.push(walk_area * step);
+    }
+    sections.sort_by(|p, q| p.chainage_m.total_cmp(&q.chainage_m));
+    Ok(EveryPlace {
+        sections,
+        slice_m: step / walks as f64,
+        walk_totals_m3,
+    })
+}
+
+/// Headings of a run of points: central differences, one-sided at the ends (`np.gradient`), as
+/// [`station_frame`] reads them.
+fn gradient_headings(xy: &[Pt]) -> Vec<f64> {
+    let m = xy.len();
+    (0..m)
+        .map(|i| {
+            let (p, q) = if m < 2 {
+                return 0.0;
+            } else if i == 0 {
+                (xy[0], xy[1])
+            } else if i == m - 1 {
+                (xy[m - 2], xy[m - 1])
+            } else {
+                (xy[i - 1], xy[i + 1])
+            };
+            libm::atan2(q[1] - p[1], q[0] - p[0])
+        })
+        .collect()
+}
+
 /// Where one station of a walk stands and what its section is cut to: its chainage, its place,
 /// the line's heading there, the bottom half-width and the pool water level.
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -11,6 +11,8 @@ use owd_core::synthetic::{RiverParams, synthetic_river};
 use owd_format::design::{AlignMethod, DesignError, Role, Session, Stage, StageStatus};
 use serde_json::{Value, json};
 
+mod common;
+
 const UTM30: &str = r#","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 const SHIFT: Pt = [500_000.0, 600_000.0];
 
@@ -324,7 +326,7 @@ fn the_reroute_fairness_weight_is_a_stage_setting_and_the_schema_knows_it() {
     let mut doc = s.document().clone();
     doc["stages"]["alignment"]["settings"] = json!({"reroute": {"fairness_weight": -1.0}});
     let schema = owd_format::design::schema::schema();
-    let errors = owd_format::design::schema::validate(&schema, &doc);
+    let errors = owd_format::design::schema::validate(&schema, &common::one_option_file(&doc));
     assert!(
         errors.iter().any(|m| m.contains("fairness_weight")),
         "{errors:?}"

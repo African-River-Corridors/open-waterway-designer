@@ -28,6 +28,11 @@
 //! - a terminal level above the level cap is refused, rather than reporting "no feasible
 //!   cascade";
 //! - candidate sites beyond the terminal are dropped, and the result says how many.
+//!
+//! Fixed sites (spec 0029, weir sites from the engineer): a site flagged in `site_fixed` always
+//! holds a weir. The search never steps over one, and only ends at or above the last one. A fixed
+//! site outside `(start_m, terminal_m]`, or two fixed sites closer than `min_spacing_m`, are
+//! refused before the search, by id.
 
 use crate::cut_model::{CUT_MODEL, DX_M, MAXW_M, STATION_M, WET_SLOPE_H_PER_V};
 use crate::geom::{Polygon, Pt};
@@ -66,6 +71,9 @@ pub struct CascadeConfig {
     /// Ranked distinct endings to return.
     pub k_best: i64,
     pub site_ids: Option<Vec<String>>,
+    /// One flag per candidate site: `true` is a site where a weir must stand (spec 0029). `None`:
+    /// no site is fixed.
+    pub site_fixed: Option<Vec<bool>>,
 }
 
 impl CascadeConfig {
@@ -87,6 +95,7 @@ impl CascadeConfig {
             level_cap_m: None,
             k_best: 5,
             site_ids: None,
+            site_fixed: None,
         }
     }
 
@@ -101,6 +110,12 @@ impl CascadeConfig {
         {
             return Err("site_ids must match candidate_sites_m one to one".into());
         }
+        if let Some(f) = &self.site_fixed
+            && f.len() != self.candidate_sites_m.len()
+        {
+            return Err("site_fixed must match candidate_sites_m one to one".into());
+        }
+        self.check_fixed()?;
         let max_lift = self
             .lifts_m
             .iter()
@@ -119,6 +134,41 @@ impl CascadeConfig {
             ));
         }
         Ok(self)
+    }
+
+    /// The fixed sites: each inside `(start_m, terminal_m]`, and no two closer than `min_spacing_m`.
+    fn check_fixed(&self) -> Result<(), Refusal> {
+        let mut fixed: Vec<(f64, String)> = site_rows(self)
+            .into_iter()
+            .filter(|r| r.2)
+            .map(|r| (r.0, r.1))
+            .collect();
+        fixed.sort_by(|a, b| cmp(a.0, b.0));
+        if let Some((c, id)) = fixed
+            .iter()
+            .find(|(c, _)| !(self.start_m < *c && *c <= self.terminal_m))
+        {
+            return Err(format!(
+                "the fixed weir site {id} at {} m is outside the waterway ({} m to {} m): a weir \
+                 must stand there, and it cannot",
+                general(*c),
+                general(self.start_m),
+                general(self.terminal_m)
+            ));
+        }
+        for w in fixed.windows(2) {
+            if w[1].0 - w[0].0 < self.min_spacing_m {
+                return Err(format!(
+                    "the fixed weir sites {} and {} are {} m apart, closer than min_spacing_m {} m: \
+                     both must hold a weir, and they cannot",
+                    w[0].1,
+                    w[1].1,
+                    general(w[1].0 - w[0].0),
+                    general(self.min_spacing_m)
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn cap(&self) -> f64 {
@@ -236,21 +286,32 @@ pub fn cascade_levels(cfg: &CascadeConfig) -> Vec<f64> {
     reach
 }
 
-/// The candidate sites inside `(start, terminal]`, sorted, and how many were dropped.
-fn sites(cfg: &CascadeConfig) -> (Vec<(f64, String)>, usize) {
+/// Every site as `(chainage, id, fixed)`, in the order given.
+fn site_rows(cfg: &CascadeConfig) -> Vec<(f64, String, bool)> {
+    let n = cfg.candidate_sites_m.len();
     let ids: Vec<String> = match &cfg.site_ids {
         Some(ids) => ids.clone(),
-        None => (0..cfg.candidate_sites_m.len())
-            .map(|i| format!("S{}", i + 1))
-            .collect(),
+        None => (0..n).map(|i| format!("S{}", i + 1)).collect(),
     };
-    let mut rows: Vec<(f64, String)> = cfg.candidate_sites_m.iter().copied().zip(ids).collect();
+    let fixed = cfg.site_fixed.clone().unwrap_or_else(|| vec![false; n]);
+    cfg.candidate_sites_m
+        .iter()
+        .copied()
+        .zip(ids)
+        .zip(fixed)
+        .map(|((c, id), f)| (c, id, f))
+        .collect()
+}
+
+/// The candidate sites inside `(start, terminal]`, sorted, and how many were dropped.
+fn sites(cfg: &CascadeConfig) -> (Vec<(f64, String, bool)>, usize) {
+    let mut rows = site_rows(cfg);
     // Python sorts the (site, id) tuples: by site, then by id.
     rows.sort_by(|a, b| cmp(a.0, b.0).then_with(|| a.1.cmp(&b.1)));
     let total = rows.len();
-    let kept: Vec<(f64, String)> = rows
+    let kept: Vec<(f64, String, bool)> = rows
         .into_iter()
-        .filter(|(c, _)| cfg.start_m < *c && *c <= cfg.terminal_m)
+        .filter(|(c, _, _)| cfg.start_m < *c && *c <= cfg.terminal_m)
         .collect();
     let dropped = total - kept.len();
     (kept, dropped)
@@ -267,7 +328,22 @@ pub fn search_cascade(
 ) -> Result<CascadeSearch, Refusal> {
     let (kept, dropped) = sites(cfg);
     let mut s: Vec<(f64, String)> = vec![(cfg.start_m, "SOURCE".to_string())];
-    s.extend(kept);
+    let mut fixed = vec![false];
+    for (c, id, f) in kept {
+        s.push((c, id));
+        fixed.push(f);
+    }
+    // A weir never steps over a fixed site: from site i the next weir is at most the first fixed
+    // site above i. And the last weir is at or above the last fixed site.
+    let mut next_fixed = vec![usize::MAX; s.len()];
+    for i in (0..s.len().saturating_sub(1)).rev() {
+        next_fixed[i] = if fixed[i + 1] {
+            i + 1
+        } else {
+            next_fixed[i + 1]
+        };
+    }
+    let last_fixed = fixed.iter().rposition(|f| *f).unwrap_or(0);
     let lvls = cascade_levels(cfg);
     let li: HashMap<u64, usize> = lvls.iter().enumerate().map(|(i, &v)| (key(v), i)).collect();
     let base = round_to(cfg.base_level_m, LEVEL_DECIMALS);
@@ -291,7 +367,7 @@ pub fn search_cascade(
         .collect();
     for j in 1..s.len() {
         for i in 0..j {
-            if s[j].0 - s[i].0 < cfg.min_spacing_m {
+            if j > next_fixed[i] || s[j].0 - s[i].0 < cfg.min_spacing_m {
                 continue;
             }
             for (hi, &h) in lvls.iter().enumerate() {
@@ -313,7 +389,7 @@ pub fn search_cascade(
         }
     }
     let mut finals: Vec<(f64, usize, usize)> = Vec::new();
-    for j in 1..s.len() {
+    for j in last_fixed.max(1)..s.len() {
         for (hi, &h) in lvls.iter().enumerate() {
             if dp[j][hi] == inf || h < cfg.terminal_min_level_m - 1e-9 {
                 continue;

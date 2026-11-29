@@ -11,6 +11,8 @@ use owd_cli::commands::{AlignFlags, align};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
+mod common;
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -50,7 +52,7 @@ fn reroute(doc: &Path, dem: Option<&Path>) -> Result<(), String> {
 }
 
 fn read(path: &Path) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    common::read_view(path)
 }
 
 /// The same document with its re-route line taken out, so a test can tell that the command wrote
@@ -61,7 +63,7 @@ fn without_reroute(doc: &Path) {
     for k in ["results", "depends_on", "engine_version"] {
         al[k] = Value::Null;
     }
-    std::fs::write(doc, serde_json::to_string_pretty(&d).unwrap()).unwrap();
+    common::write_view(doc, &d);
 }
 
 #[test]

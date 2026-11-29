@@ -11,7 +11,9 @@ use owd_format::design::Role;
 use owd_shell::state::AppState;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+mod common;
 
 const DATE: &str = "2026-01-02";
 /// The minimum bend radius of the sizing below: three lengths of an 85 m vessel.
@@ -187,7 +189,7 @@ fn shell_run(s: &mut AppState, stage: &str, method: Option<&str>) -> Result<&'st
 
 /// The document, without the provenance records: ticket A2 (one import) makes those equal.
 fn document(text: &str) -> Value {
-    let mut d: Value = serde_json::from_str(text).unwrap();
+    let mut d: Value = common::view_of(text);
     d.as_object_mut().unwrap().remove("provenance");
     d
 }
@@ -237,15 +239,15 @@ fn a_centreline_of_a_whole_river_gives_a_design_line_in_good_time() {
     assert!((200_000.0..206_000.0).contains(&given), "{given}");
     let mut shell = shell_design(&line);
 
-    let start = Instant::now();
+    let start = thread_cpu_s();
     assert_eq!(
         shell_run(&mut shell, "alignment", Some("rolling_circle")),
         Ok("done")
     );
-    let took = start.elapsed();
+    let took = thread_cpu_s() - start;
     assert!(
-        took < Duration::from_secs(SCALE_LIMIT_S),
-        "the rolling circle took {took:?} on {given:.0} m of centreline"
+        took < SCALE_LIMIT_S,
+        "the rolling circle took {took:.1} s of processor time on {given:.0} m of centreline"
     );
 
     let d = document(&shell.save_text_for(Path::new("whole-river.owd")));
@@ -258,8 +260,71 @@ fn a_centreline_of_a_whole_river_gives_a_design_line_in_good_time() {
     assert_eq!(option["checks"]["radius_ok"], true, "{}", option["checks"]);
 }
 
-/// The time limit of the whole-river run, in a debug build.
-const SCALE_LIMIT_S: u64 = 120;
+/// The limit on the whole-river run's processor time, in a debug build. The run takes about 28 s
+/// of it (the whole test took 40 s by the clock in CI). Load from other tests and builds adds no
+/// processor time to a run on one thread, so the limit needs no room for it: a roll five times as
+/// slow reads 120 s and fails.
+const SCALE_LIMIT_S: f64 = 60.0;
+
+/// The measure counts only work done on this thread: time this thread waits, and work on other
+/// threads (other tests, other builds on the machine), adds nothing.
+#[cfg(unix)]
+#[test]
+fn the_run_time_counts_this_threads_work_and_not_the_machines_load() {
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let load: Vec<_> = (0..2)
+        .map(|_| {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                let mut n = 0_u64;
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    n = std::hint::black_box(n.wrapping_add(1));
+                }
+            })
+        })
+        .collect();
+    let t = thread_cpu_s();
+    std::thread::sleep(Duration::from_millis(500));
+    let waited = thread_cpu_s() - t;
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    for h in load {
+        h.join().unwrap();
+    }
+    assert!(waited < 0.1, "0.5 s of waiting read {waited:.2} s");
+
+    // Work on this thread counts: a fixed amount of it, so a loaded machine cannot shrink it.
+    let t = thread_cpu_s();
+    let mut n = 0_u64;
+    for _ in 0..50_000_000 {
+        n = std::hint::black_box(n.wrapping_add(1));
+    }
+    let worked = thread_cpu_s() - t;
+    assert!(worked > 0.01, "50 million steps of work read {worked:.3} s");
+}
+
+/// Processor time this thread has used, in seconds. The same clock as the roll timing test in
+/// owd-core.
+#[cfg(unix)]
+fn thread_cpu_s() -> f64 {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `ts` is a valid, writable timespec for the call to fill.
+    let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+    assert_eq!(rc, 0, "clock_gettime(CLOCK_THREAD_CPUTIME_ID) failed");
+    ts.tv_sec as f64 + ts.tv_nsec as f64 * 1e-9
+}
+
+/// No thread clock off unix: the wall clock stands in.
+#[cfg(not(unix))]
+fn thread_cpu_s() -> f64 {
+    use std::sync::OnceLock;
+    static T0: OnceLock<std::time::Instant> = OnceLock::new();
+    T0.get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs_f64()
+}
 
 #[test]
 fn what_fits_says_that_the_design_has_no_banks() {

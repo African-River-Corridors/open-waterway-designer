@@ -19,7 +19,9 @@ use std::path::Path;
 /// changes what its output means.
 pub const STAGE_CONTRACT_VERSION: u32 = 1;
 
-/// One stage as the document stores it.
+/// One stage's contract: its settings and its output. A design file does not store this record: it
+/// keeps the output as `results` and the engine's version as `engine_version` (see
+/// `schema/owd.schema.json`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct StageRecord<S, O> {
     /// The version of the stage's contract: which schema its settings and output follow.
@@ -91,6 +93,7 @@ pub fn contracts() -> Vec<StageContract> {
     use crate::design::envelope::{self, EnvelopeIn, EnvelopeResult};
     use crate::design::fits::{self, FitsAnswer, FitsIn};
     use crate::design::reference_line::{self, ReferenceLine, ReferenceLineIn};
+    use crate::design::refine::{self, RefineIn, RefineResult};
     use crate::design::river::{self, RiverGeometry, RiverIn};
     use crate::design::run_inputs::{self, RunInputs};
     use crate::design::sizing::{self, ChannelSize, SizingIn};
@@ -106,6 +109,7 @@ pub fn contracts() -> Vec<StageContract> {
         StageContract::of::<StageRecord<FitsIn, FitsAnswer>>(fits::STAGE, 1),
         StageContract::of::<StageRecord<WaterIn, DesignWater>>(water_stage::STAGE, 1),
         StageContract::of::<StageRecord<VolumesIn, Volumes>>(volumes_stage::STAGE, 1),
+        StageContract::of::<StageRecord<RefineIn, RefineResult>>(refine::STAGE, 1),
         // A run input, not a stage: its own type, not a stage record (ticket 11).
         StageContract::of::<RunInputs>(run_inputs::CONTRACT, 1),
         StageContract::of::<StageRecord<CostIn, Cost>>(cost::STAGE, 1),

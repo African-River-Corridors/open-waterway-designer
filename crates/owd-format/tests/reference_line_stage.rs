@@ -107,30 +107,3 @@ fn the_session_stores_a_stage_record_with_a_hash() {
     let back = Session::open(&s.to_text()).unwrap();
     assert_eq!(back.reference_line_status(), StageStatus::Fresh);
 }
-
-#[test]
-fn a_line_stored_the_old_way_moves_to_the_stage_and_is_stale() {
-    let mut s = study();
-    s.run_reference_line().unwrap();
-    let mut doc = s.document().clone();
-    let rec = doc["stages"]["reference_line"].take();
-    doc["stages"]
-        .as_object_mut()
-        .unwrap()
-        .remove("reference_line");
-    doc["inputs"]["reference_line"] = json!({
-        "line": rec["results"]["line"],
-        "parameters": rec["settings"],
-        "depends_on": "an old hash",
-        "low_confidence": [],
-        "outside_water": [],
-        "notes": [],
-    });
-    let back = Session::open(&doc.to_string()).unwrap();
-    assert!(back.document()["inputs"].get("reference_line").is_none());
-    assert_eq!(
-        back.document()["stages"]["reference_line"]["results"]["line"],
-        rec["results"]["line"]
-    );
-    assert_eq!(back.reference_line_status(), StageStatus::Stale);
-}

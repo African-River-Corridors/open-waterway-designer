@@ -9,7 +9,6 @@
     indexOf,
     selectedId,
     onSelect,
-    stretchesOpen,
     onStretches,
   }: {
     table: OptionTable | null;
@@ -18,9 +17,7 @@
     indexOf: (id: string) => number;
     selectedId: string | null;
     onSelect: (id: string) => void;
-    /** The constraint stretches drawer is open. */
-    stretchesOpen: boolean;
-    /** Open or close the constraint stretches drawer. */
+    /** Open the constraint stretches: the Stretches tab of the results panel (spec 0023). */
     onStretches: () => void;
   } = $props();
 
@@ -100,7 +97,7 @@
   {:else}
     <p class="slot" data-testid="no-options">Load bank lines and a river polygon, then run alignment, to see the design line here.</p>
   {/if}
-  <button class="stretches" data-testid="stretches-toggle" aria-expanded={stretchesOpen} aria-controls="stretches-drawer" onclick={onStretches} title="The stretches where the river falls short of a Rule, in a drawer under the map">
+  <button class="stretches" data-testid="stretches-toggle" onclick={onStretches} title="The stretches where the river falls short of a Rule: the Stretches tab of the results panel">
     Constraint stretches{#if screening}{" "}({screening.constraint_stretches.length}){/if}
   </button>
 </section>
@@ -127,6 +124,4 @@
   .slot { color: var(--ink-3); font-style: italic; margin: var(--sp-2) 0; }
   .stretches { margin-top: var(--sp-2); width: 100%; text-align: left; cursor: pointer; }
   .stretches::after { content: "▸"; float: right; }
-  .stretches[aria-expanded="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-  .stretches[aria-expanded="true"]::after { content: "▾"; }
 </style>

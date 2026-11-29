@@ -10,6 +10,8 @@ use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
 
+mod common;
+
 /// The flags of `owd align` whose default is a number or a list: the flag, the example document
 /// whose alignment stage ran that method with nothing set by the user, the method and the setting.
 const FLAGS: [(&str, &str, &str, &str); 4] = [
@@ -98,7 +100,7 @@ fn the_help_of_owd_align_shows_the_default_the_stage_uses() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/web")
             .join(example);
-        let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let doc: Value = common::read_view(path);
         let value = shown(&doc["stages"]["alignment"]["settings"][method][key]);
         let text = flag_help(&help, flag);
         if !text

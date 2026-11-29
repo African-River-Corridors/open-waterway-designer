@@ -13,6 +13,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+mod common;
+
 fn run(args: &[&str], stdin: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_owd"))
         .args(args)
@@ -196,7 +198,7 @@ fn the_size_command_gives_what_channel_shape_gives() {
         result["sizing"]["bottom_width_straight_m"],
         json!(direct.bottom_width_straight_m)
     );
-    let saved: Value = serde_json::from_str(&out(&o)).unwrap();
+    let saved: Value = common::view_of(&out(&o));
     assert_eq!(saved["stages"]["sizing"]["results"], result["sizing"]);
 }
 
@@ -205,12 +207,11 @@ fn a_changed_vessel_shows_sizing_stale_and_nothing_reruns() {
     let dir = work_dir("stale");
     let doc = build(&dir);
     let text = std::fs::read_to_string(&doc).unwrap();
-    // Change the vessel in the settings only, as an edit of the file would.
+    // Change the vessel in the settings only, as an edit of the file would. The settings come
+    // before the results in the sizing record.
     let edited = text.replacen(
-        r#""vessel_standard_id": "CEMT-IV",
-        "draught_m""#,
-        r#""vessel_standard_id": "CEMT-Va",
-        "draught_m""#,
+        r#""vessel_standard_id": "CEMT-IV""#,
+        r#""vessel_standard_id": "CEMT-Va""#,
         1,
     );
     assert_ne!(edited, text, "the settings text was found");
@@ -388,7 +389,7 @@ fn exit_code_1_is_a_failed_check() {
     let dir = work_dir("exit1");
     let doc = build(&dir);
     let text = std::fs::read_to_string(&doc).unwrap().replacen(
-        "\"format_version\": \"0.5\"",
+        "\"format_version\": \"0.6\"",
         "\"format_version\": \"three\"",
         1,
     );
@@ -581,10 +582,8 @@ fn run_reruns_a_stale_stage_and_leaves_fresh_ones_alone() {
     );
     // Edit the vessel in the settings, as the app does before a run: sizing is stale, run reruns it.
     let edited = fresh.replacen(
-        r#""vessel_standard_id": "CEMT-IV",
-        "draught_m""#,
-        r#""vessel_standard_id": "CEMT-Va",
-        "draught_m""#,
+        r#""vessel_standard_id": "CEMT-IV""#,
+        r#""vessel_standard_id": "CEMT-Va""#,
         1,
     );
     std::fs::write(&doc, edited).unwrap();
@@ -593,7 +592,7 @@ fn run_reruns_a_stale_stage_and_leaves_fresh_ones_alone() {
         serde_json::from_str::<Value>(&out(&o)).unwrap(),
         json!({"ok": true, "ran": ["sizing"]})
     );
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let saved: Value = common::read_view(&doc);
     assert_eq!(
         saved["stages"]["sizing"]["results"]["vessel_standard_id"],
         "CEMT-Va"
@@ -721,7 +720,7 @@ fn align_makes_the_rolling_circle_design_line_and_replaces_it_when_run_again() {
     assert!(code(&o) == 0 || code(&o) == 1, "{}", err(&o));
     let res: Value = serde_json::from_str(&out(&o)).unwrap();
     assert_eq!(res["design_line"]["method"], "rolling_circle");
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let saved: Value = common::read_view(&doc);
     assert!(saved.get("options").is_none(), "one design line, no list");
     assert_eq!(
         saved["stages"]["alignment"]["results"]["checks"]["radius_ok"],
@@ -746,7 +745,7 @@ fn align_makes_the_rolling_circle_design_line_and_replaces_it_when_run_again() {
         &["align", &doc, "--method", "rolling-circle", "--step", "20"],
         "",
     );
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let saved: Value = common::read_view(&doc);
     assert!(saved.get("options").is_none());
     assert_eq!(
         saved["stages"]["alignment"]["results"]["settings"]["step_m"],
@@ -762,10 +761,8 @@ fn align_with_sizing_stale_is_refused_and_names_the_size_command() {
     let dir = work_dir("align-stale");
     let doc = build(&dir);
     let text = std::fs::read_to_string(&doc).unwrap().replacen(
-        r#""vessel_standard_id": "CEMT-IV",
-        "draught_m""#,
-        r#""vessel_standard_id": "CEMT-Va",
-        "draught_m""#,
+        r#""vessel_standard_id": "CEMT-IV""#,
+        r#""vessel_standard_id": "CEMT-Va""#,
         1,
     );
     std::fs::write(&doc, text).unwrap();

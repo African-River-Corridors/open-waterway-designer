@@ -1334,6 +1334,8 @@ mod tests {
         // whole line per sample shows up. 20 km of 13 meanders with a vertex every 2 m (10,000
         // vertices, as dense as a fitted real river); two passes, both sides. On the machine #302
         // was fixed on, a debug build took 1.8 s here; the code before the fix took 26.7 s.
+        // The limit is on this thread's processor time, not the clock: a loaded machine made the
+        // clock read 22 s, but it cannot add processor time to a roll that runs on one thread.
         let river = synthetic_river(RiverParams {
             length_m: 20_000.0,
             ..RiverParams::default()
@@ -1341,10 +1343,33 @@ mod tests {
         .unwrap();
         let dense = resample_line(&river.centreline, 2.0).unwrap();
         let g = Geometry::LineString(dense);
-        let t = std::time::Instant::now();
+        let t = thread_cpu_s();
         let res = rolling_circle(&g, 255.0, 10.0, 2, &sides(), None, None).unwrap();
-        let took = t.elapsed();
+        let took = thread_cpu_s() - t;
         assert!(!res.circles.is_empty());
-        assert!(took.as_secs_f64() < 10.0, "the roll took {took:?}");
+        assert!(took < 10.0, "the roll took {took:.1} s of processor time");
+    }
+
+    /// Processor time this thread has used, in seconds.
+    #[cfg(unix)]
+    fn thread_cpu_s() -> f64 {
+        let mut ts = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: `ts` is a valid, writable timespec for the call to fill.
+        let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+        assert_eq!(rc, 0, "clock_gettime(CLOCK_THREAD_CPUTIME_ID) failed");
+        ts.tv_sec as f64 + ts.tv_nsec as f64 * 1e-9
+    }
+
+    /// No thread clock off unix: the wall clock stands in.
+    #[cfg(not(unix))]
+    fn thread_cpu_s() -> f64 {
+        use std::sync::OnceLock;
+        static T0: OnceLock<std::time::Instant> = OnceLock::new();
+        T0.get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f64()
     }
 }

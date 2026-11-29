@@ -663,6 +663,15 @@ fn set_optimise_settings(
     finish(&window, &guard)
 }
 
+/// Set refine settings (spec 0034): the switch, `enabled`, and the window settings, as `owd refine`
+/// and `owd refine --off` do. Nothing runs.
+#[tauri::command]
+fn set_refine_settings(window: Window, state: State<Shared>, settings: serde_json::Value) -> Reply {
+    let mut guard = lock(&state)?;
+    guard.set_refine_settings(&settings)?;
+    finish(&window, &guard)
+}
+
 /// Set the memory a terrain grid may take on this machine, in GiB (empty: the default). Not
 /// written to the design.
 #[tauri::command]
@@ -687,6 +696,14 @@ fn set_downstream_point(window: Window, state: State<Shared>, point: String) -> 
 fn set_mouth(window: Window, state: State<Shared>, mouth: String) -> Reply {
     let mut guard = lock(&state)?;
     guard.set_mouth(&mouth)?;
+    finish(&window, &guard)
+}
+
+/// Rename the study (spec 0019). No stage goes stale; an empty title is refused.
+#[tauri::command]
+fn set_title(window: Window, state: State<Shared>, title: String) -> Reply {
+    let mut guard = lock(&state)?;
+    guard.set_title(&title)?;
     finish(&window, &guard)
 }
 
@@ -717,15 +734,15 @@ async fn run_stage(
 ) -> Reply {
     let (job, _control) = lock(&state)?.begin_run(&stage, method.as_deref())?;
     let ticker = app.clone();
-    let last = std::sync::Mutex::new(std::time::Instant::now());
+    let last = std::sync::Mutex::new(None::<std::time::Instant>);
     let outcome = tauri::async_runtime::spawn_blocking(move || {
-        job.execute(&|n| {
-            // At most four progress events a second.
+        job.execute(&|p| {
+            // The first at once, then at most four progress events a second.
             if let Ok(mut t) = last.lock()
-                && t.elapsed() >= std::time::Duration::from_millis(250)
+                && t.is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(250))
             {
-                *t = std::time::Instant::now();
-                let _ = ticker.emit("stage-progress", n);
+                *t = Some(std::time::Instant::now());
+                let _ = ticker.emit("stage-progress", p.to_json());
             }
         })
     })
@@ -1273,9 +1290,11 @@ pub fn run() {
             set_water,
             set_alignment_settings,
             set_optimise_settings,
+            set_refine_settings,
             set_terrain_limit,
             set_downstream_point,
             set_mouth,
+            set_title,
             set_run_inputs,
             edit_bank,
             undo_bank_edit,

@@ -131,7 +131,10 @@ fn check(w: f64) {
         );
         assert!(p.result.radius_ok);
     }
-    // The joins between two pieces of a pool hold R_min; every join has no gap.
+    // The joins between two pieces of a pool hold R_min; every join has no gap. Two pools cut in
+    // two give two such joins; with none the loop below would check nothing.
+    assert!(!r.joins.is_empty(), "weight {w}: the line has no joins");
+    let mut inner_joins = 0;
     for j in &r.joins {
         println!(
             "weight {w}: join at {:.0}: gap {:.3} m, radius {:.0} m",
@@ -143,9 +146,11 @@ fn check(w: f64) {
             .iter()
             .any(|p| p.piece.is_some_and(|c| c.index > 0) && (p.start_m - j.at_m).abs() < 1e-9);
         if inner {
+            inner_joins += 1;
             assert!(j.radius_ok, "weight {w}: {j:?}");
         }
     }
+    assert_eq!(inner_joins, 2, "weight {w}: one join inside each pool");
     assert_eq!(r.self_crossing_m, None);
 }
 

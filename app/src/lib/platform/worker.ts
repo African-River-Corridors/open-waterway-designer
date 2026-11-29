@@ -60,7 +60,7 @@ self.onmessage = async (e: MessageEvent<{ id: number; method: string; args: unkn
     const s = session as unknown as Methods;
     if (method === "ping") return self.postMessage({ id, ok: true, result: true });
     if (typeof s[method] !== "function") throw new Error(`no such session method: ${method}`);
-    const given = method === "run_stage" ? [args[0], args[1], (n: number) => self.postMessage({ progress: n })] : NETWORK.has(method) ? [...args, syncFetch] : FILE_METHODS.has(method) ? withFile(args) : args;
+    const given = method === "run_stage" ? [args[0], args[1], (p: unknown) => self.postMessage({ progress: p })] : NETWORK.has(method) ? [...args, syncFetch] : FILE_METHODS.has(method) ? withFile(args) : args;
     self.postMessage({ id, ok: true, result: s[method].apply(session, given) });
   } catch (err) {
     // A trap or a stack overflow leaves the wasm session unusable: say so, and the page ends this worker.

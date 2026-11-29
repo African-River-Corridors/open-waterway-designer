@@ -70,7 +70,10 @@ fn three_pools_give_two_weirs_with_their_levels_lifts_and_places_on_the_line() {
 
     assert_eq!(m.pools.len(), 3);
     for (i, (p, want)) in m.pools.iter().zip(POOLS).enumerate() {
-        assert_eq!(p.number, i + 1, "pools are counted from the mouth");
+        assert_eq!(
+            p.number, i,
+            "pools are counted from the mouth, from 0 (spec 0029)"
+        );
         assert_eq!(p.level_m, want[1]);
         assert!((p.from_m - want[0]).abs() < 0.01, "{p:?}");
         assert!((p.to_m - (want[0] + 1000.0)).abs() < 0.01, "{p:?}");
@@ -95,10 +98,7 @@ fn three_pools_give_two_weirs_with_their_levels_lifts_and_places_on_the_line() {
         assert_eq!(w.upstream_level_m, POOLS[i + 1][1]);
         assert_eq!(w.downstream_level_m, POOLS[i][1]);
         assert_eq!(w.lift_m, 2.0);
-        assert_eq!(
-            (w.downstream_pool, w.upstream_pool),
-            (Some(i + 1), Some(i + 2))
-        );
+        assert_eq!((w.downstream_pool, w.upstream_pool), (Some(i), Some(i + 1)));
         // The line heads east on the central meridian of the zone.
         assert!((w.bearing_deg - 90.0).abs() < 0.01, "{}", w.bearing_deg);
         // The weir is clipped to the river polygon: 600 m from bank to bank.
@@ -237,6 +237,8 @@ fn before_a_vessel_is_chosen_the_weirs_are_listed_with_no_lock() {
             water: &water,
             polygons: &[],
             vessel: None,
+            sites: &[],
+            lineup: None,
         },
         &|pts| Ok(pts.to_vec()),
     )
@@ -259,12 +261,12 @@ fn the_list_is_json_for_the_app_and_the_pool_water_reads_the_same_pools() {
     let v = serde_json::to_value(s.map_structures().unwrap()).unwrap();
     assert_eq!(v["weirs"][1]["upstream_level_m"], 12.0);
     assert_eq!(v["weirs"][1]["parts"][0]["kind"], "lock_chamber");
-    assert_eq!(v["pools"][2]["number"], 3);
+    assert_eq!(v["pools"][2]["number"], 2);
     assert_eq!(v["model"]["note"], PLACEHOLDER_NOTE);
     let input = s.pool_water_input().unwrap().unwrap();
     assert_eq!(input.pools.len(), 3);
     let (number, from, to, level) = input.pools[1];
-    assert_eq!((number, level), (2, 10.0));
+    assert_eq!((number, level), (1, 10.0));
     assert!((from - 1000.0).abs() < 0.01 && (to - 2000.0).abs() < 0.01);
     assert_eq!(input.line.len(), input.chainage_m.len());
     assert!((input.chainage_m[input.chainage_m.len() - 1] - 3000.0).abs() < 0.01);

@@ -24,12 +24,27 @@ _Avoid_: using a former name in new text
 ### The design
 
 **Channel design**:
-One screening study of one river reach for one vessel: its inputs, the choices made, and the
+One screening study of one river reach: its shared project data, one or more options, and the
 results of each stage. The unit a user opens, saves (as a `.owd` file) and shares.
-_Avoid_: project, scenario, run (a run is one pass of the stages over it, below)
+_Avoid_: project, scenario, run (a run is one pass of the stages over one option, below)
+
+**Option**:
+One alternative design inside a channel design: its own run inputs (vessel, design line method,
+weirs, objective and limits, rates, constraints, waterway reaches) and its own stage results, on
+the shared project data. Each option is one run, and no stage reads another option (spec 0028,
+ADR 0019).
+_Avoid_: scenario, variant, alternative
+
+**Active option**:
+The one option the app shows and works on now. It is saved in the file (spec 0028).
+
+**Preferred option**:
+The option, at most one, that the engineer marks to show in full in the drawings and the report.
+With none marked, the active option is used (spec 0028).
 
 **Run**:
-One pass of the stages over one channel design. It makes one design (spec 0017).
+One pass of the stages over one option of a channel design. It makes one design line and one set
+of results (spec 0017, ADR 0019).
 
 **Design measure**:
 One quantity of the whole design: cost, total cut, dredge, dry cut, land take, line length,
@@ -59,6 +74,14 @@ is a raster whose cell value multiplies the cut rate in that cell: the re-route 
 it, the volumes stage stores the **weighted volumes** beside the plain ones, and the cost prices
 dredge and dry cut on them. A cell at or above 1e6 is a **hard exclusion**, as a no-go area is.
 
+**Structures layer**:
+One file of the structures a study shows: bridges, quays, existing control structures (weirs,
+locks, barrages, culverts), navigation aids, transshipment points and others, each with a place, a
+name, a level where it has one and an optional glTF model. It follows the published **OWD
+Structures Layer standard** (version 1.0). The design names it by path and hash and every option
+shares it. In 1.0 each structure is **shown, not checked**: no stage reads the layer. Not the weirs
+and locks a run places or is given (`weirs_and_locks`), and not the map's Weirs and locks layer.
+
 **Stage**:
 One step of a channel design that turns earlier results into new ones: sizing, alignment,
 optimisation, volumes, drawings. A stage is **stale** when anything it depends on has changed
@@ -72,9 +95,9 @@ The natural line midway between the two banks of the river as it is today. An in
 _Avoid_: centerline, thalweg, natural line
 
 **Design line**:
-The axis of the navigation channel being designed. A design has one (spec 0017): the method that
+The axis of the navigation channel being designed. An option has one (spec 0017): the method that
 makes it (rolling circle, least-cost re-route, river centreline, a given line) is a setting, and the
-pool lattice refines it. Options are separate runs, compared outside the design.
+pool lattice refines it. The Options tab compares the options' lines (spec 0028).
 _Avoid_: route, rolled line, sailing line, fairway (as a line)
 
 **Alignment**:
@@ -163,7 +186,7 @@ inside it. A radius within the R_min reading tolerance is not one. The quantitie
 design total, and stretches of different kinds overlap.
 
 **Verdict**:
-A design line option's screening answer: navigable as it is, navigable with works, or not
+A design line's screening answer: navigable as it is, navigable with works, or not
 navigable.
 
 **Width method**:
@@ -195,7 +218,18 @@ Material removed from above the water level.
 _Avoid_: excavation (when dredge is meant too)
 
 **Pool**:
-A reach of river held at one water level by the weir at its downstream end.
+A reach of river held at one water level by the weir at its downstream end. Pools are numbered from
+the mouth: pool 0 is the water below weir 1, and weir k stands between pool k − 1 and pool k.
 
 **Weir cascade**:
 The sequence of weirs, and the pool level each sets, along a channel design.
+
+**Cut-through**:
+A run of the design line outside the river that joins the river at both ends round a loop of
+river. At a cut-through the lock stands in the cut and the weir on the loop (spec 0050).
+_Avoid_: cut-off (for this case; a cut-off is any run of the line outside the river)
+
+**Weir site**:
+A place on the river, given by the engineer, where a weir may stand: `fixed` (a weir must stand
+there) or `candidate` (the weir search may put one there). OWD never makes one up (spec 0029).
+_Avoid_: candidate site (for any site), site step

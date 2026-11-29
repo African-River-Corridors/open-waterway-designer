@@ -4,6 +4,7 @@
 //! - [`layout`]: the TIFF's directories (BigTIFF too) and one block decoded at a time, any number
 //!   of bands.
 //! - [`cache`]: a least-recently-used cache of decoded blocks within a memory budget.
+//! - [`memory`]: the one memory the decoded blocks and the heights kept between runs share.
 //! - [`terrain`]: the one interface every reader of the ground asks through ([`Terrain`]), with the
 //!   whole raster in memory ([`crate::geotiff::Dem`]) and the sectioned file ([`SectionedDem`]).
 //! - [`identity`]: the file's identity without reading it all.
@@ -12,6 +13,7 @@
 pub mod cache;
 pub mod identity;
 pub mod layout;
+pub mod memory;
 pub mod source;
 pub mod terrain;
 pub mod write;

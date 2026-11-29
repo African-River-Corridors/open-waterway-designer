@@ -149,7 +149,7 @@ fn a_class_replaces_a_custom_vessel_and_a_custom_vessel_replaces_a_class() {
 }
 
 #[test]
-fn a_custom_vessel_study_saves_as_format_0_5_and_reopens_the_same() {
+fn a_custom_vessel_study_saves_as_format_0_6_and_reopens_the_same() {
     let mut s = imported();
     s.set_custom_vessel(&CustomVessel {
         formation: Formation::Convoy,
@@ -162,7 +162,7 @@ fn a_custom_vessel_study_saves_as_format_0_5_and_reopens_the_same() {
     s.run_stale_with(None).unwrap();
     let text = s.to_text();
     assert!(
-        text.contains(r#""format_version": "0.5""#),
+        text.contains(r#""format_version": "0.6""#),
         "{}",
         &text[..200]
     );
@@ -190,8 +190,10 @@ fn changing_the_custom_vessel_makes_sizing_stale() {
     assert_eq!(s.stage_status(Stage::Sizing), StageStatus::Stale);
 }
 
+/// Format 0.6 opens no older file, and there is no upgrade (spec 0033, answer 1): the 0.3 study is
+/// refused in one plain line that names its format.
 #[test]
-fn a_format_0_3_study_opens_upgrades_and_gives_the_same_results() {
+fn a_format_0_3_study_is_refused_with_no_upgrade() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/data/format-0.3-two-lines.owd");
     let text = std::fs::read_to_string(path).unwrap();
@@ -199,40 +201,16 @@ fn a_format_0_3_study_opens_upgrades_and_gives_the_same_results() {
         text.contains(r#""format_version": 3,"#),
         "the fixture is format 0.3"
     );
-    let s = Session::open(&text).unwrap();
-    // Through 0.4 to 0.5 (spec 0017): one design line, its later stages stale.
-    assert_eq!(s.document()["format_version"], "0.5");
-    for stage in [Stage::Alignment, Stage::Optimise, Stage::Volumes] {
-        assert_eq!(s.stage_status(stage), StageStatus::Stale, "{stage:?}");
-    }
-    // Rerun from the upgraded file: the same results.
-    let before = s.document().clone();
-    let mut again = s.clone();
-    again.run_stage(Stage::Sizing).unwrap();
-    // The numbers (the fixture's `source` text is from the catalogue before spec 0015 T0).
-    let (a, b) = (
-        &again.document()["stages"]["sizing"]["results"],
-        &before["stages"]["sizing"]["results"],
-    );
-    for k in [
-        "loa_m",
-        "beam_m",
-        "draught_m",
-        "bottom_width_straight_m",
-        "min_bend_radius_m",
-        "design_depth_m",
-        "bend_widening_at_rmin_m",
-        "bottom_width_at_rmin_m",
-    ] {
-        assert_eq!(a[k], b[k], "{k}");
-    }
-    assert!(Session::open(&s.to_text()).is_ok());
+    let Err(DesignError::Input(m)) = Session::open(&text) else {
+        panic!("a format 0.3 study opened")
+    };
+    assert!(m.contains("format 3") && m.contains("no upgrade"), "{m}");
 }
 
 #[test]
 fn a_format_from_a_newer_owd_or_an_old_number_is_refused_in_words() {
-    let mut doc = imported().document().clone();
-    doc["format_version"] = json!("0.6");
+    let mut doc: Value = serde_json::from_str(&imported().to_text()).unwrap();
+    doc["format_version"] = json!("0.7");
     let Err(DesignError::Input(m)) = Session::open(&doc.to_string()) else {
         panic!()
     };
@@ -241,13 +219,13 @@ fn a_format_from_a_newer_owd_or_an_old_number_is_refused_in_words() {
     let Err(DesignError::Input(m)) = Session::open(&doc.to_string()) else {
         panic!()
     };
-    assert!(m.contains("Rebuild"), "{m}");
+    assert!(m.contains("rebuild"), "{m}");
 }
 
 #[test]
-fn the_schema_takes_format_0_5_and_a_custom_vessel() {
+fn the_schema_takes_format_0_6_and_a_custom_vessel() {
     let schema: Value = serde_json::from_str(Session::schema_text()).unwrap();
-    assert_eq!(schema["properties"]["format_version"]["const"], "0.5");
+    assert_eq!(schema["properties"]["format_version"]["const"], "0.6");
     let mut s = imported();
     s.set_custom_vessel(&like_iv()).unwrap();
     s.run_stale_with(None).unwrap();

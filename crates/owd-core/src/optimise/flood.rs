@@ -1014,9 +1014,9 @@ pub fn explain_blocked(
     );
     let unblock = |need: f64| {
         format!(
-            "To unblock it: give more candidate sites (a smaller `site_step_m`, or more `--sites`) \
-             so a weir can stand where the banks are higher; allow smaller lifts (`--lifts`); or \
-             raise `max_above_bank_m` to at least {} m.",
+            "To unblock it: give more weir sites (`owd import --weir-sites FILE`, or more \
+             `--sites`) so a weir can stand where the banks are higher; allow smaller lifts \
+             (`--lifts`); or raise `max_above_bank_m` to at least {} m.",
             m(need)
         )
     };
@@ -1072,7 +1072,7 @@ pub fn explain_blocked(
     if sites_m.is_empty() {
         return format!(
             "{head} There is no candidate site between {} m and {} m, so no weir can lift the \
-             water. Give candidate sites (`--sites`, or a smaller `site_step_m`).",
+             water. Give more weir sites (`owd import --weir-sites FILE`, or `--sites`).",
             ch(start_m),
             ch(terminal_m)
         );

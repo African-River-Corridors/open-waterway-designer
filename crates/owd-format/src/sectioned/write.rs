@@ -243,7 +243,6 @@ fn flush(spec: &Spec, lv: &mut Building) -> Result<(), String> {
     }
     lv.band_row += n_rows;
     lv.rows.clear();
-    let _ = lv.h;
     Ok(())
 }
 

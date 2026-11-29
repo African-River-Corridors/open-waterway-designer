@@ -237,12 +237,37 @@ fn open_unconfirmed(path: &str) -> core::result::Result<Session, Failure> {
     load_rule_set_files(&mut session)?;
     attach_multiplier(path, &mut session);
     attach_features(path, &mut session);
+    attach_structures_layer(path, &mut session);
     Ok(session)
 }
 
-/// Attach the feature files the design names (BLD-1: buildings, points of interest, settlements),
-/// from beside the document, when each is the file whose hash was recorded. Otherwise say so on
-/// stderr, as for the DEM: what reads them then goes without them, or refuses by name.
+/// Attach the structures layer the design names (spec 0030), from beside the document. A layer
+/// edited since the design last saw it is read too, and the note says the structures changed.
+fn attach_structures_layer(doc: &str, session: &mut Session) {
+    let Some(p) = session.structures_layer_path().map(str::to_string) else {
+        return;
+    };
+    let quiet = QUIET.load(std::sync::atomic::Ordering::Relaxed);
+    let bytes = std::fs::read(doc_dir(doc).join(&p)).ok();
+    let said = match bytes {
+        None => session
+            .structures_layer_warning(None)
+            .map(|w| format!("warning: {w}")),
+        Some(b) => match session.attach_structures_layer(&b) {
+            Ok(note) => note.map(|n| format!("note: {doc}: {n}")),
+            Err(e) => Some(format!("warning: {e}")),
+        },
+    };
+    if let Some(line) = said
+        && !quiet
+    {
+        eprintln!("owd: {line}");
+    }
+}
+
+/// Attach the feature files the design names (BLD-1: buildings, points of interest, settlements;
+/// and roads), from beside the document, when each is the file whose hash was recorded. Otherwise
+/// say so on stderr, as for the DEM: what reads them then goes without them, or refuses by name.
 fn attach_features(doc: &str, session: &mut Session) {
     use owd_format::design::features::FeatureInput;
     for input in FeatureInput::ALL {
@@ -457,6 +482,7 @@ pub fn import(
         None,
         dem,
         water,
+        SiteFlags::default(),
         FeatureFlags::default(),
         output,
         json_mode,
@@ -464,11 +490,11 @@ pub fn import(
 }
 
 /// The feature files of `owd import` (BLD-1): `--buildings`, `--points-of-interest`,
-/// `--settlements`, and the building filters.
+/// `--settlements`, `--roads`, and the building filters.
 #[derive(Default)]
 pub struct FeatureFlags {
     /// By `FeatureInput` order.
-    pub files: [Option<String>; 3],
+    pub files: [Option<String>; 4],
     pub min_confidence: Option<f64>,
     pub min_area_m2: Option<f64>,
     pub near_cut_m: Option<f64>,
@@ -542,6 +568,7 @@ pub fn import_toward(
     mouth: Option<&str>,
     dem: Option<String>,
     water: WaterFlags,
+    sites: SiteFlags,
     features: FeatureFlags,
     output: &Option<String>,
     json_mode: bool,
@@ -580,9 +607,15 @@ pub fn import_toward(
         || water.slope.is_some()
         || water.table.is_some()
         || water.pools.is_some();
-    if texts.is_empty() && dem.is_none() && !has_water && mouth.is_none() && !features.any() {
+    if texts.is_empty()
+        && dem.is_none()
+        && !has_water
+        && mouth.is_none()
+        && !features.any()
+        && sites.file.is_none()
+    {
         return Err(input_error(
-            "nothing to import: give --left-bank, --right-bank, --centreline, --polygon, --dem, a water level, --mouth or --buildings",
+            "nothing to import: give --left-bank, --right-bank, --centreline, --polygon, --dem, a water level, --mouth, --weir-sites or --buildings",
         ));
     }
     // The document is read first when it is on stdin: stdin can be read once.
@@ -653,6 +686,15 @@ pub fn import_toward(
         mouth_note = Some(r);
     }
     apply_water(&mut session, &water)?;
+    // The weir sites after the mouth and the river, so they count from the mouth (spec 0029).
+    let site_count = match &sites.file {
+        Some(path) => Some(
+            session
+                .import_weir_sites(&read(path)?, sites.snap_m)
+                .map_err(from_design)?,
+        ),
+        None => None,
+    };
     let feature_lines = import_features(doc, &mut session, &features)?;
     if dem.is_some() && water.holds_bathymetry {
         session
@@ -680,6 +722,17 @@ pub fn import_toward(
             ));
             lines.extend(m.notes.iter().map(|n| format!("note: {n}")));
         }
+        if let Some(n) = site_count {
+            let s = session.weir_sites();
+            let fixed = s
+                .iter()
+                .filter(|x| x.site_use == owd_format::design::weir_sites::SiteUse::Fixed)
+                .count();
+            lines.push(format!(
+                "weir sites: {n} ({fixed} fixed, {} candidate)",
+                n - fixed
+            ));
+        }
         lines.extend(feature_lines.iter().cloned());
         // What the bank checks found, after the other lines.
         lines.extend(report.warnings.iter().map(|w| format!("warning: {w}")));
@@ -698,12 +751,49 @@ pub fn import_toward(
             "ok": true, "project_epsg": report.project_epsg, "inputs": inputs_json,
             "warnings": report.warnings,
             "features": session.feature_inputs(),
+            "weir_sites": site_count.map(|_| json!(session.weir_sites())),
             "mouth": mouth_note.as_ref().map(|m| json!({
                 "point": m.point, "turned": m.turned, "notes": m.notes,
             })),
         }),
     );
     Ok(())
+}
+
+/// The weir sites the search went through and the weirs it chose, numbered from the mouth:
+///
+/// ```text
+/// weir sites: 12 from the engineer (3 fixed, 9 candidate); 5 used
+///   weir  site  use        river km  lift m  pool m
+///   1     W03   fixed         4.200     2.0     2.0
+/// ```
+fn weir_site_table(cascade: &Value) -> String {
+    let s = &cascade["sites"];
+    let n = |k: &str| s[k].as_u64().unwrap_or(0);
+    let mut lines = vec![format!(
+        "weir sites: {} from the engineer ({} fixed, {} candidate); {} used",
+        n("given"),
+        n("fixed"),
+        n("candidate"),
+        n("used")
+    )];
+    let weirs = cascade["weirs"].as_array().cloned().unwrap_or_default();
+    if !weirs.is_empty() {
+        lines.push("  weir  site  use        river km  lift m  pool m".into());
+    }
+    let f = |w: &Value, k: &str| w[k].as_f64().unwrap_or(f64::NAN);
+    for (i, w) in weirs.iter().enumerate() {
+        lines.push(format!(
+            "  {:<5} {:<5} {:<10} {:>8.3} {:>7.1} {:>7.1}",
+            i + 1,
+            w["site_id"].as_str().unwrap_or(""),
+            w["use"].as_str().unwrap_or(""),
+            f(w, "river_chainage_m") / 1000.0,
+            f(w, "lift_m"),
+            f(w, "pool_level_m")
+        ));
+    }
+    lines.join("\n")
 }
 
 /// The choices of `owd size`.
@@ -1079,6 +1169,13 @@ pub struct WaterFlags {
     pub pools: Option<String>,
     /// The DEM given holds the river bed (#363).
     pub holds_bathymetry: bool,
+}
+
+/// `owd import --weir-sites FILE [--site-snap METRES]` (spec 0029).
+#[derive(Default)]
+pub struct SiteFlags {
+    pub file: Option<String>,
+    pub snap_m: Option<f64>,
 }
 
 /// Set the document's water level profile from the flags, if any were given. A level alone is a
@@ -1519,21 +1616,13 @@ pub fn optimise(
     if let Some(m) = &flags.model {
         overrides.insert("cut_model".into(), json!(m));
     }
-    if let Some(m) = &flags.method {
-        overrides.insert("method".into(), json!(m));
-    }
-    // The window optimiser's own flags (OPT-5): a window length widens the band to take it.
-    let mut windows = serde_json::Map::new();
-    if let Some(l) = flags.window_length {
-        windows.insert("window_target_m".into(), json!(l));
-        windows.insert("window_min_m".into(), json!(l.min(800.0)));
-        windows.insert("window_max_m".into(), json!(l.max(2500.0)));
-    }
-    if let Some(t) = flags.threads {
-        windows.insert("threads".into(), json!(t));
-    }
-    if !windows.is_empty() {
-        overrides.insert("windows".into(), Value::Object(windows));
+    // The window optimiser is the refine stage (spec 0034): its method and flags are refused here,
+    // before any work, with the way to it. `--method lattice` names the only method.
+    if flags.method.as_deref().is_some_and(|m| m != "lattice")
+        || flags.window_length.is_some()
+        || flags.threads.is_some()
+    {
+        return Err(input_error(owd_format::design::refine::USE_REFINE));
     }
     if let Some(l) = &flags.sites {
         overrides.insert(
@@ -1561,12 +1650,8 @@ pub fn optimise(
     let dest = destination(doc, output);
     write(&dest, &session.to_text())?;
     let res = session.document()["stages"]["optimise"]["results"].clone();
-    let lines = session.design_lines();
-    let option = lines
-        .iter()
-        .find(|o| o["method"] == "lattice" || o["method"] == "windows")
-        .cloned()
-        .unwrap_or(Value::Null);
+    // The optimise stage's own line, also when a refined line is read after it.
+    let option = res["design_line"].clone();
     // The sanity warnings, a pool join that breaks R_min among them (issue #6).
     print_sanity(option["name"].as_str().unwrap_or("Pool lattice"), &option);
     let weirs: Vec<String> = res["cascade"]["weirs"]
@@ -1594,22 +1679,30 @@ pub fn optimise(
         f
     };
     let ok = failed.is_empty();
+    // The engineer's weir sites (spec 0029): which were used, as a table; with none, says so.
+    let weir_line = match (
+        res["cascade"]["sites"].is_object(),
+        res["cascade"]["note"].as_str(),
+    ) {
+        (_, Some(note)) => format!("weirs: none ({note})"),
+        (true, None) => weir_site_table(&res["cascade"]),
+        (false, None) if weirs.is_empty() => "weirs: none".to_string(),
+        (false, None) => format!("weirs: {}", weirs.join(", ")),
+    };
+    // The locks and weirs lined up with the channel (spec 0050), after the weir list.
+    let weir_line =
+        match serde_json::from_value::<owd_format::design::lineup::Lineup>(res["lineup"].clone()) {
+            Ok(l) => format!("{weir_line}\n{}", l.table().trim_end()),
+            Err(_) => weir_line,
+        };
     let mut human = format!(
-        "weirs: {}\nPool lattice: {} pool(s) re-routed, minimum radius {:.0} m on a {:.0} m chord against R_min {:.0} m: {}",
-        if weirs.is_empty() {
-            "none".to_string()
-        } else {
-            weirs.join(", ")
-        },
+        "{weir_line}\nPool lattice: {} pool(s) re-routed, minimum radius {:.0} m on a {:.0} m chord against R_min {:.0} m: {}",
         option["details"]["n_replaced"],
         c["measured_min_radius_m"].as_f64().unwrap_or(f64::NAN),
         c["radius_check_chord_m"].as_f64().unwrap_or(f64::NAN),
         c["r_min_m"].as_f64().unwrap_or(f64::NAN),
         if radius { "ok" } else { "FAILS R_min" }
     );
-    if option["method"] == "windows" {
-        human = windows_text(&option, radius);
-    }
     if let Some(at) = c["no_self_crossing"]["first_crossing_m"].as_f64() {
         human.push_str(&format!(
             "\nthe line crosses itself near {at:.0} m along the line: FAILS no_self_crossing"
@@ -1834,6 +1927,23 @@ pub fn volumes(doc: &str, flags: VolumesFlags, output: &Option<String>, json_mod
                 "  [FAILS R_min]"
             }
         ));
+        // The sampling error beside the totals: the totals are the mean of the walks at every place.
+        let s = &r["sampling"];
+        if let (Some(walks), Some(band), Some(lo), Some(hi)) = (
+            s["walks"].as_u64(),
+            s["band_m3"].as_f64(),
+            s["one_walk_min_m3"].as_f64(),
+            s["one_walk_max_m3"].as_f64(),
+        ) {
+            human.push(format!(
+                "  total cut {:.0} m3, +/- {band:.0} m3 by where the sections fall: the mean of \
+                 {walks} walks of the {:.0} m stations, each moved on {:.1} m; one walk alone reads \
+                 {lo:.0} to {hi:.0} m3",
+                f("total_m3"),
+                s["slice_m"].as_f64().unwrap_or(f64::NAN) * walks as f64,
+                s["slice_m"].as_f64().unwrap_or(f64::NAN),
+            ));
+        }
     }
     // The buildings and the channel (BLD-1): a report, read from the volumes' own stations.
     let conflicts = session
@@ -2418,12 +2528,21 @@ pub fn run(doc: &str, output: &Option<String>, json_mode: bool) -> Result {
         ),
         None => None,
     };
+    let refined_before = session.document()["stages"]["refine"]["depends_on"].clone();
     let ran = session
         .run_stale_with(sampler.as_ref().map(|s| s as TerrainSampler))
         .map_err(from_design)?;
     let dest = destination(doc, output);
     write(&dest, &session.to_text())?;
-    let names: Vec<&str> = ran.iter().map(|s| s.name()).collect();
+    let mut names: Vec<&str> = ran.iter().map(|s| s.name()).collect();
+    // The refine stage runs before the volumes when it is on and due (spec 0034).
+    if session.document()["stages"]["refine"]["depends_on"] != refined_before {
+        let at = names
+            .iter()
+            .position(|n| *n == "volumes")
+            .unwrap_or(names.len());
+        names.insert(at, "refine");
+    }
     let mut human = if names.is_empty() {
         "nothing to run: every stage is fresh or not set up".to_string()
     } else {
@@ -3090,7 +3209,88 @@ pub fn reach_with(
     }
 }
 
-/// What `owd optimise --method windows` says: the totals, then one line per window.
+/// The flags of `owd refine`.
+pub struct RefineFlags {
+    pub dem: Option<String>,
+    pub off: bool,
+    pub window_length: Option<f64>,
+    pub threads: Option<i64>,
+}
+
+/// `owd refine` (spec 0034): run the refine stage and switch it on, or with `--off` switch it off.
+pub fn refine(doc: &str, flags: RefineFlags, output: &Option<String>, json_mode: bool) -> Result {
+    let (mut session, bytes) = open_with_dem(doc)?;
+    if flags.off {
+        session.set_refine_enabled(false).map_err(from_design)?;
+        let dest = destination(doc, output);
+        write(&dest, &session.to_text())?;
+        say(
+            dest == "-",
+            json_mode,
+            "refine: off; the volumes read the optimise stage's line (the refined line is kept)",
+            json!({"ok": true, "enabled": false}),
+        );
+        return Ok(());
+    }
+    // A window length widens the band to take it.
+    let mut overrides = serde_json::Map::new();
+    if let Some(l) = flags.window_length {
+        overrides.insert("window_target_m".into(), json!(l));
+        overrides.insert("window_min_m".into(), json!(l.min(800.0)));
+        overrides.insert("window_max_m".into(), json!(l.max(2500.0)));
+    }
+    if let Some(t) = flags.threads {
+        overrides.insert("threads".into(), json!(t));
+    }
+    let dem = stage_dem(&mut session, doc, bytes.as_ref(), &flags.dem, "refine")?;
+    let sampler = match &dem {
+        Some(d) => Some(
+            owd_format::design::terrain::dem_sampler(d, project_epsg(&session))
+                .map_err(from_design)?,
+        ),
+        None => None,
+    };
+    session
+        .run_refine(
+            &Value::Object(overrides),
+            sampler.as_ref().map(|s| s as TerrainSampler),
+        )
+        .map_err(from_design)?;
+    let dest = destination(doc, output);
+    write(&dest, &session.to_text())?;
+    let option = session.document()["stages"]["refine"]["results"]["design_line"].clone();
+    print_sanity(
+        option["name"].as_str().unwrap_or("Window optimiser"),
+        &option,
+    );
+    let radius = option["checks"]["radius_ok"].as_bool().unwrap_or(false);
+    let mut failed = failed_checks(&option);
+    if !radius && !failed.contains(&"R_min") {
+        failed.insert(0, "R_min");
+    }
+    let mut human = windows_text(&option, radius);
+    if let Some(at) = option["checks"]["no_self_crossing"]["first_crossing_m"].as_f64() {
+        human.push_str(&format!(
+            "\nthe line crosses itself near {at:.0} m along the line: FAILS no_self_crossing"
+        ));
+    }
+    human.push_str(&touched_text(&option));
+    if !failed.is_empty() {
+        human.push_str(&format!(
+            "\nthe refined line is saved, marked failed: {}",
+            failed.join(", ")
+        ));
+    }
+    say(
+        dest == "-",
+        json_mode,
+        &human,
+        json!({"ok": failed.is_empty(), "failed_checks": failed, "design_line": option}),
+    );
+    option_checks_outcome(&failed.join(", "))
+}
+
+/// What `owd refine` says: the totals, then one line per window.
 fn windows_text(option: &Value, radius: bool) -> String {
     let d = &option["details"];
     let c = &option["checks"];

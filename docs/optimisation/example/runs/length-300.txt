@@ -1,5 +1,11 @@
 $ owd optimise length-300.owd --lifts 0.5,1,1.5,2 --sites 1000,2000,3000,4000,5000,6000 --flood-report --length-weight 300
 weirs: 1000 m -> pool 2.0 m, 2000 m -> pool 4.0 m, 3000 m -> pool 6.0 m, 4000 m -> pool 6.5 m
+locks and weirs on the channel
+  weir  site  lock at design km  straight      weir at river km  weir in river  cut-through
+  1     S1    1.116              yes (0.5 m)   1.125             yes            no
+  2     S2    1.866              yes (0.5 m)   1.875             yes            no
+  3     S3    2.646              yes (0.0 m)   2.665             yes            no
+  4     S4    3.985              NO (1.2 m)    4.818             yes            no
 Pool lattice: 3 pool(s) re-routed, minimum radius 255 m on a 85 m chord against R_min 255 m: ok
 flooded land outside the river polygon: 7.2 ha, flood cost 0 at 0 per ha (cut cost 309031)
 bank-full is an estimate from the DEM: in each 500 m of line, the 25th percentile of the ground in the cells that touch the river polygon, on each side of the line, and the lower of the two sides
@@ -9,5 +15,9 @@ bank-full is an estimate from the DEM: in each 500 m of line, the 25th percentil
   2000 to 3000 | 4.00 | 2.00 | 0.2 | -0.61 / -1.07 | 3.48 / 3.06
   3000 to 4000 | 6.00 | 2.00 | 6.5 | 0.39 / -0.94 | 4.08 / 3.22
   4000 to 6682 | 6.50 | 0.50 | 0.5 | -0.94 / -3.35 | 3.29 / 0.89
+the design line is saved, marked failed: lock_on_straight
+owd: warning: Pool lattice: weir 4 (S4): no straight of 170 m within 500 m: best stretch leaves its chord by 1.2 m
+owd: the design line fails: lock_on_straight
 $ owd volumes length-300.owd
-Pool lattice: dredge 263216 m3, dry cut 144060 m3, tallest face 3.5 m
+Pool lattice: dredge 265366 m3, dry cut 131995 m3, tallest face 3.5 m
+  total cut 397360 m3, +/- 189 m3 by where the sections fall: the mean of 25 walks of the 25 m stations, each moved on 1.0 m; one walk alone reads 392747 to 402107 m3

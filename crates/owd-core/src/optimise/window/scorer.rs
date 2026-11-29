@@ -441,9 +441,11 @@ impl Measure {
 /// The ground a line is measured on: heights at points, NaN where unknown.
 pub type Ground<'a> = &'a dyn Fn(&[f64], &[f64]) -> Vec<f64>;
 
-/// The full measure (OPT-5): the volumes stage's walk of a line, cut by the walk's own section
+/// The full measure (OPT-5): one walk of a line's stations as the volumes stage stands and cuts them
 /// ([`SectionCutter`]), widened by the line's own radius ([`HalfWidthRule::along`]), plus the land
-/// and the length the weights price.
+/// and the length the weights price. One walk: the volumes stage's totals are the mean of
+/// [`crate::volumes::sections::DEFAULT_WALKS`] walks (`walks_at_every_place`), so where this walk's
+/// stations fall can move its measure by more than a small saving.
 pub struct LineMeasure<'a> {
     cutter: SectionCutter<'a>,
     terrain: Ground<'a>,

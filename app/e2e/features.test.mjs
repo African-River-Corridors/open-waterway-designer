@@ -39,13 +39,17 @@ describe("places, buildings and settlements on the map", () => {
     assert.equal(b.top_m, 36);
     assert.equal(b.ring.length, 5);
     assert.deepEqual(b.ring[0], b.ring[4]);
-    // Bearing 0: the long side runs north; 120 m of latitude and 8 m of longitude.
-    const lat = (b.ring[1][1] - b.ring[0][1]) * 111_320;
-    const lon = (b.ring[2][0] - b.ring[1][0]) * 111_320 * Math.cos((5.43 * Math.PI) / 180);
-    assert.ok(Math.abs(lat - 120) < 1e-6 && Math.abs(lon - 8) < 1e-6, `${lat} ${lon}`);
+    // Bearing 0: the long side runs north; 120 m of latitude and 8 m of longitude. Metres in a degree on the
+    // WGS 84 ellipsoid at 5.43 degrees, by the standard series.
+    const f = (5.43 * Math.PI) / 180;
+    const mLon = 111_412.84 * Math.cos(f) - 93.5 * Math.cos(3 * f) + 0.118 * Math.cos(5 * f);
+    const mLat = 111_132.92 - 559.82 * Math.cos(2 * f) + 1.175 * Math.cos(4 * f) - 0.0023 * Math.cos(6 * f);
+    const lat = (b.ring[1][1] - b.ring[0][1]) * mLat;
+    const lon = (b.ring[2][0] - b.ring[1][0]) * mLon;
+    assert.ok(Math.abs(lat - 120) < 0.01 && Math.abs(lon - 8) < 0.01, `${lat} ${lon}`);
     // Bearing 90: along the east.
     const q = placeBlock({ kind: "quay", bearing_deg: 90, length_m: 60, width_m: 15, height_m: 2 }, at);
-    assert.ok(Math.abs((q.ring[1][0] - q.ring[0][0]) * 111_320 * Math.cos((5.43 * Math.PI) / 180) - 60) < 1e-6);
+    assert.ok(Math.abs((q.ring[1][0] - q.ring[0][0]) * mLon - 60) < 0.01);
     assert.deepEqual([q.top_m, q.height_m], [null, 2]);
     assert.equal(placeBlock({ kind: "community", length_m: 10, width_m: 10 }, at), null);
     assert.equal(placeBlock({ kind: "bridge" }, at), null, "a bridge with no size has no block");

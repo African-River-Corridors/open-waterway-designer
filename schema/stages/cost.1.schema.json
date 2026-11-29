@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "StageRecord",
-  "description": "One stage as the document stores it.",
+  "description": "One stage's contract: its settings and its output. A design file does not store this record: it\nkeeps the output as `results` and the engine's version as `engine_version` (see\n`schema/owd.schema.json`).",
   "type": "object",
   "properties": {
     "version": {
@@ -64,6 +64,11 @@
         "volumes_fresh": {
           "description": "True when the volumes stage is fresh: nothing it read has changed since it ran.",
           "type": "boolean"
+        },
+        "every_place": {
+          "description": "True when the volumes by reach are the mean of the walks at every place of the stations (the\nstored totals have `sampling`). The stations are then one walk: they spread a reach's haul\nalong it and do not add up to it. False: they add up to it, as before.",
+          "type": "boolean",
+          "default": false
         },
         "rates": {
           "description": "The rates table, if the run has one.",
@@ -411,7 +416,7 @@
           "$ref": "#/$defs/Chainage"
         },
         "haul_m3_km": {
-          "description": "The reach's cut times its haul distance, summed station by station, m³·km.",
+          "description": "The reach's cut times its haul distance, m³·km: summed station by station, and with the\nvolumes at every place scaled to the reach's cut.",
           "type": "number",
           "format": "double"
         },

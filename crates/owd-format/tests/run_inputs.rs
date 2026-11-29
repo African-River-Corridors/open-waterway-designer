@@ -17,6 +17,8 @@ use owd_format::stage::contracts;
 use serde_json::{Value, json};
 use std::path::Path;
 
+mod common;
+
 fn fixtures() -> Vec<(String, Value)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/run");
     let mut out: Vec<(String, Value)> = std::fs::read_dir(&dir)
@@ -361,16 +363,16 @@ fn a_refused_edit_changes_nothing() {
 
 #[test]
 fn a_document_whose_run_inputs_break_a_rule_does_not_open() {
-    let mut doc: Value = serde_json::from_str(&sized().to_text()).unwrap();
+    let mut doc: Value = common::view_of(&sized().to_text());
     doc["inputs"]["run"] = json!({"limits": [
         {"measure": "total_cut", "bound": "at_most", "value": 1.0},
         {"measure": "total_cut", "bound": "at_most", "value": 2.0}
     ]});
-    let e = Session::open(&doc.to_string()).err().unwrap();
+    let e = Session::open(&common::one_option_text(&doc)).err().unwrap();
     assert!(e.to_string().contains("RUN_LIMIT_DUPLICATE"), "{e}");
     // An unknown measure breaks the document schema itself.
     doc["inputs"]["run"] = json!({"objective": {"measure": "beauty", "sense": "minimise"}});
-    let e = Session::open(&doc.to_string()).err().unwrap();
+    let e = Session::open(&common::one_option_text(&doc)).err().unwrap();
     assert!(e.to_string().contains("/inputs/run"), "{e}");
 }
 

@@ -13,6 +13,8 @@ use owd_format::types::TerrainSampler;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+mod common;
+
 fn web() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/web")
 }
@@ -101,8 +103,8 @@ fn stale_volumes_give_no_cost_and_a_bad_rates_table_is_refused() {
     assert!(e.to_string().contains("COST_MIXED_CURRENCY"), "{e}");
     assert_eq!(s.to_text(), text);
     // And a document that holds one does not open.
-    let mut doc: Value = serde_json::from_str(&text).unwrap();
+    let mut doc: Value = common::view_of(&text);
     doc["inputs"]["rates"] = bad;
-    let e = Session::open(&doc.to_string()).err().unwrap();
+    let e = Session::open(&common::one_option_text(&doc)).err().unwrap();
     assert!(e.to_string().contains("COST_MIXED_CURRENCY"), "{e}");
 }

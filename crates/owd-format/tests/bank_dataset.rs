@@ -9,6 +9,8 @@ use owd_format::design::{AlignMethod, DesignError, Role, Session, Stage, StageSt
 use serde_json::{Value, json};
 use std::path::Path;
 
+mod common;
+
 const UTM30: &str = r#""crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 
 fn points(v: &Value) -> Vec<[f64; 2]> {
@@ -109,7 +111,7 @@ fn an_old_document_gives_a_dataset_equal_to_its_bank_members() {
 
 #[test]
 fn the_dataset_reads_the_source_the_accuracy_the_stretches_and_the_holes() {
-    let mut doc: Value = serde_json::from_str(&design().to_text()).unwrap();
+    let mut doc: Value = common::view_of(&design().to_text());
     let island = json!([
         at(1000.0, -20.0),
         at(1200.0, -20.0),
@@ -121,7 +123,7 @@ fn the_dataset_reads_the_source_the_accuracy_the_stretches_and_the_holes() {
         .as_array_mut()
         .unwrap()
         .push(island.clone());
-    let plain = Session::open(&doc.to_string())
+    let plain = Session::open(&common::one_option_text(&doc))
         .unwrap()
         .bank_dataset()
         .unwrap();
@@ -133,7 +135,7 @@ fn the_dataset_reads_the_source_the_accuracy_the_stretches_and_the_holes() {
         "accuracy_m": 2.5,
         "low_confidence": [{"from_m": 400.0, "to_m": 650.0, "reason": "trees over the bank"}]
     });
-    let d = Session::open(&doc.to_string())
+    let d = Session::open(&common::one_option_text(&doc))
         .unwrap()
         .bank_dataset()
         .unwrap();
@@ -159,14 +161,14 @@ fn the_dataset_reads_the_source_the_accuracy_the_stretches_and_the_holes() {
     // The hash covers every part: the accuracy, and the lines.
     assert_ne!(d.hash, plain.hash);
     doc["inputs"]["banks"]["accuracy_m"] = json!(1.0);
-    let other = Session::open(&doc.to_string())
+    let other = Session::open(&common::one_option_text(&doc))
         .unwrap()
         .bank_dataset()
         .unwrap();
     assert_ne!(other.hash, d.hash);
     doc["inputs"]["banks"]["accuracy_m"] = json!(2.5);
     doc["inputs"]["left_bank"]["coordinates"][3][1] = json!(600_210.0);
-    let moved = Session::open(&doc.to_string())
+    let moved = Session::open(&common::one_option_text(&doc))
         .unwrap()
         .bank_dataset()
         .unwrap();

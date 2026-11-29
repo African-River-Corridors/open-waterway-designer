@@ -1,5 +1,11 @@
 $ owd optimise free-seams-0.owd --lifts 0.5,1,1.5,2 --sites 1000,2000,3000,4000,5000,6000 --flood-report --free-seams --weir-straight 0
 weirs: 1000 m -> pool 2.0 m, 2000 m -> pool 4.0 m, 3000 m -> pool 6.0 m, 4000 m -> pool 6.5 m
+locks and weirs on the channel
+  weir  site  lock at design km  straight      weir at river km  weir in river  cut-through
+  1     S1    1.000              yes (0.0 m)   1.000             yes            no
+  2     S2    2.000              yes (0.0 m)   2.000             yes            no
+  3     S3    3.015              yes (0.0 m)   3.012             yes            no
+  4     S4    4.037              yes (0.0 m)   4.818             yes            no
 Pool lattice: 2 pool(s) re-routed, minimum radius 255 m on a 85 m chord against R_min 255 m: ok
 flooded land outside the river polygon: 7.2 ha, flood cost 0 at 0 per ha (cut cost 309031)
 bank-full is an estimate from the DEM: in each 500 m of line, the 25th percentile of the ground in the cells that touch the river polygon, on each side of the line, and the lower of the two sides
@@ -13,4 +19,5 @@ owd: warning: Pool lattice: the weir site at 1000 m is pinned to the baseline's 
 owd: warning: Pool lattice: the weir site at 2000 m is pinned to the baseline's point and heading: with a free end here, the pool or piece upstream would keep its baseline (the line there is straight for 0 m against 0 m asked; the baseline's local radius there is 639 m)
 owd: warning: Pool lattice: the weir site at 4000 m is pinned to the baseline's point and heading: started from the free pose here, the pool or piece downstream would keep its baseline (the line there is straight for 1 m against 0 m asked; the baseline's local radius there is 430 m)
 $ owd volumes free-seams-0.owd
-Pool lattice: dredge 266017 m3, dry cut 111227 m3, tallest face 3.5 m
+Pool lattice: dredge 264840 m3, dry cut 104981 m3, tallest face 3.5 m
+  total cut 369821 m3, +/- 367 m3 by where the sections fall: the mean of 25 walks of the 25 m stations, each moved on 1.0 m; one walk alone reads 363565 to 379226 m3

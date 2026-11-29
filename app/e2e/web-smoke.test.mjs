@@ -11,7 +11,8 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
-import { remote } from "webdriverio";
+import { launch, pick } from "./browser.mjs";
+import { applySettings, item, press, reveal, showMessage } from "./menu.mjs";
 import { serve } from "./web-server.mjs";
 import { reportEngineHost } from "./report-engine-hosts.mjs";
 import { catalogueHost } from "./catalogue-hosts.mjs";
@@ -24,6 +25,12 @@ const DIST = path.resolve(here, "../dist-web-test");
 const CLI = process.env.OWD_CLI;
 assert.ok(CLI, "OWD_CLI must be set (run e2e/run-web.sh)");
 const SHOTS = process.env.OWD_WEB_SHOTS;
+
+/** The active option's run view of a saved format 0.6 design (spec 0033): the shared data with the active option's inputs, stages and fits. */
+const activeView = (file) => {
+  const o = file.options.find((x) => x.id === file.active_option);
+  return { ...file, inputs: { ...file.inputs, ...o.inputs }, stages: { ...(file.stages ?? {}), ...o.stages }, ...(o.fits ? { fits: o.fits } : {}) };
+};
 
 /** The document `owd run` leaves for a fixture, after the same `owd size` edit (if any) the app made. */
 function nativeDoc(file, sizeArgs) {
@@ -40,45 +47,29 @@ function nativeDoc(file, sizeArgs) {
   };
   if (sizeArgs) owd(["size", doc, ...sizeArgs]);
   owd(["run", doc]);
-  return JSON.parse(fs.readFileSync(doc, "utf8"));
+  return activeView(JSON.parse(fs.readFileSync(doc, "utf8")));
 }
-
-const chrome = (extra = {}) => ({
-  browserName: "chrome",
-  "wdio:enforceWebDriverClassic": true,
-  "goog:chromeOptions": {
-    ...(process.env.CHROME_BINARY ? { binary: process.env.CHROME_BINARY } : fs.existsSync("/Applications/Google Chrome.app") ? { binary: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" } : {}),
-    args: ["--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1500,950"],
-    ...extra,
-  },
-});
 
 let origin, server;
 const sessions = [];
 async function start(options = {}) {
-  const b = await remote({ logLevel: "warn", strictSelectors: false, capabilities: chrome(options) });
+  const b = await launch(options);
   sessions.push(b);
   return b;
 }
 const until = (b, what, check, timeout = 60000) => b.waitUntil(check, { timeout, interval: 150, timeoutMsg: `timed out waiting for: ${what}` });
 const tid = (b, id) => b.$(`[data-testid="${id}"]`);
-const text = async (b, id) => (await tid(b, id)).getText();
+/** An element's text; a control in a closed step (spec 0021) is shown first, as a user would open the step. */
+const text = async (b, id) => {
+  await reveal(b, id);
+  return (await tid(b, id)).getText();
+};
 const exists = async (b, id) => (await tid(b, id)).isExisting();
 const loaded = (b) => until(b, "the app", async () => (await exists(b, "file-label")) && (await exists(b, "web-label")));
 /** The document the page holds now. Only a build in test mode has the hook. */
 const pageDoc = (b) => b.execute(async () => (await window.__owdPlatform.call("snapshot")).document);
 const stageStatus = (b) => b.execute(async () => (await window.__owdPlatform.call("snapshot")).stages.map((s) => `${s.name}:${s.status}`).join(" "));
-/** The browser's file chooser would be cancelled in headless Chrome: stop the page opening it, fill the input in. */
-async function pick(b, open, file) {
-  await b.execute(() => {
-    HTMLInputElement.prototype.click = function () {};
-  });
-  await open();
-  const picker = await tid(b, "file-picker");
-  await picker.waitForExist({ timeout: 5000 });
-  await picker.setValue(file);
-}
-const openButton = (b) => b.$("button=Open");
+const openButton = (b) => item(b, "open");
 const sameAsNative = (page, native, what) => {
   // One design line per run (spec 0017): it is in the stages, so the stages are the whole answer.
   const r = compare(native.stages, page.stages);
@@ -156,7 +147,7 @@ describe("OWD web smoke tests", () => {
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    assert.match((await text(b, "web-label")).toLowerCase(), /web version/);
+    assert.match((await (await item(b, "web-label")).getText()).toLowerCase(), /web version/);
     assert.equal(await (await b.$("a=Get the desktop app")).getAttribute("href"), "/owd/docs#install");
     assert.equal(await exists(b, "fetch-dem"), false, "Fetch DEM is not offered in the browser");
     assert.equal(await exists(b, "error"), false);
@@ -166,24 +157,25 @@ describe("OWD web smoke tests", () => {
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     await until(b, "the option table", async () => (await b.$$("[data-testid=option-row]")).length === 1);
     assert.equal(await stageStatus(b), "sizing:fresh alignment:fresh optimise:not_run volumes:fresh");
-    const dredge = async () => (await (await b.$("[data-testid=option-row]")).getText()).replace(/\s+/g, " ");
+    const dredge = async () => (await (await item(b, "option-row")).getText()).replace(/\s+/g, " ");
     const before = await dredge();
     if (SHOTS) {
       fs.mkdirSync(SHOTS, { recursive: true });
       await new Promise((r) => setTimeout(r, 1500));
       await b.saveScreenshot(path.join(SHOTS, "web-example.png"));
     }
-    // Change one input: the draught.
-    await (await b.$("input[aria-label=Draught]")).setValue("2.6");
+    // Change one input: the draught, in step 2's settings window (spec 0022).
+    await applySettings(b, "step-2-gear", { draught: "2.6" });
     await until(b, "later stages to go stale", async () => (await stageStatus(b)).includes("volumes:stale"));
-    await (await b.$("button=Run stale")).click();
+    await (await tid(b, "run-button")).click();
     await until(b, "volumes fresh again", async () => (await stageStatus(b)) === "sizing:fresh alignment:fresh optimise:not_run volumes:fresh");
-    const after = await dredge();
-    assert.notEqual(after, before, "the result moved");
+    // The worker says fresh before the page shows the new result; in software WebGL the map drawing can
+    // hold the page for seconds, so the row is read once it has changed.
+    await until(b, "the result to move", async () => (await dredge()) !== before);
     sameAsNative(await pageDoc(b), nativeDoc("river-example.owd", ["--rule-set", "pianc-wg141", "--set-input", "se_quality=B", "--vessel", "CEMT_IV", "--draught", "2.6"]), "example at draught 2.6");
     if (SHOTS) await b.saveScreenshot(path.join(SHOTS, "web-example-changed.png"));
     // The design is kept: a reload brings it back (with its unsaved changes, as saved text).
@@ -195,9 +187,9 @@ describe("OWD web smoke tests", () => {
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the option table", async () => (await b.$$("[data-testid=option-row]")).length === 1);
-    await (await tid(b, "sheets-toggle")).click();
+    await press(b, "sheets-toggle");
     await (await tid(b, "report-toggle")).click();
     await (await tid(b, "export-report")).click();
     await until(b, "the report", async () => (await exists(b, "notice")) && /Report written: owd-.+-sr\.pdf/.test(await text(b, "notice")), 240000);
@@ -208,9 +200,11 @@ describe("OWD web smoke tests", () => {
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
+    await (await item(b, "step-2-gear")).click();
     const select = await b.$("select[aria-label='Vessel class']");
+    await select.waitForDisplayed({ timeout: 10000 });
     // The example's class, by its catalogue id; the list groups the catalogue by family.
     assert.equal(await select.getValue(), "CEMT-IV");
     const groups = await b.execute(() => [...document.querySelectorAll("select[aria-label='Vessel class'] optgroup")].map((g) => g.label));
@@ -228,6 +222,7 @@ describe("OWD web smoke tests", () => {
       sel.value = "CEMT-VIb-motor";
       sel.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    await (await tid(b, "settings-apply")).click();
     await until(b, "the design sized for CEMT-VIb-motor", async () => (await pageDoc(b)).stages.sizing.results?.vessel_standard_id === "CEMT-VIb-motor");
     const sized = (await pageDoc(b)).stages.sizing.results;
     assert.equal(sized.loa_m, 140);
@@ -238,9 +233,11 @@ describe("OWD web smoke tests", () => {
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     const before = (await pageDoc(b)).stages.sizing.results;
+    await (await item(b, "step-2-gear")).click();
+    await (await tid(b, "vessel-class")).waitForDisplayed({ timeout: 10000 });
     await b.execute(() => {
       const sel = document.querySelector("select[aria-label='Vessel class']");
       sel.value = "__custom__";
@@ -273,6 +270,7 @@ describe("OWD web smoke tests", () => {
     await type("beam_m", "11");
     await until(b, "Size to turn on", async () => (await sizeOn()) && !(await exists(b, "custom-error-beam_m")));
     await (await tid(b, "custom-size")).click();
+    await (await tid(b, "settings-apply")).click();
     const label = `Custom: CEMT-IV (custom), ${before.loa_m} × 11 × ${before.draught_m} m`;
     await until(b, "the design sized for the custom vessel", async () => (await pageDoc(b)).stages.sizing.results?.vessel_label === label);
     const doc = await pageDoc(b);
@@ -283,11 +281,13 @@ describe("OWD web smoke tests", () => {
 
   it("picks the quality in the Rule Set picker, runs, shows the verdict, design basis and stretches, and a picked stretch on the map", async () => {
     // The map needs WebGL: headless Chrome gets it from SwiftShader, in software.
-    const b = await start({ args: ["--headless=new", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--window-size=1500,950"] });
+    const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
+    await (await item(b, "step-2-gear")).click();
+    await (await tid(b, "rule-set-0")).waitForDisplayed({ timeout: 10000 });
     assert.equal(await (await tid(b, "rule-set-0")).getValue(), "pianc-wg141");
     assert.equal(await (await tid(b, "set-input-se_quality")).getValue(), "B");
     assert.match(await text(b, "source-input-se_quality"), /typed/);
@@ -297,11 +297,12 @@ describe("OWD web smoke tests", () => {
       s.value = "A";
       s.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    await (await tid(b, "settings-apply")).click();
     await until(b, "sizing at quality A", async () => (await text(b, "shape-rule-sets")).includes("se_quality A"));
     await until(b, "later stages to go stale", async () => (await stageStatus(b)).includes("volumes:stale"));
     assert.ok((await b.$$("[data-testid=basis-row]")).length >= 3, "the design basis table");
     assert.match(await text(b, "rules-notice"), /unverified/);
-    await (await b.$("button=Run stale")).click();
+    await (await tid(b, "run-button")).click();
     await until(b, "volumes fresh again", async () => (await stageStatus(b)) === "sizing:fresh alignment:fresh optimise:not_run volumes:fresh", 120000);
     // The same as `owd size --set-input se_quality=A` then `owd run`.
     sameAsNative(await pageDoc(b), nativeDoc("river-example.owd", ["--set-input", "se_quality=A"]), "example at quality A");
@@ -309,6 +310,7 @@ describe("OWD web smoke tests", () => {
     const doc = await pageDoc(b);
     const sc = doc.stages.volumes.results.screening;
     await until(b, "the verdict", async () => (await b.$$("[data-testid=verdict]")).length === 1);
+    await item(b, "verdict");
     assert.equal(await (await tid(b, "verdict")).getAttribute("data-verdict"), sc.verdict);
     assert.match(await text(b, "verdict"), new RegExp(sc.verdict.replace(/-/g, " ")));
     // #312: the radius column and the R_min check read the same design line and agree; the verdict says why.
@@ -316,10 +318,9 @@ describe("OWD web smoke tests", () => {
     const radiusCell = await b.execute(() => document.querySelector("[data-testid=option-row] [data-col=radius-ok]").textContent);
     assert.equal(radiusCell.includes("✓"), rminPassed === "true", `radius column "${radiusCell}", R_min check ${rminPassed}`);
     assert.ok((await text(b, "verdict-reason")).length > 0, "the verdict's reason is shown");
-    // The stretches are in a drawer, closed until asked for.
-    assert.equal(await exists(b, "stretches-panel"), false, "the stretches drawer starts closed");
+    // The stretches are in the Stretches tab of the results panel (spec 0023); the button in step 6 opens it.
     assert.equal(await text(b, "stretches-toggle"), `Constraint stretches (${sc.constraint_stretches.length})`);
-    await (await tid(b, "stretches-toggle")).click();
+    await (await item(b, "stretches-toggle")).click();
     assert.ok(sc.constraint_stretches.length > 0, "the example falls short of the Rules somewhere");
     await until(b, "the stretch table", async () => (await b.$$("[data-testid=stretch-row]")).length === sc.constraint_stretches.length);
     assert.match(await text(b, "screening-notice"), /Screening/);
@@ -335,18 +336,18 @@ describe("OWD web smoke tests", () => {
 
   it("edits a bank vertex: the mark turns edited, the stages go stale, a crossing is refused, and undo brings it back", async () => {
     // The map needs WebGL: headless Chrome gets it from SwiftShader, in software.
-    const b = await start({ args: ["--headless=new", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--window-size=1500,950"] });
+    const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     // The example has no bank lines: load two of our own (marked `user`), and rerun what that made stale.
     const bankFile = (side) => path.join(FIXTURES, `river-bank-${side}.geojson`);
-    await pick(b, async () => (await tid(b, "load-left_bank")).click(), bankFile("left"));
+    await pick(b, item(b, "load-left_bank"), bankFile("left"));
     await until(b, "the left bank", async () => (await (await tid(b, "data-left_bank")).getText()).length > 0 && !(await (await tid(b, "data-left_bank")).getText()).includes("not loaded"));
-    await pick(b, async () => (await tid(b, "load-right_bank")).click(), bankFile("right"));
+    await pick(b, item(b, "load-right_bank"), bankFile("right"));
     await until(b, "the editor to be ready", async () => (await tid(b, "bank-edit-toggle")).isEnabled());
-    await (await b.$("button=Run stale")).click();
+    await (await tid(b, "run-button")).click();
     const fresh = "sizing:fresh alignment:fresh optimise:not_run volumes:fresh";
     await until(b, "stages fresh", async () => (await stageStatus(b)) === fresh, 120000);
     await (await tid(b, "bank-edit-toggle")).click();
@@ -386,13 +387,13 @@ describe("OWD web smoke tests", () => {
   });
 
   it("finds a river as you type, draws it from its mouth to its upstream end, and cuts a reach out of it", async () => {
-    const b = await start({ args: ["--headless=new", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--window-size=1500,950"] });
+    const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
     // The first Overpass server is busy (502): the next one answers, and the panel says so (#319).
     const at = { ...endpoints(reach.origin), overpass: `${reach.origin}/down/api/interpreter,${endpoints(reach.origin).overpass}` };
     await b.execute(async (at) => window.__owdPlatform.call("set_reach_endpoints", { endpoints: at }), at);
-    await (await tid(b, "start-from-river")).click();
+    await press(b, "start-from-river");
     const before = searches.length;
     // Typed key by key: one request, after the pause, for "Ank" (none for "A" or "An").
     await (await tid(b, "reach-river")).setValue("Ank");
@@ -427,7 +428,7 @@ describe("OWD web smoke tests", () => {
     await b.url(`${origin}/owd/app`);
     await loaded(b);
     await b.execute(async (at) => window.__owdPlatform.call("set_reach_endpoints", { endpoints: at }), endpoints(reach.origin));
-    await (await tid(b, "start-from-river")).click();
+    await press(b, "start-from-river");
     const before = searches.length;
     const box = await tid(b, "reach-river");
     await box.setValue("Ankobra");
@@ -447,11 +448,11 @@ describe("OWD web smoke tests", () => {
   });
 
   it("shows what a long step is doing, with a bar, the time and Cancel, which leaves the study as it was", async () => {
-    const b = await start({ args: ["--headless=new", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--window-size=1500,950"] });
+    const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
     await b.execute(async (at) => window.__owdPlatform.call("set_reach_endpoints", { endpoints: at }), endpoints(reach.origin));
-    await (await tid(b, "start-from-river")).click();
+    await press(b, "start-from-river");
     await (await tid(b, "reach-start")).setValue("-6.0715, 4.966");
     await (await tid(b, "reach-end")).setValue("-6.07, 4.983");
     try {
@@ -464,7 +465,7 @@ describe("OWD web smoke tests", () => {
       await until(b, "the route's status gone", async () => !(await exists(b, "reach-status")));
       const tile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "owd-jrc-")), "occurrence_10W_10Nv1_4_2021.tif");
       fs.copyFileSync(path.resolve(here, "../../examples/reach/jrc_occurrence_sassandra_estuary.tif"), tile);
-      await pick(b, async () => (await tid(b, "reach-add-tile")).click(), tile);
+      await pick(b, tid(b, "reach-add-tile"), tile);
       await until(b, "the tile given", async () => (await (await tid(b, "reach-jrc-occurrence_10W_10Nv1_4_2021.tif")).getAttribute("data-given")) === "true");
       const before = await pageDoc(b);
       await (await tid(b, "reach-generate")).click();
@@ -484,12 +485,12 @@ describe("OWD web smoke tests", () => {
   });
 
   it("starts a study from a river: route, inputs with badges, a depth, the class table, and Use this vessel", async () => {
-    const b = await start({ args: ["--headless=new", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--window-size=1500,950"] });
+    const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
     // The recorded answers stand in for the public sources.
     await b.execute(async (at) => window.__owdPlatform.call("set_reach_endpoints", { endpoints: at }), endpoints(reach.origin));
-    await (await tid(b, "start-from-river")).click();
+    await press(b, "start-from-river");
     await (await tid(b, "reach-start")).setValue("-6.0715, 4.966");
     await (await tid(b, "reach-end")).setValue("-6.07, 4.983");
     await (await tid(b, "reach-route")).click();
@@ -499,10 +500,10 @@ describe("OWD web smoke tests", () => {
     // The JRC tile has no CORS: it is listed as a link, downloaded, and given back.
     const tile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "owd-jrc-")), "occurrence_10W_10Nv1_4_2021.tif");
     fs.copyFileSync(path.resolve(here, "../../examples/reach/jrc_occurrence_sassandra_estuary.tif"), tile);
-    await pick(b, async () => (await tid(b, "reach-add-tile")).click(), tile);
+    await pick(b, tid(b, "reach-add-tile"), tile);
     await until(b, "the tile given", async () => (await (await tid(b, "reach-jrc-occurrence_10W_10Nv1_4_2021.tif")).getAttribute("data-given")) === "true");
     // The DEM the level falls back on: a GLO-30 window, through the file picker.
-    await pick(b, async () => (await tid(b, "reach-load-dem")).click(), path.resolve(here, "../../examples/reach/glo30_sassandra_lower.tif"));
+    await pick(b, tid(b, "reach-load-dem"), path.resolve(here, "../../examples/reach/glo30_sassandra_lower.tif"));
     await until(b, "the DEM", async () => (await (await tid(b, "mark-dem")).getAttribute("data-mark")) === "user");
     await (await tid(b, "reach-generate")).click();
     await until(b, "the banks moved onto Sentinel-2", async () => (await (await tid(b, "reach-input-left_bank")).getText()).includes("sentinel2-l2a"), 120000);
@@ -513,8 +514,9 @@ describe("OWD web smoke tests", () => {
       const shown = await b.execute((el) => el.textContent, badge);
       assert.match(shown, /◇\s*default/, `${input}: a shape and a word, not colour alone (${shown})`);
     }
-    assert.match(await text(b, "map-notices"), /OpenStreetMap/);
-    assert.match(await text(b, "map-notices"), /Sentinel/);
+    // The licence notices are under Data and limits in the results panel's Summary (spec 0023).
+    assert.match(await text(b, "summary-limits"), /OpenStreetMap/);
+    assert.match(await text(b, "summary-limits"), /Sentinel/);
     // The QA overlay (spec 0013): drawn in the worker and saved as two downloads, named in the notice.
     await (await tid(b, "reach-qa-overlay")).click();
     await until(b, "the QA overlay", async () => (await tid(b, "reach-qa-saved")).isExisting(), 120000);
@@ -545,7 +547,7 @@ describe("OWD web smoke tests", () => {
     await (await tid(b, `use-vessel-${vessel}`)).click();
     await until(b, "the vessel set", async () => (await pageDoc(b)).stages.sizing.settings?.vessel_standard_id === vessel);
     assert.match(await text(b, "notice"), /Vessel set/);
-    assert.equal(await (await b.$("select[aria-label='Vessel class']")).getValue(), vessel, "today's flow shows the vessel");
+    assert.equal(await (await item(b, "step-vessel")).getValue(), vessel, "step 2 shows the vessel");
     if (SHOTS) {
       fs.mkdirSync(SHOTS, { recursive: true });
       await b.saveScreenshot(path.join(SHOTS, "web-start-from-river.png"));
@@ -557,9 +559,8 @@ describe("OWD web smoke tests", () => {
     await b.execute(() => {
       window.confirm = () => true; // discard the unsaved design
     });
-    await pick(b, async () => (await openButton(b)).click(), study);
-    const view = await tid(b, "start-from-river");
-    if ((await view.getAttribute("aria-pressed")) !== "true") await view.click();
+    await pick(b, openButton(b), study);
+    if ((await (await tid(b, "start-from-river")).getAttribute("aria-checked")) !== "true") await press(b, "start-from-river");
     await until(b, "the route drawn again", async () => (await exists(b, "reach-length")) && (await text(b, "reach-length")) === km);
     assert.match(await (await tid(b, "reach-input-left_bank")).getText(), /sentinel2-l2a/);
     assert.ok(await exists(b, "reach-load-dem"), "step 3 is shown after Open");
@@ -581,7 +582,8 @@ describe("OWD web smoke tests", () => {
     // the PDF writer embeds in the wasm: its designer's site and its licence's. Text, never fetched.
     // www.opengis.net and www.google.com are the KML 2.2 namespace and its `gx` extension, written into
     // the QA overlay's KMZ (spec 0013): names of XML vocabularies, never fetched.
-    const KNOWN = ["tiles.maps.eox.at", "cloudless.eox.at", "ibasemaps-api.arcgis.com", "www.w3.org", "svelte.dev", "maplibre.org", "maplibre.invalid", "github.com", "wiki.openstreetmap.org", "json-schema.org", "tribby.com", "scripts.sil.org", "www.opengis.net", "www.google.com"];
+    // tiles.openseamap.org and wms.gebco.net are the sea chart layers (spec 0025), asked for only while ticked.
+    const KNOWN = ["tiles.openseamap.org", "wms.gebco.net", "tiles.maps.eox.at", "cloudless.eox.at", "ibasemaps-api.arcgis.com", "www.w3.org", "svelte.dev", "maplibre.org", "maplibre.invalid", "github.com", "wiki.openstreetmap.org", "json-schema.org", "tribby.com", "scripts.sil.org", "www.opengis.net", "www.google.com"];
     const allowed = (h) => [...PUBLIC_HOSTS, ...KNOWN].some((k) => h === k || h.startsWith(k)) || reportEngineHost(h) || catalogueHost(h);
     const unknown = [...hosts].filter((h) => !allowed(h));
     assert.deepEqual(unknown, [], `hosts in the web bundle that are neither a public source nor known: ${unknown.join(" ")}`);
@@ -593,15 +595,15 @@ describe("OWD web smoke tests", () => {
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await pick(b, async () => (await openButton(b)).click(), path.join(FIXTURES, FILE));
+    await pick(b, openButton(b), path.join(FIXTURES, FILE));
     await until(b, "the file name", async () => (await text(b, "file-label")).includes(FILE));
     // The document names its DEM; the browser does not have it yet.
     await until(b, "the missing-DEM warning", async () => (await exists(b, "warning")) && (await text(b, "warning")).toLowerCase().includes("dem"));
-    await pick(b, async () => (await tid(b, "load-dem")).click(), path.join(FIXTURES, "river-dem.tif"));
+    await pick(b, item(b, "load-dem"), path.join(FIXTURES, "river-dem.tif"));
     await until(b, "the DEM", async () => (await text(b, "data-dem")).includes("river-dem.tif"));
     await until(b, "the warning to go", async () => !(await exists(b, "warning")));
     assert.equal(await stageStatus(b), "sizing:fresh alignment:stale optimise:stale volumes:stale");
-    await (await b.$("button=Run stale")).click();
+    await (await tid(b, "run-button")).click();
     await until(b, "every stage fresh", async () => (await stageStatus(b)) === "sizing:fresh alignment:fresh optimise:fresh volumes:fresh", 240000);
     sameAsNative(await pageDoc(b), nativeDoc(FILE), FILE);
     assert.equal(await exists(b, "error"), false);
@@ -612,161 +614,159 @@ describe("OWD web smoke tests", () => {
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await pick(b, async () => (await openButton(b)).click(), path.join(FIXTURES, FILE));
+    await pick(b, openButton(b), path.join(FIXTURES, FILE));
     await until(b, "the file name", async () => (await text(b, "file-label")).includes(FILE));
     // The DEM is not loaded: the banner says so, and the volumes note says so, not "stale".
     await until(b, "the missing-DEM banner", async () => (await exists(b, "warning")) && (await text(b, "warning")).toLowerCase().includes("dem"));
     await until(b, "the volumes note", async () => await exists(b, "volumes-note"));
     assert.equal(await text(b, "volumes-note"), "Volumes cannot be checked: the elevation model is not loaded. Load the DEM.");
-    await pick(b, async () => (await tid(b, "load-dem")).click(), path.join(FIXTURES, "river-dem.tif"));
+    await pick(b, item(b, "load-dem"), path.join(FIXTURES, "river-dem.tif"));
     await until(b, "the DEM", async () => (await text(b, "data-dem")).includes("river-dem.tif"));
     await until(b, "the banner to go", async () => !(await exists(b, "warning")));
     // A real stale stage keeps the stale wording.
     await until(b, "the stale note", async () => (await exists(b, "volumes-note")) && (await text(b, "volumes-note")).startsWith("Volumes are stale"));
     // Loading only a DEM leaves the title unsaved.
-    assert.match(await text(b, "file-label"), /\(unsaved\)/);
-    await (await b.$("button=Run stale")).click();
+    assert.match(await text(b, "file-label"), /unsaved/);
+    await (await tid(b, "run-button")).click();
     await until(b, "every stage fresh", async () => (await stageStatus(b)) === "sizing:fresh alignment:fresh optimise:fresh volumes:fresh", 240000);
     // Optimise is fresh and holds the lattice's line: the screen draws it, and the label says so.
     await until(b, "the optimise line named", async () => /^Line on screen: .+ \(from Optimise\)$/.test(await text(b, "line-on-screen")));
     const onScreen = await text(b, "line-on-screen");
     const tableName = await b.execute(() => document.querySelector("[data-testid=option-row] [data-col=name]").textContent.trim());
     assert.equal(onScreen, `Line on screen: ${tableName} (from Optimise)`, "the label names the table's line");
-    // Set the cost per metre: the design holds it, the stored value shows, optimise goes stale, the alignment's line is on screen.
-    assert.equal(await text(b, "length-weight-stored"), "Stored: 0");
-    await (await tid(b, "length-weight")).setValue("2.5");
-    await (await tid(b, "set-length-weight")).click();
-    await until(b, "the setting stored", async () => (await pageDoc(b)).stages.optimise.settings?.length_weight === 2.5);
-    assert.equal(await text(b, "length-weight-stored"), "Stored: 2.5");
-    await until(b, "optimise stale", async () => (await stageStatus(b)).includes("optimise:stale"));
-    await until(b, "the alignment line named", async () => /\(from Alignment\)$/.test(await text(b, "line-on-screen")));
+    // The optimise settings are in step 4's settings window (spec 0022): each shows its value, a dot when it is
+    // not its default, and its help; Apply sends what changed.
+    const opt = async () => (await pageDoc(b)).stages.optimise.settings;
+    const field = (id) => b.execute((i) => {
+      const el = document.querySelector(`[data-testid=settings-panel] [data-testid="${i}"]`);
+      return el.type === "checkbox" ? el.checked : el.value;
+    }, id);
+    const openGear = async () => {
+      await (await item(b, "step-4-gear")).click();
+      await until(b, "the settings window", async () => exists(b, "settings-panel"));
+    };
+    const cancelGear = async () => {
+      await (await tid(b, "settings-cancel")).click();
+      await until(b, "the window to close", async () => !(await exists(b, "settings-panel")));
+    };
+    // Set the cost per metre: the design holds it, the field shows it, optimise goes stale, the alignment's line is on screen.
+    await openGear();
+    assert.equal(await field("length-weight"), "0");
     assert.match(await text(b, "length-weight-help"), /A high value shortens the line and raises the cut\./);
-    // The cost per m² of land, the box under it: the design holds it beside the length cost, and the help is two plain sentences.
-    assert.equal(await text(b, "land-weight-stored"), "Stored: 0");
-    await (await tid(b, "land-weight")).setValue("3.5");
-    await (await tid(b, "set-land-weight")).click();
-    await until(b, "the land weight stored", async () => (await pageDoc(b)).stages.optimise.settings?.land_weight === 3.5);
-    assert.equal(await text(b, "land-weight-stored"), "Stored: 3.5");
-    assert.equal((await pageDoc(b)).stages.optimise.settings.length_weight, 2.5, "the length cost is kept");
+    await cancelGear();
+    await applySettings(b, "step-4-gear", { "length-weight": "2.5" });
+    await until(b, "the setting stored", async () => (await opt())?.length_weight === 2.5);
+    await until(b, "optimise stale", async () => (await stageStatus(b)).includes("optimise:stale"));
+    await until(b, "the alignment line named", async () => /\(from Alignment\)$/.test(await (await item(b, "line-on-screen")).getText()));
+    // The cost per m² of land, the field under it: the design holds it beside the length cost, and the help is two plain sentences.
+    await openGear();
+    assert.equal(await field("length-weight"), "2.5");
+    assert.equal(await field("land-weight"), "0");
     assert.equal(
       await text(b, "land-weight-help"),
       "The pool search pays this for every m² of channel outside the river polygon, even where nothing is cut, so the line keeps to the river. A value equal to the channel depth prices land like a full-depth cut.",
     );
+    await cancelGear();
+    await applySettings(b, "step-4-gear", { "land-weight": "3.5" });
+    await until(b, "the land weight stored", async () => (await opt())?.land_weight === 3.5);
+    assert.equal((await opt()).length_weight, 2.5, "the length cost is kept");
     // The corridor tick box: off and not in the design; ticked, the design holds it; unticked, it goes.
-    assert.equal(await (await tid(b, "corridor-limit")).isSelected(), false);
-    assert.equal((await pageDoc(b)).stages.optimise.settings.corridor_limit, undefined);
-    await (await tid(b, "corridor-limit")).click();
-    await until(b, "the corridor limit stored", async () => (await pageDoc(b)).stages.optimise.settings?.corridor_limit === true);
-    await until(b, "the box ticked", async () => await (await tid(b, "corridor-limit")).isSelected());
+    assert.equal((await opt()).corridor_limit, undefined);
+    await applySettings(b, "step-4-gear", { "corridor-limit": true });
+    await until(b, "the corridor limit stored", async () => (await opt())?.corridor_limit === true);
+    await openGear();
+    assert.equal(await field("corridor-limit"), true);
     assert.equal(
       await text(b, "corridor-limit-help"),
       "The pool search may not go further from the baseline than the corridor's half-width. A pool with no line inside the corridor keeps the baseline and says so.",
     );
-    await (await tid(b, "corridor-limit")).click();
-    await until(b, "the corridor limit gone", async () => (await pageDoc(b)).stages.optimise.settings?.corridor_limit === undefined);
-    assert.equal((await pageDoc(b)).stages.optimise.settings.land_weight, 3.5, "the land cost is kept");
+    await cancelGear();
+    await applySettings(b, "step-4-gear", { "corridor-limit": false });
+    await until(b, "the corridor limit gone", async () => (await opt())?.corridor_limit === undefined);
+    assert.equal((await opt()).land_weight, 3.5, "the land cost is kept");
     assert.equal(await exists(b, "error"), false);
     // The join settings (OPT-3): two tick boxes and three lengths, each with one plain sentence of help; none is in the design at its default.
-    const opt = async () => (await pageDoc(b)).stages.optimise.settings;
     for (const [id, key] of [["seams-on-straights", "seams_on_straights"], ["free-seams", "free_seams"]]) {
-      assert.equal(await (await tid(b, id)).isSelected(), false);
-      assert.equal((await opt())[key], undefined);
-      await (await tid(b, id)).click();
-      await until(b, `${key} stored`, async () => (await opt())?.[key] === true);
-      await until(b, `${id} ticked`, async () => await (await tid(b, id)).isSelected());
+      await openGear();
+      assert.equal(await field(id), false);
       assert.match(await text(b, `${id}-help`), /^[^.]+\.$/, "one sentence of help");
+      await cancelGear();
+      assert.equal((await opt())[key], undefined);
+      await applySettings(b, "step-4-gear", { [id]: true });
+      await until(b, `${key} stored`, async () => (await opt())?.[key] === true);
     }
-    await (await tid(b, "seams-on-straights")).click();
+    await applySettings(b, "step-4-gear", { "seams-on-straights": false });
     await until(b, "seams on straights gone", async () => (await opt())?.seams_on_straights === undefined);
     for (const [id, key, unset, value] of [["seam-window", "seam_window_m", "1500", 900], ["min-straight", "min_straight_m", "0", 90], ["weir-straight", "weir_straight_m", "", 180]]) {
-      assert.equal(await text(b, `${id}-stored`), `Stored: ${unset}`.trimEnd());
-      assert.equal((await opt())[key], undefined);
-      await (await tid(b, id)).setValue(String(value));
-      await (await tid(b, `set-${id}`)).click();
-      await until(b, `${key} stored`, async () => (await opt())?.[key] === value);
-      assert.equal(await text(b, `${id}-stored`), `Stored: ${value}`);
+      await openGear();
+      assert.equal(await field(id), unset);
       assert.match(await text(b, `${id}-help`), /^[^.]+\.$/, "one sentence of help");
+      await cancelGear();
+      assert.equal((await opt())[key], undefined);
+      await applySettings(b, "step-4-gear", { [id]: String(value) });
+      await until(b, `${key} stored`, async () => (await opt())?.[key] === value);
     }
     assert.equal((await opt()).free_seams, true, "the free seams are kept");
     assert.equal(await exists(b, "error"), false);
-    // A length below 0 is refused in plain words, and the design keeps what it held.
-    await (await tid(b, "min-straight")).setValue("-5");
-    await (await tid(b, "set-min-straight")).click();
-    await until(b, "the length refusal", async () => (await exists(b, "error")) && (await text(b, "error")).includes("The length must be a number of metres, 0 or more."));
+    // A value below 0 is refused in plain words on its field, Apply is greyed, and the design keeps what it held.
+    await openGear();
+    for (const [id, words] of [["min-straight", "The straight between opposite curves must be a number, 0 or more."], ["land-weight", "The cost per m² of land must be a number, 0 or more."], ["flood-cost", "The cost per hectare flooded must be a number, 0 or more."]]) {
+      await (await tid(b, id)).setValue("-5");
+      await until(b, `${id} refused`, async () => exists(b, `${id}-error`));
+      assert.equal(await text(b, `${id}-error`), words);
+      assert.equal(await (await tid(b, "settings-apply")).getAttribute("disabled"), "true");
+    }
+    await cancelGear();
     assert.equal((await opt()).min_straight_m, 90);
-    // A value below 0 is refused in plain words, and the design keeps what it held.
-    await (await tid(b, "land-weight")).setValue("-1");
-    await (await tid(b, "set-land-weight")).click();
-    await until(b, "the refusal", async () => (await exists(b, "error")) && (await text(b, "error")).includes("The cost per m² of land must be a number, 0 or more."));
-    assert.equal((await pageDoc(b)).stages.optimise.settings.land_weight, 3.5);
-    // The flood settings (OPT-2): off until set, each with its help; a bad value is refused in words and stores nothing.
-    assert.equal(await text(b, "flood-cost-stored"), "Stored: 0");
-    assert.equal(await text(b, "bank-limit-stored"), "Stored: no limit");
+    assert.equal((await opt()).land_weight, 3.5);
+    assert.equal((await opt()).flood_cost_per_ha, undefined);
+    // The flood settings (OPT-2): off until set, each with its help.
+    await openGear();
+    assert.equal(await field("flood-cost"), "0");
+    assert.equal(await field("bank-limit"), "");
     assert.match(await text(b, "flood-cost-help"), /A starting value is 3000, in the money of the cut cost; the right value is yours to set\./);
     assert.match(await text(b, "bank-limit-help"), /Bank-full is an estimate from the DEM beside the river/);
-    assert.equal(await exists(b, "flood-pools"), false, "no flood table before a run with a flood setting");
-    await (await tid(b, "flood-cost")).setValue("-5");
-    await (await tid(b, "set-flood-cost")).click();
-    await until(b, "the refusal", async () => (await exists(b, "error")) && /cost per hectare of flooded land must be a number, 0 or more/.test(await text(b, "error")));
-    assert.equal((await pageDoc(b)).stages.optimise.settings?.flood_cost_per_ha, undefined);
-    await (await tid(b, "flood-cost")).setValue("3000");
-    await (await tid(b, "set-flood-cost")).click();
-    await until(b, "the flood cost stored", async () => (await pageDoc(b)).stages.optimise.settings?.flood_cost_per_ha === 3000);
-    assert.equal(await text(b, "flood-cost-stored"), "Stored: 3000");
-    await (await tid(b, "bank-limit")).setValue("2.5");
-    await (await tid(b, "set-bank-limit")).click();
-    await until(b, "the limit stored", async () => (await pageDoc(b)).stages.optimise.settings?.max_above_bank_m === 2.5);
-    assert.equal(await text(b, "bank-limit-stored"), "Stored: 2.5");
-    // Run optimise with them: the table has a row for each pool, with its level, lift, flooded hectares and height above bank-full.
-    await (await tid(b, "run-optimise")).click();
+    await cancelGear();
+    assert.equal(await exists(b, "flood-total"), false, "no flooded land before a run with a flood setting");
+    await applySettings(b, "step-4-gear", { "flood-cost": "3000", "bank-limit": "2.5" });
+    await until(b, "the flood cost and the limit stored", async () => (await opt())?.flood_cost_per_ha === 3000 && (await opt())?.max_above_bank_m === 2.5);
+    // Run optimise with them: the Weirs and pools tab of the results panel (spec 0023) has a row for each pool, with its level, lift, flooded hectares and height above bank-full.
+    await (await item(b, "run-optimise")).click();
     await until(b, "optimise fresh", async () => (await stageStatus(b)).includes("optimise:fresh"), 240000);
     const flood = (await pageDoc(b)).stages.optimise.results.cascade.flood;
     assert.equal(flood.flood_cost_per_ha, 3000);
     assert.equal(flood.max_above_bank_m, 2.5);
     assert.ok(flood.pools.every((p) => p.max_above_bank_m <= 2.5 + 1e-9), "no pool stands above the limit");
-    await until(b, "the flood table", async () => await exists(b, "flood-pools"));
-    const rows = await b.execute(() => [...document.querySelectorAll("[data-testid=flood-pool]")].map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent.trim())));
+    await until(b, "the flood table", async () => await exists(b, "flood-total"));
+    const rows = await b.execute(() => [...document.querySelectorAll("[data-testid=pool-row]")].map((r) => [...r.querySelectorAll("td")].slice(1).map((c) => c.textContent.trim())));
     assert.equal(rows.length, flood.pools.length);
-    assert.deepEqual(rows[0], [flood.pools[0].level_m.toFixed(2), "–", flood.pools[0].flooded_ha.toFixed(1), flood.pools[0].max_above_bank_m.toFixed(2)]);
-    assert.deepEqual(await b.execute(() => [...document.querySelectorAll("[data-testid=flood-pools] th")].map((c) => c.textContent.trim())), ["Pool level (m)", "Lift (m)", "Flooded (ha)", "Above bank-full (m)"]);
+    const lowest = flood.pools.find((p) => p.lift_m == null);
+    assert.ok(rows.some((r) => JSON.stringify(r) === JSON.stringify([lowest.level_m.toFixed(2), "–", lowest.flooded_ha.toFixed(1), lowest.max_above_bank_m.toFixed(2)])), `the pool below the first weir: ${JSON.stringify(rows)}`);
+    assert.deepEqual(await b.execute(() => [...document.querySelectorAll("[data-testid=pools-table] th")].map((c) => c.textContent.trim())), ["Pool", "Pool level (m)", "Lift (m)", "Flooded (ha)", "Above bank-full (m)"]);
     assert.match(await text(b, "flood-total"), /^Flooded land: \d+\.\d ha outside the river, flood cost /);
     // An empty limit is no limit: the key leaves the design.
-    await b.execute(() => {
-      const box = document.querySelector('[data-testid="bank-limit"]');
-      box.value = "";
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await (await tid(b, "set-bank-limit")).click();
-    await until(b, "the limit gone", async () => (await pageDoc(b)).stages.optimise.settings?.max_above_bank_m === undefined);
-    assert.equal(await text(b, "bank-limit-stored"), "Stored: no limit");
-    // The window optimiser (OPT-5): the method list says the pool lattice and the design holds no method; choosing the
-    // window optimiser stores it with its settings and shows the window length; a length is stored with a band that takes
-    // it; a bad length is refused in words; choosing the lattice again takes the method out of the design.
-    assert.equal(await (await tid(b, "optimise-method")).getValue(), "lattice");
-    assert.equal((await opt()).method, undefined);
+    await applySettings(b, "step-4-gear", { "bank-limit": "" });
+    await until(b, "the limit gone", async () => (await opt())?.max_above_bank_m === undefined);
+    // The window optimiser (OPT-5) is step 4b, Refine the line (spec 0034): step 4's window has no method and no window
+    // length, and the design holds neither; in step 4b's window a length is stored with a band that takes it, a bad length
+    // is refused in words, and Apply leaves the step switched off.
+    await openGear();
+    assert.equal(await exists(b, "optimise-method"), false);
     assert.equal(await exists(b, "window-length"), false);
-    await b.execute(() => {
-      const sel = document.querySelector('[data-testid="optimise-method"]');
-      sel.value = "windows";
-      sel.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await until(b, "the window method stored", async () => (await opt())?.method === "windows");
-    assert.equal((await opt()).windows.window_target_m, 1500);
-    await until(b, "the window length box", async () => await exists(b, "window-length"));
-    await (await tid(b, "window-length")).setValue("3000");
-    await (await tid(b, "set-window-length")).click();
-    await until(b, "the window length stored", async () => (await opt())?.windows?.window_target_m === 3000);
-    assert.equal((await opt()).windows.window_max_m, 3000);
-    assert.equal(await text(b, "window-length-stored"), "Stored: 3000");
+    await cancelGear();
+    assert.equal((await opt()).method, undefined);
+    assert.equal((await opt()).windows, undefined);
+    const refine = async () => (await pageDoc(b)).stages.refine?.settings;
+    await applySettings(b, "step-4b-gear", { "window-length": "3000" });
+    await until(b, "the window length stored", async () => (await refine())?.window_target_m === 3000);
+    assert.equal((await refine()).window_max_m, 3000);
+    assert.equal((await refine()).enabled, false);
+    await (await item(b, "step-4b-gear")).click();
+    await until(b, "the settings window", async () => exists(b, "settings-panel"));
+    assert.equal(await field("window-length"), "3000");
     await (await tid(b, "window-length")).setValue("abc");
-    await (await tid(b, "set-window-length")).click();
-    await until(b, "the window length refusal", async () => (await exists(b, "error")) && (await text(b, "error")).includes("The window length must be a number of metres"));
-    await b.execute(() => {
-      const sel = document.querySelector('[data-testid="optimise-method"]');
-      sel.value = "lattice";
-      sel.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await until(b, "the method gone", async () => (await opt())?.method === undefined && (await opt())?.windows === undefined);
+    await until(b, "the window length refusal", async () => (await exists(b, "window-length-error")) && (await text(b, "window-length-error")).includes("The window length must be a number"));
+    await cancelGear();
   });
 
   it("shows that a design with no DEM was optimised on plan area, not volume (OPT-1)", async () => {
@@ -777,78 +777,78 @@ describe("OWD web smoke tests", () => {
     fs.copyFileSync(EXAMPLE, doc);
     const said = execFileSync(CLI, ["optimise", doc, "--length-weight", "1"], { encoding: "utf8", stdio: "pipe" });
     assert.match(said, /optimised on plan area, not volume \(no DEM\)/);
-    const native = JSON.parse(fs.readFileSync(doc, "utf8"));
+    const native = activeView(JSON.parse(fs.readFileSync(doc, "utf8")));
     assert.equal(native.stages.optimise.results.optimised_on, "plan_area");
     assert.deepEqual(native.stages.optimise.results.pools, []);
 
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await pick(b, async () => (await openButton(b)).click(), doc);
+    await pick(b, openButton(b), doc);
     await until(b, "the design", async () => (await text(b, "file-label")).includes("synthetic-river.owd"));
     await until(b, "the plan-area note", async () => await exists(b, "plan-area-note"));
     assert.equal(
       await text(b, "plan-area-note"),
-      "Optimised on plan area, not volume: no elevation model is loaded. The search kept the channel inside the river polygon; it chose no weirs. Load a DEM and run Optimise again to optimise on volume.",
+      "Optimised on plan area, not volume: no elevation model is loaded. The search kept the channel inside the river polygon; it chose no weirs. Load a DEM and run step 4 again to optimise on volume.",
     );
     assert.equal(await exists(b, "error"), false);
   });
 
-  it("opens an older-format design with one quiet information row and the DEM warning; Details lists the notes, Dismiss removes a row, another design clears them (UI-3)", async () => {
-    // A format 0.4 file whose stages were all up to date (a synthetic river; its DEM is not loaded).
+  it("refuses an older-format design in one plain line that names its format and keeps the open design; a missing DEM is one warning in the message bar, Dismiss removes it, New clears it (spec 0033, UI-3, spec 0020)", async () => {
+    // A format 0.4 file: this OWD opens 0.6 only, and there is no upgrade (spec 0033, answer 1).
     const OLD = path.resolve(here, "../../crates/owd-format/tests/data/format-0.4-lattice-only.owd");
+    // A 0.6 design whose DEM is not beside it.
+    const FILE = "river-rolling-circle.owd";
+    const doc = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "owd-web-no-dem-")), FILE);
+    fs.copyFileSync(path.join(FIXTURES, FILE), doc);
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await pick(b, async () => (await openButton(b)).click(), OLD);
-    await until(b, "the file name", async () => (await text(b, "file-label")).includes("format-0.4-lattice-only.owd"));
-    // One information row, not a warning, and one warning: the DEM, the only thing to act on.
-    await until(b, "the information row", async () => await exists(b, "open-info"));
-    assert.equal((await b.$$('[data-testid="open-info"]')).length, 1);
-    assert.match(await text(b, "open-info"), /Opened from an older format\. Nothing was lost\./);
-    assert.doesNotMatch(await (await tid(b, "open-info")).getAttribute("class"), /warn/);
-    assert.equal((await b.$$('[data-testid="warning"]')).length, 1, "one warning row");
+    await press(b, "open-example");
+    await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
+    await pick(b, openButton(b), OLD);
+    await until(b, "the refusal", async () => (await exists(b, "error")) && /design format 0\.4; this OWD opens format 0\.6 only, and there is no upgrade/.test(await text(b, "error")));
+    assert.ok((await text(b, "file-label")).includes("river-example.owd"), "the open design stays");
+    // One message bar (spec 0020): the DEM warning, the only thing to act on.
+    await pick(b, openButton(b), doc);
+    await until(b, "the file name", async () => (await text(b, "file-label")).includes(FILE));
+    const one = async () => (await exists(b, "message-count")) && (await text(b, "message-count")) === "1 of 1";
+    await until(b, "the one message", one);
+    assert.equal(await exists(b, "open-info"), false, "a 0.6 design opens with no older-format note");
     assert.match(await text(b, "warning"), /The DEM file river-dem\.tif was not found/);
-    // The notes are folded away until Details is pressed: then the four of them show.
-    assert.equal(await exists(b, "open-info-note"), false);
-    await (await tid(b, "open-info-details")).click();
-    await until(b, "the details", async () => (await b.$$('[data-testid="open-info-note"]')).length === 4);
-    const notes = [];
-    for (const n of await b.$$('[data-testid="open-info-note"]')) notes.push(await n.getText());
-    assert.match(notes[0], /^This design was saved in an older format/);
-    assert.match(notes[1], /^Its design line is lattice/);
-    assert.match(notes[2], /kept fresh/);
-    assert.match(notes[3], /^The mouth is the first end/);
-    await (await tid(b, "open-info-details")).click();
-    await until(b, "the details to fold", async () => !(await exists(b, "open-info-note")));
-    // Dismiss removes the information row and leaves the warning; the warning has its own Dismiss.
-    await (await tid(b, "open-info-dismiss")).click();
-    await until(b, "the information row to go", async () => !(await exists(b, "open-info")));
-    assert.equal(await exists(b, "warning"), true);
-    await (await tid(b, "warning-dismiss")).click();
+    assert.equal(await text(b, "message-kind"), "Warning");
+    assert.equal(await (await tid(b, "message-bar")).getAttribute("data-kind"), "warning");
+    // Dismiss removes the warning, and the bar goes.
+    await (await tid(b, "message-dismiss")).click();
     await until(b, "the warning to go", async () => !(await exists(b, "warning")));
-    // Open the same file again: both rows are back. Then New: none is left.
-    await pick(b, async () => (await openButton(b)).click(), OLD);
-    await until(b, "the rows again", async () => (await exists(b, "open-info")) && (await exists(b, "warning")));
-    await (await b.$("button=New")).click();
-    await until(b, "a new design", async () => !(await text(b, "file-label")).includes("format-0.4"));
-    assert.equal(await exists(b, "open-info"), false);
-    assert.equal(await exists(b, "warning"), false);
+    assert.equal(await exists(b, "message-bar"), false);
+    // Open the same file again: the warning is back. Then New: none is left.
+    await pick(b, openButton(b), doc);
+    await until(b, "the message again", one);
+    await press(b, "new");
+    await until(b, "a new design", async () => !(await text(b, "file-label")).includes(FILE));
+    assert.equal(await exists(b, "message-bar"), false);
   });
 
   it("loads a Rule Set file through Load Rule Set file, sizes with it, and shows a bad file's refusal with the list unchanged (#499)", async () => {
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
+    // The Rule Sets are in step 2's settings window (spec 0022); a choice is sent on Apply.
+    const sizingWindow = async () => {
+      await (await item(b, "step-2-gear")).click();
+      await (await tid(b, "rule-set-0")).waitForDisplayed({ timeout: 10000 });
+    };
+    await sizingWindow();
     const options = () => b.execute(() => [...document.querySelectorAll("[data-testid=rule-set-0] option")].map((o) => [o.value, o.textContent]));
     const before = await options();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "owd-web-rule-set-"));
     const builtIn = fs.readFileSync(path.resolve(here, "../../crates/owd-core/rules/pianc-wg141/0.3.0.json"), "utf8");
     const mine = path.join(dir, "wider-bottom.json");
     fs.writeFileSync(mine, builtIn.replace('"k": 3.2,', '"k": 3.6,').replace('"version": "0.3.0"', '"version": "0.9.0"'));
-    await pick(b, async () => (await tid(b, "load-rule-set")).click(), mine);
+    await pick(b, item(b, "load-rule-set"), mine);
     await until(b, "the file's set in the list", async () => (await options()).some(([v]) => v === "pianc-wg141@0.9.0"));
     assert.match((await options()).find(([v]) => v === "pianc-wg141@0.9.0")[1], /from a file/);
     await b.execute(() => {
@@ -856,12 +856,15 @@ describe("OWD web smoke tests", () => {
       s.value = "pianc-wg141@0.9.0";
       s.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    await (await tid(b, "settings-apply")).click();
     await until(b, "sizing with the file's set", async () => (await text(b, "shape-rule-sets")).includes("pianc-wg141@0.9.0"));
+    // The loaded set stays listed when the window opens again.
+    await sizingWindow();
     // A bad file: the core's refusal, and the list as it was.
     const bad = path.join(dir, "not-a-rule-set.json");
     fs.writeFileSync(bad, "{ not a rule set");
     const now = await options();
-    await pick(b, async () => (await tid(b, "load-rule-set")).click(), bad);
+    await pick(b, item(b, "load-rule-set"), bad);
     await until(b, "the refusal", async () => exists(b, "rule-set-load-error"));
     assert.match(await text(b, "rule-set-load-error"), /the Rule Set file is refused/);
     assert.deepEqual(await options(), now);
@@ -880,21 +883,19 @@ describe("OWD web smoke tests", () => {
       } catch (e) {
         if (e.status !== 1) throw e; // exit 1: a check failed; the document is still written
       }
-      return JSON.parse(fs.readFileSync(doc, "utf8"));
+      return activeView(JSON.parse(fs.readFileSync(doc, "utf8")));
     };
     const stored = async () => (await pageDoc(b)).stages.alignment.settings?.rolling_circle?.use_water;
-    const pickWater = (value) =>
-      b.execute((v) => {
-        const s = document.querySelector("[data-testid=use-water]");
-        s.value = v;
-        s.dispatchEvent(new Event("change", { bubbles: true }));
-      }, value);
+    const pickWater = (value) => applySettings(b, "step-3-gear", { "use-water": value });
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await pick(b, async () => (await openButton(b)).click(), EXAMPLE);
+    await pick(b, openButton(b), EXAMPLE);
     await until(b, "the example", async () => (await text(b, "file-label")).includes("synthetic-river.owd"));
+    await (await item(b, "step-3-gear")).click();
+    await (await tid(b, "use-water")).waitForDisplayed({ timeout: 10000 });
     assert.equal(await (await tid(b, "use-water")).getValue(), "default");
+    await (await tid(b, "settings-cancel")).click();
     // The binding: the three states are false, true and unset in the design's settings.
     await pickWater("true");
     await until(b, "use_water true", async () => (await stored()) === true);
@@ -903,15 +904,15 @@ describe("OWD web smoke tests", () => {
     await pickWater("false");
     await until(b, "use_water false", async () => (await stored()) === false);
     // Ignore the water, run: the document `owd align --use-water false` makes.
-    await (await tid(b, "run-alignment")).click();
-    await until(b, "alignment fresh", async () => (await text(b, "status-alignment")) === "fresh", 120000);
+    await (await item(b, "run-alignment")).click();
+    await until(b, "alignment fresh", async () => (await text(b, "step-3-status")) === "up to date", 120000);
     sameAsNative(await pageDoc(b), aligned(["--use-water", "false"]), "Ignore the water");
     assert.match(await text(b, "use-water-last"), /Ignore the water/);
     // Default: the setting changes, the stage goes stale; run: the line of `owd align` with no flag.
     await pickWater("default");
-    await until(b, "alignment stale", async () => (await text(b, "status-alignment")) === "stale");
-    await (await tid(b, "run-alignment")).click();
-    await until(b, "alignment fresh again", async () => (await text(b, "status-alignment")) === "fresh", 120000);
+    await until(b, "alignment stale", async () => (await text(b, "step-3-status")) === "out of date");
+    await (await item(b, "run-alignment")).click();
+    await until(b, "alignment fresh again", async () => (await text(b, "step-3-status")) === "up to date", 120000);
     const page = await pageDoc(b);
     // `owd align` with no flag stores the setting unset (null), as Default does.
     assert.equal(page.stages.alignment.settings.rolling_circle.use_water, null);
@@ -940,19 +941,15 @@ describe("OWD web smoke tests", () => {
     }
     assert.match(refused, /RIVER_MOUTH_UNKNOWN/);
     execFileSync(CLI, ["import", doc, "--mouth", mouth], { encoding: "utf8" });
-    const native = JSON.parse(fs.readFileSync(doc, "utf8"));
+    const native = activeView(JSON.parse(fs.readFileSync(doc, "utf8")));
     assert.equal(native.inputs.mouth.stated_as, "point");
 
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await pick(b, async () => (await openButton(b)).click(), EXAMPLE);
+    await pick(b, openButton(b), EXAMPLE);
     await until(b, "the example", async () => (await text(b, "file-label")).includes("synthetic-river.owd"));
-    const set = async (value) => {
-      const field = await tid(b, "river-mouth");
-      await field.setValue(value);
-      await (await tid(b, "set-river-mouth")).click();
-    };
+    const set = (value) => applySettings(b, "step-1-gear", { "river-mouth": value });
     await set("downstream");
     await until(b, "the refusal", async () => (await exists(b, "error")) && /RIVER_MOUTH_UNKNOWN/.test(await text(b, "error")));
     await set(mouth);
@@ -968,20 +965,15 @@ describe("OWD web smoke tests", () => {
     const doc = path.join(dir, "synthetic-river.owd");
     fs.copyFileSync(EXAMPLE, doc);
     execFileSync(CLI, ["run-inputs", doc, "--objective", "minimise:total_cut", "--limit", "line_length>=500", "--limit", "cost<=1000000 USD", "--target-level", "pre-feasibility"], { encoding: "utf8" });
-    const native = JSON.parse(fs.readFileSync(doc, "utf8"));
+    const native = activeView(JSON.parse(fs.readFileSync(doc, "utf8")));
     assert.equal(native.inputs.run.target_level, "pre_feasibility");
 
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await pick(b, async () => (await openButton(b)).click(), EXAMPLE);
+    await pick(b, openButton(b), EXAMPLE);
     await until(b, "the example", async () => (await text(b, "file-label")).includes("synthetic-river.owd"));
-    const set = async (objective, limits, level) => {
-      await (await tid(b, "run-objective")).setValue(objective);
-      await (await tid(b, "run-limits")).setValue(limits);
-      await (await tid(b, "run-target-level")).selectByAttribute("value", level);
-      await (await tid(b, "set-run-inputs")).click();
-    };
+    const set = (objective, limits, level) => applySettings(b, "option-gear", { "run-objective": objective, "run-limits": limits, "run-target-level": level });
     await set("minimise:beauty", "", "concept");
     await until(b, "the refusal", async () => (await exists(b, "error")) && /RUN_MEASURE_UNKNOWN/.test(await text(b, "error")));
     assert.equal((await pageDoc(b)).inputs.run, undefined, "a refusal changes nothing");
@@ -997,19 +989,19 @@ describe("OWD web smoke tests", () => {
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await pick(b, async () => (await openButton(b)).click(), path.join(FIXTURES, FILE));
+    await pick(b, openButton(b), path.join(FIXTURES, FILE));
     await until(b, "the file name", async () => (await text(b, "file-label")).includes(FILE));
-    await pick(b, async () => (await tid(b, "load-dem")).click(), path.join(FIXTURES, "river-dem.tif"));
+    await pick(b, item(b, "load-dem"), path.join(FIXTURES, "river-dem.tif"));
     await until(b, "the DEM", async () => (await text(b, "data-dem")).includes("river-dem.tif"));
     const docBefore = await pageDoc(b);
     const statusBefore = await stageStatus(b);
     // Alignment is quick; the pool search after it is not. Start the whole chain, cancel in the search.
-    await (await tid(b, "run-alignment")).click();
+    await (await item(b, "run-alignment")).click();
     await until(b, "alignment fresh", async () => (await stageStatus(b)).includes("alignment:fresh"));
     const docBeforeOptimise = await pageDoc(b);
-    await (await tid(b, "run-optimise")).click();
-    await (await tid(b, "cancel-optimise")).waitForExist({ timeout: 10000 });
-    await (await tid(b, "cancel-optimise")).click();
+    await (await item(b, "run-optimise")).click();
+    await (await item(b, "cancel-optimise")).waitForExist({ timeout: 10000 });
+    await (await item(b, "cancel-optimise")).click();
     await until(b, "the cancelled note", async () => (await exists(b, "notice")) && (await text(b, "notice")).includes("cancelled"));
     // The worker was restarted from the design as it was before the optimise run (after alignment).
     const status = await stageStatus(b);
@@ -1018,10 +1010,20 @@ describe("OWD web smoke tests", () => {
     assert.deepEqual(await pageDoc(b), docBeforeOptimise, "the document is exactly as it was before the cancelled run");
     assert.equal(await exists(b, "error"), false);
     // And the app still works: an edit reaches the restarted worker and marks the stages stale.
-    await (await b.$("input[aria-label=Draught]")).setValue("2.7");
+    await applySettings(b, "step-2-gear", { draught: "2.7" });
     await until(b, "the edit to land", async () => (await stageStatus(b)).includes("alignment:stale"));
     assert.equal(await exists(b, "error"), false);
     assert.ok(docBefore.stages.optimise.results !== undefined, "the design was opened with every stage run");
+    // A Cancel at once, while the run is still being set up (the design saved for a restart), stops it too.
+    const docBeforeEarly = await pageDoc(b);
+    const early = await b.execute(async () => {
+      const p = window.__owdPlatform;
+      const run = p.call("run_stage", { stage: "sizing", method: null });
+      const cancelled = await p.call("cancel_run");
+      return { cancelled, outcome: (await run).run.outcome };
+    });
+    assert.deepEqual(early, { cancelled: true, outcome: "cancelled" });
+    assert.deepEqual(await pageDoc(b), docBeforeEarly, "the document is as it was before the cancelled run");
   });
 
   it("Save as asks once: a second press or Enter while it runs does not ask again, and the buttons say what they do", async () => {
@@ -1038,7 +1040,7 @@ describe("OWD web smoke tests", () => {
         return "again.owd";
       };
     });
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     assert.match(await (await tid(b, "save-as")).getAttribute("title"), /downloads/i);
     assert.match(await (await tid(b, "save")).getAttribute("title"), /downloads/i);
@@ -1077,11 +1079,11 @@ describe("OWD web smoke tests", () => {
         };
       };
     });
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
-    await (await tid(b, "save")).click();
+    await press(b, "save");
     await until(b, "one write", async () => (await b.execute(() => window.__writes.length)) === 1);
-    await (await tid(b, "save")).click();
+    await press(b, "save");
     await until(b, "two writes", async () => (await b.execute(() => window.__writes.length)) === 2);
     assert.equal(await b.execute(() => window.__pickers), 1, "the dialog opened once; the second Save reused the file");
     const doc = JSON.parse(await b.execute(() => window.__writes[1]));
@@ -1093,7 +1095,7 @@ describe("OWD web smoke tests", () => {
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     await until(b, "the table", async () => (await b.$$("[data-testid=option-row]")).length === 1);
     // 5: the card is headed with the design line, not Options.
@@ -1109,25 +1111,24 @@ describe("OWD web smoke tests", () => {
     // 8: the DEM row shows the file name, the full path in its title.
     assert.equal(await text(b, "data-dem"), "river-dem.tif");
     assert.ok((await (await tid(b, "data-dem")).getAttribute("title")).endsWith("river-dem.tif"));
-    // 9: the mouth field sits with the river rows, above the DEM row.
-    const order = await b.execute(() => {
-      const pos = (id) => document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect().top;
-      return [pos("data-centreline"), pos("river-mouth"), pos("data-dem")];
-    });
-    assert.ok(order[0] < order[1] && order[1] < order[2], `mouth is between the river rows and the DEM: ${order}`);
+    // 9: the mouth field sits with the river's settings, in step 1's settings window (spec 0022).
+    await (await item(b, "step-1-gear")).click();
+    await (await tid(b, "river-mouth")).waitForDisplayed({ timeout: 10000 });
+    assert.equal(await b.execute(() => !!document.querySelector("[data-testid=settings-panel] [data-testid=river-mouth]")), true);
+    await (await tid(b, "settings-cancel")).click();
     // 7: a long fall is shown rounded, kept exact, with a line on the sign.
-    await (await tid(b, "water-level")).setValue("10");
-    await (await tid(b, "water-fall")).setValue("-0.0004925721857999721");
-    await (await tid(b, "set-water")).click();
-    await until(b, "the fall to show rounded", async () => (await (await tid(b, "water-fall")).getValue()) === "-0.000493");
+    await applySettings(b, "step-1-gear", { "water-level": "10", "water-fall": "-0.0004925721857999721" });
+    await (await item(b, "step-1-gear")).click();
+    await until(b, "the fall to show rounded", async () => (await exists(b, "water-fall")) && (await (await tid(b, "water-fall")).getValue()) === "-0.000493");
     const pts = (await pageDoc(b)).inputs.water_level.points;
     const stored = (pts[0][1] - pts[1][1]) / (pts[1][0] - pts[0][0]);
     assert.ok(Math.abs(stored + 0.0004925721858) < 1e-9, `the stored fall stays exact: ${stored}`);
     assert.match(await text(b, "water-fall-help"), /Negative: the water level rises|Negative: it rises/);
+    await (await tid(b, "settings-cancel")).click();
     // 3: a stale alignment gives one true reason in the section panel.
-    await (await b.$("input[aria-label=Draught]")).setValue("2.6");
+    await applySettings(b, "step-2-gear", { draught: "2.6" });
     await until(b, "alignment stale", async () => (await stageStatus(b)).includes("alignment:stale"));
-    await (await tid(b, "profile-toggle")).click();
+    await press(b, "profile-toggle");
     await until(b, "the section note", async () => (await exists(b, "section-note")) && (await text(b, "section-note")).includes("No sections yet"));
     assert.equal(await text(b, "section-note"), "No sections yet: the alignment is out of date. Run alignment, then volumes.");
   });
@@ -1139,7 +1140,7 @@ describe("OWD web smoke tests", () => {
     const KEY = "FAKE-KEY-not-real-7f3a9c1d";
     const tiles = await serveTiles();
     try {
-      const b = await start({ args: ["--headless=new", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--window-size=1500,950"] });
+      const b = await start();
       await b.url(`${origin}/owd/app`);
       await loaded(b);
       assert.match(await text(b, "attribution"), /EOxCloudless/, "the open default is shown at first");
@@ -1205,7 +1206,7 @@ describe("OWD web smoke tests", () => {
       await (await tid(b, "imagery-key")).setValue(KEY);
       await (await tid(b, "imagery-key-set")).click();
       await until(b, "the Esri failure line", async () => await exists(b, "imagery-note"));
-      assert.equal(await text(b, "imagery-note"), "Esri imagery could not load: check your key (it needs the basemap privilege) or choose another imagery source\nDismiss");
+      assert.equal(await text(b, "imagery-note"), "Esri imagery could not load: check your key (it needs the basemap privilege) or choose another imagery source");
       assert.match(await text(b, "attribution"), /EOxCloudless/, "the open default is back, with its own attribution");
       assert.equal(await (await tid(b, "attribution")).getAttribute("data-source"), "open");
       assert.ok((await b.execute(() => window.__esriCalls)) >= 1, "the stub saw the Esri request");
@@ -1217,9 +1218,9 @@ describe("OWD web smoke tests", () => {
       assert.equal(await exists(b, "imagery-key-clear"), true);
       // The key is kept in this browser, and nowhere in the design, the page title or the page text.
       assert.ok(await b.execute((k) => localStorage.getItem("owd-imagery").includes(k), KEY), "the key is stored on this machine");
-      await (await tid(b, "open-example")).click();
+      await press(b, "open-example");
       await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
-      await (await tid(b, "save")).click();
+      await press(b, "save");
       await until(b, "the saved design", async () => (await b.execute(() => window.__saved)) !== undefined && (await b.execute(() => window.__saved)) !== null);
       const saved = await b.execute(() => window.__saved);
       assert.ok(saved.length > 1000 && JSON.parse(saved).inputs, "the saved text is the design");
@@ -1237,6 +1238,7 @@ describe("OWD web smoke tests", () => {
   });
 
   it("the Layers list (MAP-1): seven ticks, a layer the design lacks is greyed, a tick is remembered after a reload and stays out of the design, and the legend follows", async () => {
+    // The legend lists what the map draws in view (spec 0032), so the map must run: software WebGL.
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
@@ -1257,8 +1259,12 @@ describe("OWD web smoke tests", () => {
     // The seven layers of MAP-1, and the terrain shading (MAP-2) and the contours (MAP-3), which have tests of their own below.
     // And the weirs and locks, the pool levels and the pool water (MAP-4), tested below too.
     // And the channel and the cut extent (MAP-5), tested below as well.
-    // And the places, the buildings and the settlements (BLD-1), tested in web-features.test.mjs.
-    assert.equal((await b.$$("[data-testid=layers-list] input[type=checkbox]")).length, IDS.length + 10);
+    // And the places, the buildings and the settlements (BLD-1), and the roads, tested in web-features.test.mjs.
+    // And the vessel and its swept path (spec 0024), tested in web-vessel.test.mjs.
+    // And the sea marks and the sea-bed depth (spec 0025), tested in web-sea-charts.test.mjs.
+    // And the weir step line (spec 0034), tested in web-steps.test.mjs.
+    // And the structures layer with its six kinds (spec 0030), tested in web-structures.test.mjs.
+    assert.equal((await b.$$("[data-testid=layers-list] input[type=checkbox]")).length, IDS.length + 23);
     // No design yet: only the imagery is there. The rest are greyed and say so; every tick is on by default.
     for (const id of IDS) {
       const c = await box(id);
@@ -1270,7 +1276,7 @@ describe("OWD web smoke tests", () => {
     assert.equal((await box("river-polygon")).row, "River polygon none loaded");
     assert.equal(await exists(b, "legend-river-polygon"), false, "the legend lists nothing the design lacks");
     // The example has a river polygon and a centreline and no bank lines.
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     await until(b, "the river polygon in the list", async () => !(await box("river-polygon")).disabled);
     const g = await b.execute(async () => {
@@ -1292,13 +1298,13 @@ describe("OWD web smoke tests", () => {
     await until(b, "the polygon in the legend", () => exists(b, "legend-river-polygon"));
     assert.equal(await exists(b, "legend-centreline"), true);
     assert.equal(await exists(b, "legend-bank-lines"), false);
-    assert.equal((await b.$$("[data-testid=legend-option]")).length, g.options);
+    assert.equal((await b.$$("[data-testid^=legend-option-]")).length, g.options);
     assert.equal(await off(), "");
     // Untick the river polygon and the design line: gone from the map and the legend at once.
     await (await tid(b, "layer-river-polygon")).click();
     await (await tid(b, "layer-design-line")).click();
     await until(b, "the legend without the polygon", async () => !(await exists(b, "legend-river-polygon")));
-    assert.equal((await b.$$("[data-testid=legend-option]")).length, 0);
+    assert.equal((await b.$$("[data-testid^=legend-option-]")).length, 0);
     assert.equal(await exists(b, "legend-centreline"), true, "the other layers stay");
     assert.equal(await off(), "river-polygon design-line");
     assert.equal(await b.execute(() => localStorage.getItem("owd-map-layers")), '["river-polygon","design-line"]');
@@ -1330,11 +1336,11 @@ describe("OWD web smoke tests", () => {
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     // No section is asked for while the panels are hidden; the Section toggle shows the panel and its slider.
     assert.equal(await exists(b, "station-slider"), false);
-    await (await tid(b, "section-toggle")).click();
+    await press(b, "section-toggle");
     await until(b, "the first cross section", async () => (await exists(b, "cs-chainage")), 120000);
     assert.ok(await b.execute(() => document.querySelector("[data-testid=section-panel]").contains(document.querySelector("[data-testid=station-slider]"))), "the Station slider is in the floating section panel");
     const first = await text(b, "cs-chainage");
@@ -1375,64 +1381,66 @@ describe("OWD web smoke tests", () => {
     assert.equal(await exists(b, "cross-busy"), false);
   });
 
-  it("map-first layout: the design line card and the checks are in the left panel, and the map fills the rest (UI-4)", async () => {
+  it("map-first layout: the design line card is in the Checks step of the floating steps panel, the checks in the results panel, and the map fills the window (UI-4, specs 0021 and 0023)", async () => {
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the design line card", async () => (await b.$$("[data-testid=option-row]")).length === 1);
     await until(b, "the checks", async () => (await b.$$("[data-testid=check]")).length > 0);
+    await item(b, "option-row");
     const at = await b.execute(() => {
       const box = (sel) => {
         const r = document.querySelector(sel).getBoundingClientRect();
         return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width };
       };
-      const left = document.querySelector("section.left");
-      const inLeft = (id) => left.contains(document.querySelector(`[data-testid="${id}"]`));
-      const order = ["Stages", "Design line", "Checks", "Data"].map((name) => left.querySelector(`section[aria-label="${name}"]`).getBoundingClientRect().top + left.scrollTop);
+      const checks = document.querySelector("[data-testid=steps-panel] [data-step='6']");
+      const inChecks = (id) => checks.contains(document.querySelector(`[data-testid="${id}"]`));
+      const inResults = (id) => document.querySelector("[data-testid=results-panel]").contains(document.querySelector(`[data-testid="${id}"]`));
       return {
-        card: inLeft("option-table"), checks: inLeft("checks-list"), toggle: inLeft("stretches-toggle"), order,
-        cardBox: box("[data-testid=option-row]"), left: box("section.left"), map: box("[data-testid=plan-map]"), area: box("[data-testid=map-area]"),
+        card: inChecks("option-table"), checks: inResults("checks-list") && inChecks("step-6-link-checks"), toggle: inChecks("stretches-toggle"),
+        cardBox: box("[data-testid=option-row]"), panel: box("[data-testid=steps-panel]"), map: box("[data-testid=plan-map]"),
         footerTop: document.querySelector("[data-testid=status-line]").getBoundingClientRect().top, wide: window.innerWidth,
       };
     });
-    assert.ok(at.card && at.checks && at.toggle, "the design line card, the checks and the stretches button are in the left panel");
-    assert.deepEqual([...at.order].sort((x, y) => x - y), at.order, `Stages, Design line, Checks, Data, in that order: ${at.order}`);
-    assert.ok(at.cardBox.width <= at.left.width && at.cardBox.right <= at.left.right + 1, "the card fits the panel's width");
+    assert.ok(at.card && at.checks && at.toggle, "the design line card, the link to the checks and the stretches button are in the Checks step");
+    assert.ok(at.cardBox.width <= at.panel.width && at.cardBox.right <= at.panel.right + 1, "the card fits the panel's width");
     // The card names each number, stacked.
     const card = await text(b, "option-row");
     for (const label of ["Dredge m³", "Dry cut m³", "Tallest face m", "Min radius m", "Radius ok", "Checks"]) assert.ok(card.includes(label), `the card shows ${label}`);
-    // The map takes all the space right of the left panel, down to the status line: no fixed rows under it.
+    // The map takes the whole window under the menu bar, down to the status line; the steps panel floats over it.
+    assert.ok(at.map.left <= 1, `the map starts at the left edge: ${at.map.left}`);
     assert.ok(Math.abs(at.map.right - at.wide) <= 1, `the map reaches the right edge: ${at.map.right} of ${at.wide}`);
     assert.ok(Math.abs(at.map.bottom - at.footerTop) <= 1, `the map reaches the status line: ${at.map.bottom} of ${at.footerTop}`);
-    assert.ok(at.map.left - at.left.right <= 8, "the map starts beside the left panel");
     assert.equal(await exists(b, "bottom-panel"), false);
     assert.equal(await exists(b, "profile-panel"), false, "the profile starts hidden");
     assert.equal(await exists(b, "section-panel"), false, "the section starts hidden");
-    assert.equal(await exists(b, "stretches-panel"), false, "the stretches start closed");
   });
 
   it("the Profile and Section toggles show and hide the floating panels; Close and Escape hide them; the slider moves the station (UI-4)", async () => {
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     await until(b, "the design line card", async () => (await b.$$("[data-testid=option-row]")).length === 1);
-    const pressed = async (id) => (await tid(b, id)).getAttribute("aria-pressed");
-    assert.equal(await text(b, "profile-toggle"), "Profile");
+    // The toggles are ticks in the Panels menu (spec 0019).
+    const pressed = async (id) => (await tid(b, id)).getAttribute("aria-checked");
+    assert.equal(await (await item(b, "profile-toggle")).getText(), "Profile");
     assert.equal(await text(b, "section-toggle"), "Section");
     assert.equal(await (await tid(b, "profile-toggle")).getTagName(), "button");
+    assert.equal(await (await tid(b, "profile-toggle")).getAttribute("role"), "menuitemcheckbox");
     assert.equal(await pressed("profile-toggle"), "false");
+    await b.keys("Escape");
     // Profile: the long section, over the map.
-    await (await tid(b, "profile-toggle")).click();
+    await press(b, "profile-toggle");
     await until(b, "the profile panel", async () => await exists(b, "profile-panel"));
     assert.equal(await pressed("profile-toggle"), "true");
     await until(b, "the long section", async () => (await exists(b, "long-section")) && Number(await (await tid(b, "long-section")).getAttribute("data-stations")) > 2, 120000);
     assert.equal(await exists(b, "section-panel"), false, "Profile does not show the section");
     assert.equal(await (await tid(b, "profile-panel")).getAttribute("aria-label"), "Profile");
     // Section: the cross-section with its slider.
-    await (await tid(b, "section-toggle")).click();
+    await press(b, "section-toggle");
     await until(b, "the section panel", async () => await exists(b, "section-panel"));
     await until(b, "the first cross section", async () => await exists(b, "cs-chainage"), 120000);
     const over = await b.execute(() => {
@@ -1455,70 +1463,54 @@ describe("OWD web smoke tests", () => {
     });
     await until(b, "the section to move", async () => (await drawn()).chainage !== first.chainage && !(await exists(b, "cross-busy")));
     assert.notEqual((await drawn()).terrain, first.terrain, "another station has another ground profile");
-    // Close hides the section; Escape hides the focused profile and gives the focus back to its toggle.
+    // Close hides the section; Escape hides the focused profile and gives the focus back to the Panels menu.
     await (await tid(b, "section-close")).click();
     await until(b, "the section to hide", async () => !(await exists(b, "section-panel")));
     assert.equal(await pressed("section-toggle"), "false");
-    await (await tid(b, "profile-toggle")).click();
+    await press(b, "profile-toggle");
     await until(b, "the profile to hide", async () => !(await exists(b, "profile-panel")));
-    await (await tid(b, "profile-toggle")).click();
+    await press(b, "profile-toggle");
     await until(b, "the profile again", async () => await exists(b, "profile-panel"));
     await until(b, "the focus in the profile", async () => await b.execute(() => document.querySelector("[data-testid=profile-panel]").contains(document.activeElement)));
     await b.keys("Escape");
     await until(b, "Escape to hide the profile", async () => !(await exists(b, "profile-panel")));
     assert.equal(await pressed("profile-toggle"), "false");
-    assert.ok(await b.execute(() => document.activeElement === document.querySelector("[data-testid=profile-toggle]")), "the focus is back on the toggle");
+    assert.ok(await b.execute(() => document.activeElement === document.querySelector("[data-testid=panels-menu]")), "the focus is back on the Panels menu");
     // Both hidden: only the map is in the map area.
     assert.equal(await exists(b, "section-panel"), false);
     assert.equal(await exists(b, "error"), false);
   });
 
-  it("the constraint stretches drawer opens from the left panel, lists the rows, picks one for the map, and closes (UI-4)", async () => {
+  it("the constraint stretches open in the Stretches tab of the results panel, list the rows, and pick one for the map (UI-4, spec 0023)", async () => {
     // The map needs WebGL to draw the picked stretch: headless Chrome gets it from SwiftShader, in software.
-    const b = await start({ args: ["--headless=new", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--window-size=1500,950"] });
+    const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await (await tid(b, "open-example")).click();
-    await (await b.$("button=Run stale")).click();
+    await press(b, "open-example");
+    await (await tid(b, "run-button")).click();
     await until(b, "volumes fresh", async () => (await stageStatus(b)).includes("volumes:fresh"), 120000);
     const doc = await pageDoc(b);
     const n = doc.stages.volumes.results.screening.constraint_stretches.length;
     assert.ok(n > 0, "the example has stretches");
     await until(b, "the count on the button", async () => (await text(b, "stretches-toggle")) === `Constraint stretches (${n})`);
-    const toggle = await tid(b, "stretches-toggle");
+    const toggle = await item(b, "stretches-toggle");
     assert.equal(await toggle.getTagName(), "button");
-    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
-    assert.equal(await exists(b, "stretch-row"), false, "no rows are drawn while the drawer is closed");
     await toggle.click();
+    await until(b, "the Stretches tab", async () => (await (await tid(b, "results-tab-stretches")).getAttribute("aria-selected")) === "true");
     await until(b, "the rows", async () => (await b.$$("[data-testid=stretch-row]")).length === n);
-    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
-    const under = await b.execute(() => {
-      const r = (id) => document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect();
-      return { mapBottom: r("map-area").bottom, top: r("stretches-panel").top, bottom: r("stretches-panel").bottom, footer: r("status-line").top, mapHeight: r("map-area").height };
-    });
-    assert.ok(Math.abs(under.top - under.mapBottom) <= 1 && Math.abs(under.bottom - under.footer) <= 1, `the drawer is under the map: ${JSON.stringify(under)}`);
-    assert.ok(under.mapHeight > 300, "the map keeps most of the height");
+    assert.equal(await (await b.$("[data-testid=results-panel] [data-testid=stretch-table]")).isDisplayed(), true, "the table is in the results panel");
     await b.execute(() => document.querySelector('[data-testid=stretch-row][data-index="0"]').click());
     await until(b, "the map to show the picked stretch", async () => (await (await tid(b, "plan-map")).getAttribute("data-stretch")) === `${doc.stages.volumes.results.id}:0`);
     assert.equal(await (await b.$('[data-testid=stretch-row][data-index="0"]')).getAttribute("aria-selected"), "true");
-    await (await tid(b, "stretches-close")).click();
-    await until(b, "the drawer to close", async () => !(await exists(b, "stretches-panel")));
-    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
-    // The button opens it again, and Escape closes it from inside.
-    await toggle.click();
-    await until(b, "the drawer again", async () => await exists(b, "stretches-panel"));
-    await until(b, "the focus in the drawer", async () => await b.execute(() => document.querySelector("[data-testid=stretches-panel]").contains(document.activeElement)));
-    await b.keys("Escape");
-    await until(b, "Escape to close the drawer", async () => !(await exists(b, "stretches-panel")));
   });
 
   it("remembers where a floating panel was put, and its size, after a reload; nothing of it is in the design (UI-4)", async () => {
     const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
-    await (await tid(b, "section-toggle")).click();
+    await press(b, "section-toggle");
     await until(b, "the section panel", async () => await exists(b, "section-panel"));
     const rect = () =>
       b.execute(() => {
@@ -1539,9 +1531,10 @@ describe("OWD web smoke tests", () => {
         fire("pointermove", x + dx, y + dy);
         fire("pointerup", x + dx, y + dy);
       }, id, dx, dy);
-    await drag("section-bar", -180, -140);
+    // Up by less than the panel's start leaves above it: it starts above the results panel (spec 0023).
+    await drag("section-bar", -180, -100);
     const moved = await rect();
-    assert.deepEqual([moved[0], moved[1]], [start0[0] - 180, start0[1] - 140], "the title bar moves the panel");
+    assert.deepEqual([moved[0], moved[1]], [start0[0] - 180, start0[1] - 100], "the title bar moves the panel");
     assert.deepEqual([moved[2], moved[3]], [start0[2], start0[3]], "moving keeps the size");
     await drag("section-grip", 60, 50);
     const sized = await rect();
@@ -1553,7 +1546,7 @@ describe("OWD web smoke tests", () => {
     await loaded(b);
     await until(b, "the design back", async () => (await text(b, "file-label")).includes("river-example.owd"));
     assert.equal(await exists(b, "section-panel"), false, "the panels start hidden after a reload");
-    await (await tid(b, "section-toggle")).click();
+    await press(b, "section-toggle");
     await until(b, "the panel where it was put", async () => (await exists(b, "section-panel")) && (await rect())[2] > 0);
     assert.deepEqual(await rect(), sized, "the place and size are remembered");
     // The profile was never placed: it has its own default, and no entry.
@@ -1562,7 +1555,7 @@ describe("OWD web smoke tests", () => {
 
   it("the 3D view of the DEM (MAP-2): off with no DEM, on it sets the map's terrain and tilt, the exaggeration and the terrain shading work, all is remembered, and the design does not change", async () => {
     // Terrain needs WebGL: headless Chrome gets it from SwiftShader, in software.
-    const b = await start({ args: ["--headless=new", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--window-size=1500,950"] });
+    const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
     const mapAttr = async (name) => (await tid(b, "plan-map")).getAttribute(name);
@@ -1596,7 +1589,7 @@ describe("OWD web smoke tests", () => {
     assert.deepEqual((await mapState()).sources, []);
 
     // The example brings its DEM: the button comes on, the map has the DEM's tiles, and nothing is in 3D yet.
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     await until(b, "the 3D button to come on", () => button.isEnabled());
     assert.match(await button.getAttribute("title"), /^3D: see the DEM as a surface/);
@@ -1730,7 +1723,7 @@ describe("OWD web smoke tests", () => {
     assert.equal(await again.isEnabled(), false, "no DEM in memory after a reload");
     assert.match(await again.getAttribute("title"), /load a DEM first/);
     assert.equal(await mapAttr("data-terrain"), "off");
-    await pick(b, async () => (await tid(b, "load-dem")).click(), path.join(FIXTURES, "river-dem.tif"));
+    await pick(b, item(b, "load-dem"), path.join(FIXTURES, "river-dem.tif"));
     await until(b, "3D to come back with the DEM", async () => (await mapAttr("data-terrain")) === "on", 60000);
     assert.deepEqual((await mapState()).terrain, { source: "dem", exaggeration: 5 });
     await until(b, "the tilt to come back", async () => Math.abs((await mapState()).pitch - 60) < 0.5);
@@ -1753,7 +1746,7 @@ describe("OWD web smoke tests", () => {
 
   it("contours of the DEM (MAP-3): off with no DEM, on they are a map layer with lines at the interval, in 2D and in 3D, the interval and the tick are remembered, and the design does not change", async () => {
     // The map needs WebGL to load tiles: headless Chrome gets it from SwiftShader, in software.
-    const b = await start({ args: ["--headless=new", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--window-size=1500,950"] });
+    const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
     const mapAttr = async (name) => (await tid(b, "plan-map")).getAttribute(name);
@@ -1794,7 +1787,7 @@ describe("OWD web smoke tests", () => {
     assert.deepEqual((await mapState()).layers, []);
 
     // The example brings its DEM: the tick can be set. It is off at first, and the map has asked for no contour.
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     await until(b, "the contours tick to come on", async () => !(await box()).disabled);
     assert.deepEqual(await box(), { type: "checkbox", checked: false, disabled: false, row: "Contours" });
@@ -1838,8 +1831,8 @@ describe("OWD web smoke tests", () => {
     for (const level of state.index) assert.ok(Number.isInteger(level / (interval * 5)), `${level} m is an index contour at ${interval} m`);
     assert.ok(state.types.every((t) => t === "LineString" || t === "MultiLineString"), state.types.join(" "));
     // The legend lists them, with the interval drawn.
-    assert.equal((await text(b, "legend-contours")).trim(), `contour, every ${interval} m`);
-    assert.equal((await text(b, "legend-contours-index")).trim(), `index contour, every ${interval * 5} m, level in metres`);
+    assert.equal((await text(b, "legend-contours")).trim(), `Contour, every ${interval} m`);
+    assert.equal((await text(b, "legend-contours-index")).trim(), `Index contour, every ${interval * 5} m, level in metres`);
 
     // A tile the engine makes here: a vector tile for a place on the DEM, nothing for a place off it.
     const tile = await b.execute(async (bounds) => {
@@ -1878,14 +1871,15 @@ describe("OWD web smoke tests", () => {
     assert.equal(await mapAttr("data-contour-interval"), "5");
     for (const level of state.levels) assert.ok(Number.isInteger(level / 5), `${level} m at 5 m`);
     for (const level of state.index) assert.ok(Number.isInteger(level / 25), `${level} m is an index contour at 5 m`);
-    assert.equal((await text(b, "legend-contours")).trim(), "contour, every 5 m");
-    // Zoomed far out the chosen interval is drawn coarser, and the legend says which; further out, no contour.
+    assert.equal((await text(b, "legend-contours")).trim(), "Contour, every 5 m");
+    // Zoomed far out the chosen interval is drawn coarser, and the legend says which; further out, no contour,
+    // and so no contour in the legend (spec 0032: it lists only what is drawn).
     await b.execute(() => void window.__owdMap.jumpTo({ zoom: 11.4 }));
     await until(b, "10 m at zoom 11", async () => (await mapAttr("data-contour-interval")) === "10");
-    assert.equal((await text(b, "legend-contours")).trim(), "contour, every 10 m");
+    assert.equal((await text(b, "legend-contours")).trim(), "Contour, every 10 m");
     await b.execute(() => void window.__owdMap.jumpTo({ zoom: 7 }));
     await until(b, "no contour far out", async () => (await mapAttr("data-contour-interval")) === "");
-    assert.match(await text(b, "legend-contours"), /zoom in/);
+    assert.equal(await exists(b, "legend-contours"), false);
     assert.equal(await exists(b, "legend-contours-index"), false);
 
     // Auto again, close in: 1 m lines, the index contours every 5 m, and the page has drawn their levels.
@@ -1940,7 +1934,7 @@ describe("OWD web smoke tests", () => {
     assert.equal(await mapAttr("data-contours"), "off");
     assert.equal(await exists(b, "contour-interval"), false);
     assert.equal(await exists(b, "legend-contours"), false);
-    await pick(b, async () => (await tid(b, "load-dem")).click(), path.join(FIXTURES, "river-dem.tif"));
+    await pick(b, item(b, "load-dem"), path.join(FIXTURES, "river-dem.tif"));
     await until(b, "the contours to come back with the DEM", async () => (await mapAttr("data-contours")) === "on", 60000);
     assert.equal(await (await tid(b, "contour-interval")).getValue(), "5");
     assert.match((await mapState()).tiles[0], /^owd-contour:\/\/\d+\/5\//);
@@ -1967,7 +1961,7 @@ describe("OWD web smoke tests", () => {
     fs.writeFileSync(path.join(dir, "pools.csv"), "chainage_m,level_m\n0,1.0\n1000,2.5\n2000,4.0\n");
     execFileSync(CLI, ["import", doc, "--water-pools", path.join(dir, "pools.csv")], { encoding: "utf8" });
     // The map needs WebGL: headless Chrome gets it from SwiftShader, in software.
-    const b = await start({ args: ["--headless=new", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--window-size=1500,950"] });
+    const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
     const mapAttr = async (name) => (await tid(b, "plan-map")).getAttribute(name);
@@ -1991,40 +1985,46 @@ describe("OWD web smoke tests", () => {
     // No design: the three layers are greyed and say "none". The pool water starts unticked.
     await (await tid(b, "layers-button")).click();
     assert.deepEqual(await box("structures"), { checked: true, disabled: true, row: "Weirs and locks none" });
-    assert.deepEqual(await box("pool-levels"), { checked: true, disabled: true, row: "Pool levels none" });
+    assert.deepEqual(await box("pool-levels"), { checked: false, disabled: true, row: "Pool levels none" });
     assert.deepEqual(await box("pool-water"), { checked: false, disabled: true, row: "Pool water none" });
-    // The example has a DEM and one flat water level: no pools, so still none, and an empty list from the engine.
-    await (await tid(b, "open-example")).click();
+    // The example has a DEM, one flat water level and six weir sites (spec 0029): no pools and no weirs, so the
+    // pool layers stay none; the weirs layer is on, for the sites that hold no weir.
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     await until(b, "the example's DEM on the map", () => (async () => !(await (await tid(b, "terrain-3d")).getAttribute("disabled")))());
     const none = await b.execute(() => window.__owdPlatform.call("map_structures"));
     assert.deepEqual([none.pools, none.weirs], [[], []]);
     assert.equal(none.model.note, "placeholder model, not a design");
+    assert.deepEqual(none.sites.map((x) => [x.id, x.used]), [["W1", false], ["W2", false], ["W3", false], ["W4", false], ["W5", false], ["W6", false]]);
     assert.equal(await b.execute(() => window.__owdPlatform.call("pool_water_info")), null);
-    assert.equal((await box("structures")).disabled, true);
+    assert.equal((await box("structures")).disabled, false);
     assert.deepEqual(await box("pool-water"), { checked: false, disabled: true, row: "Pool water none" });
     assert.equal(await mapAttr("data-structures"), "0");
-    assert.equal(await exists(b, "legend-structures"), false);
+    assert.equal(await exists(b, "legend-structures"), true, "the layer shows the sites, so its legend shows");
 
     // The design with three pools, opened without its DEM: two weirs and three pools on the map.
     await (await tid(b, "layers-button")).click();
-    await pick(b, async () => (await openButton(b)).click(), doc);
+    await pick(b, openButton(b), doc);
     await until(b, "the file name", async () => (await text(b, "file-label")).includes("river-pools.owd"));
     await until(b, "the weirs on the map", async () => (await mapAttr("data-structures")) === "2");
     const list = await b.execute(() => window.__owdPlatform.call("map_structures"));
-    assert.deepEqual(list.pools.map((p) => [p.number, p.level_m]), [[1, 1], [2, 2.5], [3, 4]]);
-    assert.deepEqual(list.weirs.map((w) => [w.number, w.upstream_level_m, w.downstream_level_m, w.lift_m, w.upstream_pool]), [[1, 2.5, 1, 1.5, 2], [2, 4, 2.5, 1.5, 3]]);
+    // Pools count from 0 at the mouth, and weir k stands between pool k - 1 and pool k (spec 0029).
+    assert.deepEqual(list.pools.map((p) => [p.number, p.level_m]), [[0, 1], [1, 2.5], [2, 4]]);
+    assert.deepEqual(list.weirs.map((w) => [w.number, w.upstream_level_m, w.downstream_level_m, w.lift_m, w.downstream_pool, w.upstream_pool]), [[1, 2.5, 1, 1.5, 0, 1], [2, 4, 2.5, 1.5, 1, 2]]);
     for (const w of list.weirs) {
       assert.ok(w.clipped_to_river && w.weir_length_m > 20 && w.weir_length_m < 80, `the weir is as long as the river is wide: ${w.weir_length_m}`);
       assert.deepEqual([...new Set(w.parts.map((p) => p.kind))].sort(), ["lock_chamber", "lock_gate", "lock_wall", "weir"]);
     }
-    const km = (w) => (w.chainage_m / 1000).toFixed(1);
+    // A pool table has no weir sites: the label is the weir's number, its river km and its lift.
+    const km = (w) => w.river_km.toFixed(1);
     const labels = await b.execute(() => [...document.querySelectorAll('[data-testid="weir-marker"]')].map((e) => [e.querySelector(".weir-mark").textContent, e.querySelector(".weir-text").textContent, e.title]));
-    assert.deepEqual(labels.map((l) => l.slice(0, 2)), [["1", `Weir 1 · km ${km(list.weirs[0])} · pool 2.5 m · lift 1.5 m`], ["2", `Weir 2 · km ${km(list.weirs[1])} · pool 4.0 m · lift 1.5 m`]]);
+    assert.deepEqual(labels.map((l) => l.slice(0, 2)), [["1", `Weir 1 · km ${km(list.weirs[0])} · lift 1.5 m`], ["2", `Weir 2 · km ${km(list.weirs[1])} · lift 1.5 m`]]);
     assert.match(labels[0][2], /placeholder model, not a design/);
-    assert.deepEqual(await b.execute(() => [...document.querySelectorAll('[data-testid="pool-label"]')].map((e) => e.textContent)), ["Pool 1 · 1.0 m", "Pool 2 · 2.5 m", "Pool 3 · 4.0 m"]);
-    assert.match(await text(b, "legend-structures"), /weir and lock: placeholder model, not a design/);
-    assert.equal(await exists(b, "legend-pool-levels"), true);
+    assert.deepEqual(await b.execute(() => [...document.querySelectorAll('[data-testid="pool-label"]')].map((e) => e.textContent)), ["Pool 0 · 1.0 m", "Pool 1 · 2.5 m", "Pool 2 · 4.0 m"]);
+    // The weirs' labels show by default; the pools' are off until the pool levels are ticked.
+    assert.deepEqual(await b.execute(() => [...document.querySelectorAll('[data-testid="weir-marker"], [data-testid="pool-label"]')].map((e) => e.style.display)), ["", "", "none", "none", "none"]);
+    assert.match(await text(b, "legend-structures"), /Weir: placeholder model, not a design/);
+    assert.equal(await exists(b, "legend-pool-levels"), false);
     assert.equal(await exists(b, "legend-pool-water"), false);
     // The blocks are map shapes over the design line; in the flat view the 3D blocks are hidden.
     let state = await mapState();
@@ -2034,16 +2034,18 @@ describe("OWD web smoke tests", () => {
     // With pools and no DEM the pool water says what it waits for.
     await (await tid(b, "layers-button")).click();
     assert.deepEqual(await box("structures"), { checked: true, disabled: false, row: "Weirs and locks" });
-    assert.deepEqual(await box("pool-levels"), { checked: true, disabled: false, row: "Pool levels" });
+    assert.deepEqual(await box("pool-levels"), { checked: false, disabled: false, row: "Pool levels" });
     assert.deepEqual(await box("pool-water"), { checked: false, disabled: true, row: "Pool water load a DEM" });
 
     // A weir's card: the levels, the lift and the chamber the placeholder uses.
     await b.execute(() => document.querySelector('[data-testid="weir-marker"][data-weir="1"]').click());
     await until(b, "the weir card", () => exists(b, "weir-card"));
     assert.equal(await text(b, "weir-card-note"), "placeholder model, not a design");
-    assert.equal((await text(b, "weir-card-chainage")).replace(/\s+/g, " "), `km ${km(list.weirs[0])} (${Math.round(list.weirs[0].chainage_m)} m)`);
-    assert.match((await text(b, "weir-card-upstream")).replace(/\s+/g, " "), /^2\.5 m ?the minimum level this weir holds, pool 2$/);
-    assert.match((await text(b, "weir-card-downstream")).replace(/\s+/g, " "), /^1\.0 m ?pool 1$/);
+    assert.equal((await text(b, "weir-card-chainage")).replace(/\s+/g, " ").replace(/\) ?along/, ") along"), `km ${(list.weirs[0].chainage_m / 1000).toFixed(1)} (${Math.round(list.weirs[0].chainage_m)} m) along the design line`);
+    assert.equal(await text(b, "weir-card-river-km"), `km ${list.weirs[0].river_km.toFixed(3)}`);
+    assert.equal(await exists(b, "weir-card-site"), false, "a pool table has no weir sites");
+    assert.match((await text(b, "weir-card-upstream")).replace(/\s+/g, " "), /^2\.5 m ?the minimum level this weir holds, pool 1$/);
+    assert.match((await text(b, "weir-card-downstream")).replace(/\s+/g, " "), /^1\.0 m ?pool 0$/);
     assert.equal(await text(b, "weir-card-lift"), "1.5 m");
     assert.equal(await text(b, "weir-card-chamber"), `${list.model.chamber_length_m.toFixed(1)} m × ${list.model.chamber_width_m.toFixed(1)} m`);
     assert.equal(list.model.chamber_length_m, 1.2 * list.model.vessel_length_m);
@@ -2055,7 +2057,7 @@ describe("OWD web smoke tests", () => {
     const before = await savedText();
 
     // The DEM arrives: the pool water can be ticked. Until it is, the map has asked the engine for nothing.
-    await pick(b, async () => (await tid(b, "load-dem")).click(), path.join(FIXTURES, "river-dem.tif"));
+    await pick(b, item(b, "load-dem"), path.join(FIXTURES, "river-dem.tif"));
     await until(b, "the DEM", async () => (await text(b, "data-dem")).includes("river-dem.tif"));
     await until(b, "the pool water tick to come on", async () => !(await box("pool-water")).disabled);
     const beforeDem = await savedText();
@@ -2075,12 +2077,12 @@ describe("OWD web smoke tests", () => {
     assert.ok(state.order[1] > state.order[0] && state.order[1] < state.order[2], `the water is over the imagery and under the design: ${state.order}`);
     assert.equal(await b.execute(() => localStorage.getItem("owd-map-layers")), '["pool-water"]');
     // Each pool floods ground, and the land outside the river polygon is counted in hectares.
-    assert.deepEqual(info.pools.map((p) => [p.number, p.level_m]), [[1, 1], [2, 2.5], [3, 4]]);
+    assert.deepEqual(info.pools.map((p) => [p.number, p.level_m]), [[0, 1], [1, 2.5], [2, 4]]);
     for (const p of info.pools) assert.ok(p.flooded_ha > 1 && p.outside_river_ha >= 0 && p.outside_river_ha < p.flooded_ha, JSON.stringify(p));
     assert.ok(info.pools[2].outside_river_ha > 1, "the highest pool drowns land outside the river");
     assert.equal(info.mask.factor, 1, "a small DEM: a mask cell for each DEM cell");
     await until(b, "the legend", () => exists(b, "legend-pool-water"));
-    assert.match(await text(b, "legend-pool-water"), /pool water by depth: 0 m to 10 m and deeper/);
+    assert.match(await text(b, "legend-pool-water"), /Pool water, by depth\s+0 m\s+10 m and deeper/);
     await (await tid(b, "pool-land-button")).click();
     const rows = await b.execute(() => [...document.querySelectorAll('[data-testid="pool-land-row"]')].map((r) => [...r.children].map((c) => c.textContent)));
     assert.deepEqual(rows, info.pools.map((p) => [String(p.number), p.level_m.toFixed(1), p.flooded_ha.toFixed(1), p.outside_river_ha.toFixed(1)]));
@@ -2089,7 +2091,7 @@ describe("OWD web smoke tests", () => {
     // The weir card now has the land its pool drowns.
     await b.execute(() => document.querySelector('[data-testid="weir-marker"][data-weir="2"]').click());
     await until(b, "the weir card", () => exists(b, "weir-card"));
-    assert.equal((await text(b, "weir-card-land")).replace(/\s+/g, " "), `${info.pools[2].outside_river_ha.toFixed(1)} ha outside the river polygon by pool 3 at 4.0 m`.replace("polygon by", "polygon by"));
+    assert.equal((await text(b, "weir-card-land")).replace(/\s+/g, " "), `${info.pools[2].outside_river_ha.toFixed(1)} ha outside the river polygon by pool 2 at 4.0 m`.replace("polygon by", "polygon by"));
     await (await tid(b, "weir-card-close")).click();
 
     // A water tile is a PNG made in the browser, kept after the first ask; the surface tile too. How long each takes.
@@ -2116,7 +2118,7 @@ describe("OWD web smoke tests", () => {
     assert.deepEqual(tile.water.magic, [0x89, 0x50, 0x4e, 0x47]);
     assert.deepEqual(tile.surface.magic, [0x89, 0x50, 0x4e, 0x47]);
     assert.match(tile.old, /out of date/);
-    assert.equal(tile.at.pool, 2);
+    assert.equal(tile.at.pool, 1);
     assert.equal(tile.at.water_level_m, 2.5);
     assert.ok(Math.abs(tile.at.depth_m - (2.5 - tile.at.ground_m)) < 1e-9 && tile.at.depth_m > 0);
     console.log(`pool water in the browser (wasm, SwiftShader run): flood mask ${info.build_ms.toFixed(0)} ms (${info.mask.width} x ${info.mask.height} cells), water tile first ${tile.water.first.toFixed(1)} ms, cached ${tile.water.again.toFixed(1)} ms, surface tile first ${tile.surface.first.toFixed(1)} ms, cached ${tile.surface.again.toFixed(1)} ms`);
@@ -2131,7 +2133,7 @@ describe("OWD web smoke tests", () => {
     }, list.pools[1].mid);
     await b.performActions([{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions: [{ type: "pointerMove", x: at[0], y: at[1] }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }] }]);
     await until(b, "the read-out", () => exists(b, "pool-water-readout"));
-    assert.match(await text(b, "pool-water-readout"), /^water level 2\.5 m, ground -?\d+\.\d m, depth \d+\.\d m, pool 2/);
+    assert.match(await text(b, "pool-water-readout"), /^water level 2\.5 m, ground -?\d+\.\d m, depth \d+\.\d m, pool 1/);
 
     // In 3D the map stands on the terrain with the water on it, and the weirs and locks stand up as blocks.
     await (await tid(b, "terrain-3d")).click();
@@ -2141,7 +2143,7 @@ describe("OWD web smoke tests", () => {
     assert.equal(state.blocks, "visible");
     await until(b, "the map to settle in 3D", () => b.execute(() => window.__owdMap.loaded() && !window.__owdMap.isMoving()), 180000);
     await until(b, "the water terrain's tiles", () => b.execute(() => window.__owdMap.isSourceLoaded("dem-water")), 120000);
-    // The 3D surface at the middle of pool 2 is the pool's level, not the drowned ground under it.
+    // The 3D surface at the middle of pool 1 is the pool's level, not the drowned ground under it.
     const surface = await b.execute((p) => window.__owdMap.queryTerrainElevation(p) / window.__owdMap.getTerrain().exaggeration, list.pools[1].mid);
     assert.ok(Math.abs(surface - 2.5) < 0.05, `the water is flat at 2.5 m in 3D: ${surface}`);
     if (SHOTS) await b.saveScreenshot(path.join(SHOTS, "web-pool-water-3d.png"));
@@ -2179,17 +2181,21 @@ describe("OWD web smoke tests", () => {
     await until(b, "the terrain off", async () => (await mapAttr("data-terrain")) === "off");
     assert.equal((await mapState()).blocks, "none");
 
-    // Unticked, the weirs and the pool labels leave the map and the legend; ticked again they are back.
+    // Ticked, the pool labels and their legend come; unticked, the weirs and the pool labels leave the map and
+    // the legend; the weirs ticked again are back, and the pool labels stay off as they started.
+    await (await tid(b, "layer-pool-levels")).click();
+    await until(b, "the pool levels in the legend", () => exists(b, "legend-pool-levels"));
+    assert.deepEqual(await b.execute(() => [...document.querySelectorAll('[data-testid="pool-label"]')].map((e) => e.style.display)), ["", "", ""]);
     await (await tid(b, "layer-structures")).click();
     await (await tid(b, "layer-pool-levels")).click();
     await until(b, "the legend without the weirs", async () => !(await exists(b, "legend-structures")));
     assert.equal(await exists(b, "legend-pool-levels"), false);
     assert.deepEqual(await b.execute(() => [...document.querySelectorAll('[data-testid="weir-marker"], [data-testid="pool-label"]')].map((e) => e.style.display)), ["none", "none", "none", "none", "none"]);
     assert.equal(await b.execute(() => window.__owdMap.getLayoutProperty("structures-weir", "visibility")), "none");
-    assert.equal(await mapAttr("data-layers-off"), "structures pool-levels");
+    assert.equal(await mapAttr("data-layers-off"), "structures");
     await (await tid(b, "layer-structures")).click();
-    await (await tid(b, "layer-pool-levels")).click();
     await until(b, "the weirs in the legend again", () => exists(b, "legend-structures"));
+    assert.equal(await exists(b, "legend-pool-levels"), false);
     await (await tid(b, "layer-pool-water")).click();
     await until(b, "the pool water again", async () => (await mapAttr("data-pool-water")) === "on", 120000);
 
@@ -2213,7 +2219,7 @@ describe("OWD web smoke tests", () => {
 
   it("the channel and its cut (MAP-5): the Channel and Cut extent layers, the cut read-out, Before and After in 3D with shading and contours, all remembered, the design unchanged, and the cross-section drawn to the ground", async () => {
     // The map needs WebGL: headless Chrome gets it from SwiftShader, in software.
-    const b = await start({ args: ["--headless=new", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--window-size=1500,950"] });
+    const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
     const mapAttr = async (name) => (await tid(b, "plan-map")).getAttribute(name);
@@ -2256,7 +2262,7 @@ describe("OWD web smoke tests", () => {
     assert.equal(await exists(b, "legend-channel"), false);
 
     // The example has a design line, a size and a water level: the channel is drawn, as a band and its edges.
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     await until(b, "the channel on the map", async () => (await mapAttr("data-channel")) !== "");
     assert.deepEqual(await box("channel"), { checked: true, disabled: false, row: "Channel" });
@@ -2273,7 +2279,7 @@ describe("OWD web smoke tests", () => {
     assert.equal((await b.execute(() => window.__owdPlatform.call("terrain_info"))).cut, null);
 
     // Run the volumes: the stations are stored, and the cut is there.
-    await (await tid(b, "run-volumes")).click();
+    await (await item(b, "run-volumes")).click();
     await until(b, "the cut", async () => !(await box("cut")).disabled, 180000);
     const info = await b.execute(() => window.__owdPlatform.call("terrain_info"));
     assert.ok(Number.isInteger(info.cut), JSON.stringify(info));
@@ -2299,8 +2305,8 @@ describe("OWD web smoke tests", () => {
     assert.equal(await b.execute(() => localStorage.getItem("owd-map-layers")), '["cut"]');
     assert.equal(await exists(b, "legend-cut"), true);
     assert.equal(await exists(b, "legend-cut-daylight"), true);
-    assert.equal((await b.$$('[data-testid="legend-cut-dredge"] .swatch')).length, 6);
-    assert.equal((await b.$$('[data-testid="legend-cut-dry"] .swatch')).length, 6);
+    // Two rows of classes, the dredge in the river and the dry cut, six swatches each.
+    assert.deepEqual(await b.execute(() => [...document.querySelectorAll('[data-testid="legend-cut-row"]')].map((r) => r.querySelectorAll(".swatch").length)), [6, 6]);
 
     // A point of the cut, found on the engine's own geometry: between the bed edge and the daylight line.
     const point = await b.execute(async (g) => {
@@ -2449,7 +2455,7 @@ describe("OWD web smoke tests", () => {
 
     // The cross-section is drawn to the ground: the cut slopes stop at the daylight points.
     // The click on the cut may have picked a station too, which opens the panel.
-    if (!(await exists(b, "section-panel"))) await (await tid(b, "section-toggle")).click();
+    if (!(await exists(b, "section-panel"))) await press(b, "section-toggle");
     await until(b, "a cross-section", async () => (await exists(b, "cs-chainage")), 120000);
     const drawn = await b.execute(async () => {
       const svg = document.querySelector('[data-testid="cross-section-svg"]');
@@ -2482,7 +2488,7 @@ describe("OWD web smoke tests", () => {
     assert.deepEqual(await box("channel"), { checked: true, disabled: false, row: "Channel" });
     assert.deepEqual(await box("cut"), { checked: true, disabled: true, row: "Cut extent load the DEM first" });
     assert.equal(await mapAttr("data-cut"), "off");
-    await pick(b, async () => (await tid(b, "load-dem")).click(), path.join(FIXTURES, "river-dem.tif"));
+    await pick(b, item(b, "load-dem"), path.join(FIXTURES, "river-dem.tif"));
     await until(b, "the cut to come back with the DEM", async () => (await mapAttr("data-cut")) === "on", 60000);
     assert.equal(await mapAttr("data-terrain-state"), "after", "the state is remembered");
     // The channel tick off: its layers go, and the legend with them.
@@ -2500,7 +2506,7 @@ describe("OWD web smoke tests", () => {
     fs.copyFileSync(path.join(FIXTURES, "river-example.owd"), doc);
     fs.writeFileSync(path.join(dir, "pools.csv"), "chainage_m,level_m\n0,1.0\n1000,2.5\n2000,4.0\n");
     execFileSync(CLI, ["import", doc, "--water-pools", path.join(dir, "pools.csv")], { encoding: "utf8" });
-    const b = await start({ args: ["--headless=new", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--window-size=1500,950"] });
+    const b = await start();
     await b.url(`${origin}/owd/app`);
     await loaded(b);
     const mapAttr = async (name) => (await tid(b, "plan-map")).getAttribute(name);
@@ -2510,12 +2516,12 @@ describe("OWD web smoke tests", () => {
       return { terrain: m.getTerrain()?.source ?? null, water: m.getStyle().sources["dem-water"]?.tiles?.[0] ?? null };
     });
     await until(b, "the map", () => b.execute(() => !!window.__owdMap));
-    await pick(b, async () => (await openButton(b)).click(), doc);
+    await pick(b, openButton(b), doc);
     await until(b, "the file name", async () => (await text(b, "file-label")).includes("river-pools.owd"));
-    await pick(b, async () => (await tid(b, "load-dem")).click(), path.join(FIXTURES, "river-dem.tif"));
+    await pick(b, item(b, "load-dem"), path.join(FIXTURES, "river-dem.tif"));
     await until(b, "the DEM", async () => (await text(b, "data-dem")).includes("river-dem.tif"));
     // The pools changed the water level: the volumes run again, and the cut is there.
-    await (await tid(b, "run-volumes")).click();
+    await (await item(b, "run-volumes")).click();
     await until(b, "the cut", async () => Number.isInteger((await b.execute(() => window.__owdPlatform.call("terrain_info")))?.cut), 180000);
     await (await tid(b, "layers-button")).click();
     await until(b, "the pool water tick", async () => !(await b.execute(() => document.querySelector('[data-testid="layer-pool-water"]').disabled)));
@@ -2609,11 +2615,11 @@ describe("OWD web smoke tests", () => {
     });
     assert.ok(blocked, "storage is blocked in this browser");
     await loaded(b);
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     assert.equal(await exists(b, "error"), false);
     // The floating panels open with their default place: nothing to remember, nothing breaks.
-    await (await tid(b, "section-toggle")).click();
+    await press(b, "section-toggle");
     await until(b, "the section panel", async () => (await exists(b, "section-panel")) && (await b.execute(() => parseFloat(document.querySelector("[data-testid=section-panel]").style.width) > 0)));
     assert.equal(await exists(b, "error"), false);
   });

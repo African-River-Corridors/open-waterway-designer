@@ -9,9 +9,12 @@
 //!
 //! Label: property
 
+mod common;
+
 use owd_format::design::crs::Crs;
 use owd_format::design::pool_water::PoolWater;
 use owd_format::design::terrain_tile::TileMaker;
+use owd_format::design::weir_sites::{SiteUse, WeirSiteInput};
 use owd_format::design::{Role, Session, Stage};
 use owd_format::geotiff::Dem;
 use owd_format::sectioned::TerrainRef;
@@ -90,6 +93,42 @@ fn every_step_of_the_level_has_its_weir_with_a_lock_on_the_line_where_the_line_l
         kinds.contains(&"lock_chamber") && kinds.contains(&"lock_gate"),
         "{kinds:?}"
     );
+}
+
+#[test]
+fn a_weir_on_an_engineers_site_keeps_the_site_where_the_line_cuts_through_near_it() {
+    // Spec 0029, QA follow-up: the weir stands on site W05 on the loop (river chainage 1800 m). The
+    // line steps at line chainage 1300 m, whose nearest river point is on the far leg of the loop,
+    // 800 m upstream of the site: a match by river chainage misses it.
+    let mut s = design();
+    s.set_weir_sites(&[WeirSiteInput {
+        id: "W05".into(),
+        chainage_m: 1800.0,
+        site_use: SiteUse::Fixed,
+    }])
+    .unwrap();
+    // The optimise stage's answer as it stores it: the weir on W05 holds the upper pool at 10 m.
+    let mut doc = s.document().clone();
+    doc["stages"]["optimise"]["results"] = json!({
+        "profile": [[0.0, 8.0], [1800.0, 8.0], [1800.0, 10.0], [4000.0, 10.0]],
+        "pools": [[0.0, 1800.0, 8.0], [1800.0, 4000.0, 10.0]],
+        "cascade": {"weirs": [{
+            "site_id": "W05", "chainage_m": 1800.0, "pool_level_m": 10.0, "lift_m": 2.0,
+            "structure_cost": 0.0, "use": "fixed", "river_chainage_m": 1800.0,
+        }]},
+    });
+    doc["stages"]["optimise"]["depends_on"] = json!("0".repeat(64));
+    doc["stages"]["optimise"]["engine_version"] = doc["stages"]["sizing"]["engine_version"].clone();
+    let s = Session::open(&common::one_option_text(&doc)).unwrap();
+    let m = s.map_structures().unwrap();
+    assert_eq!(m.weirs.len(), 1);
+    let w = &m.weirs[0];
+    assert!((w.chainage_m - 1300.0).abs() < 1.0, "{}", w.chainage_m);
+    assert_eq!(w.site_id.as_deref(), Some("W05"));
+    assert_eq!(w.site_use, Some("fixed"));
+    assert!((w.river_km - 1.8).abs() < 1e-9, "{}", w.river_km);
+    assert_eq!(w.label, "Weir 1 · W05 · km 1.8 · lift 2.0 m");
+    assert!(m.sites.len() == 1 && m.sites[0].used);
 }
 
 #[test]

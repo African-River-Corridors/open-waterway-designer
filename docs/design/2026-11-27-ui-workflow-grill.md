@@ -50,11 +50,11 @@ integration branch of 27 November (pull request 576).
 
 ## Open questions
 
-1. **3D bridges and the structures layer.** The bridges lane should write its data as `kind: bridge`
-   structures under spec 0030. The coordinator settles this with that lane.
+1. **3D bridges and the structures layer.** The 3D bridges work should write its data as
+   `kind: bridge` structures under spec 0030. This is settled with the bridges work.
 2. **One 0.6 format plan.** Spec 0028 (options) and FMT-2 (the split design file) both move the
-   format to 0.6. The architecture check settles it (coordinator task T-256081). Spec 0030's layer
-   reference belongs in the same plan.
+   format to 0.6. The architecture check settles it (it became spec 0033, the format 0.6 plan).
+   Spec 0030's layer reference belongs in the same plan.
 3. **Checks against structures**, later: bridge clearance against the vessel's air draught, and
    existing control structures as given weirs.
 4. **Parked:** undo and redo, moving a weir by hand, dragging the line by hand.

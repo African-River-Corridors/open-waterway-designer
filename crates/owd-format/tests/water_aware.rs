@@ -7,6 +7,8 @@ use owd_core::synthetic::fixed_tail;
 use owd_format::design::{AlignMethod, Role, Session, Stage};
 use serde_json::{Value, json};
 
+mod common;
+
 const SHIFT: Pt = [500_000.0, 600_000.0];
 const UTM30: &str = r#","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 
@@ -23,16 +25,16 @@ fn pts(v: &Value) -> Vec<Pt> {
         .collect()
 }
 
-/// A document from before spec 0005 (format version 1) is refused since spec 0007, which moves no
-/// older file: the message says to rebuild the design.
+/// A document from before spec 0005 (format version 1) is refused, as every older file is since
+/// format 0.6 (spec 0033): the message says to rebuild the design.
 #[test]
 fn a_pre_0005_document_is_refused_with_a_message_to_rebuild() {
     let text = include_str!("data/pre-0005.owd");
     let old: Value = serde_json::from_str(text).unwrap();
     assert_eq!(old["format_version"], 1);
     let e = Session::open(text).unwrap_err().to_string();
-    assert!(e.contains("format version 1"), "{e}");
-    assert!(e.contains("Rebuild the design"), "{e}");
+    assert!(e.contains("format 1"), "{e}");
+    assert!(e.contains("rebuild the design"), "{e}");
 }
 
 /// The fixed-tail fixture as a document: open water, two seed legs and a must-follow tail.
@@ -55,7 +57,7 @@ fn tail_design() -> Session {
         .unwrap();
     s.set_vessel("CEMT_IV", Some(2.5)).unwrap();
     s.run_stage(Stage::Sizing).unwrap();
-    let mut doc: Value = serde_json::from_str(&s.to_text()).unwrap();
+    let mut doc: Value = common::view_of(&s.to_text());
     let ls = |p: Vec<Pt>| json!({"type": "LineString", "coordinates": p});
     doc["inputs"]["seed_legs"] = json!([
         ls(vec![shift(&[0.0, 0.0]), shift(&[1000.0, 0.0])]),
@@ -66,7 +68,7 @@ fn tail_design() -> Session {
         "end_pose": null,
         "must_follow": [ls(f.fixed[0].iter().map(shift).collect())],
     });
-    Session::open(&serde_json::to_string(&doc).unwrap()).unwrap()
+    Session::open(&common::one_option_text(&doc)).unwrap()
 }
 
 #[test]

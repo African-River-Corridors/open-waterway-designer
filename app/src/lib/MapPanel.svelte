@@ -5,17 +5,23 @@
   import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
   import type * as GeoJSON from "geojson";
   import { contourTile, cutAt, cutTile, mapStructures, poolSurfaceTile, poolWaterAt, poolWaterInfo, poolWaterTile, terrainTile, type Hillshade, type LonLat, type MapGeometry, type MapStructures, type PoolWaterInfo, type StretchCollection, type TerrainInfo, type WaterAt } from "./api";
-  import { CUT_PROTOCOL, TERRAIN_STATES, classLabel, cutTemplate, loadTerrainState, otherState, parseCutUrl, readout, saveTerrainState, type ChannelView, type CutAt, type TerrainState } from "./channel";
+  import { CUT_PROTOCOL, TERRAIN_STATES, cutTemplate, loadTerrainState, otherState, parseCutUrl, readout, saveTerrainState, type ChannelView, type CutAt, type TerrainState } from "./channel";
   import { DEFAULT_IMAGERY, layerFor, type ImageryLayer, type ImagerySource } from "./imagery";
-  import OptionSwatch from "./OptionSwatch.svelte";
+  import MapLegend from "./MapLegend.svelte";
+  import { boxOf, joinBoxes, legendList, meets, optionEntryName, rampStops, type Box, type LegendEntry } from "./legend";
   import { optionColour, token } from "./theme";
-  import { MAP_LAYERS, STARTS_OFF, STYLE_LAYERS, loadLayerTicks, saveLayerTicks, type LayerTicks, type MapLayerId } from "./mapLayers";
+  import { MAP_LAYERS, STARTS_OFF, STYLE_LAYERS, loadLayerTicks, parentOf, saveLayerTicks, type LayerTicks, type MapLayerId } from "./mapLayers";
   import { CONTOUR_DEEP_ZOOM, CONTOUR_MIN_ZOOM, CONTOUR_PROTOCOL, INTERVALS, LABEL_PREFIX, contourTemplate, intervalAt, loadContourChoice, parseContourUrl, saveContourChoice, type ContourChoice } from "./contours";
   import StructureCard from "./StructureCard.svelte";
   import MapFeatures from "./MapFeatures.svelte";
+  import MapStructuresLayer from "./MapStructuresLayer.svelte";
+  import { SL_KINDS, type StructuresLayerInfo } from "./structuresLayer";
   import type { FeaturesFlooded, Snapshot } from "./api";
-  import { PLACEHOLDER_NOTE, POOL_PROTOCOL, POOL_SURFACE_PROTOCOL, extrusionFeatures, parsePoolUrl, partFeatures, poolFeatures, poolLabel, poolSurfaceTemplate, poolTemplate, stepsCheck, stopColour, waterReadout, weirLabel } from "./structures";
+  import { PLACEHOLDER_NOTE, POOL_PROTOCOL, POOL_SURFACE_PROTOCOL, extrusionFeatures, linkFeatures, parsePoolUrl, partFeatures, poolFeatures, poolLabel, poolSurfaceTemplate, poolTemplate, stepsCheck, stopColour, structuresBox, unusedSites, waterReadout, weirLabel } from "./structures";
+  import { VIEW_KEYS, fitLine, orbitControls, resetView, studyLine } from "./navigation3d";
   import { EXAGGERATIONS, PITCH_3D, TERRAIN_PROTOCOL, loadTerrainPrefs, parseTileUrl, saveTerrainPrefs, stateTileTemplate, type TerrainPrefs } from "./terrain3d";
+  import { bandFeatures, boxFeature, hullFeature, ruleFeatures, type VesselModel } from "./vessel";
+  import { GEBCO_WMS, SEA_DEPTH_CLASSES, SEA_DEPTH_MAX_ZOOM, SEA_DEPTH_PROTOCOL, SEA_LAYERS, SEA_MARK_MAX_ZOOM, SEA_MARK_TILES, SEA_OFFLINE, clearLand, depthTemplate, gebcoGetMap, parseDepthUrl, seaAttributions, tileBox } from "./seaCharts";
 
   let {
     geometry,
@@ -33,6 +39,9 @@
     onReady,
     offline = $bindable(false),
     features = undefined,
+    structuresLayer = null,
+    focus = null,
+    vessel = null,
   }: {
     geometry: MapGeometry | null;
     selectedId?: string | null;
@@ -62,6 +71,13 @@
     offline?: boolean;
     /** The buildings, places and settlements the design names (BLD-1), as the snapshot shows them. */
     features?: Snapshot["feature_inputs"];
+    /** The structures layer the design names (spec 0030), as the snapshot shows it. */
+    structuresLayer?: StructuresLayerInfo | null;
+    /** A row picked in the results panel (spec 0023): the map flies to its place and marks it. */
+    focus?: { key: string; line: LonLat[] } | null;
+    /** The design vessel (spec 0024) while its control is open: its model, its place, and the stretch of
+     * the line it has been along (its swept path stays drawn there). Null while the control is closed. */
+    vessel?: { model: VesselModel; at: number; from: number; to: number } | null;
   } = $props();
   /** The buildings the pool water floods, by pool (BLD-1): a column of the Land table. */
   let buildingsFlooded = $state<FeaturesFlooded | null>(null);
@@ -112,6 +128,28 @@
       const bytes = await cutTile(tile.z, tile.x, tile.y);
       return bytes.length ? bytes : Uint8Array.from(atob(BLANK.slice(BLANK.indexOf(",") + 1)), (c) => c.charCodeAt(0));
     }, abort);
+  });
+
+  /** Where the sea layers' tiles come from (spec 0025). A build in test mode lets a test point them at its own server. */
+  function seaSources(): { marks: string; depth: string } {
+    const test = import.meta.env.MODE === "test" ? (window as unknown as { __owdSeaTiles?: { marks: string; depth: string } }).__owdSeaTiles : undefined;
+    return { marks: test?.marks ?? SEA_MARK_TILES, depth: test?.depth ?? GEBCO_WMS };
+  }
+  // The sea-bed depth: GEBCO's picture of the tile's box, with the land made clear, so over land and rivers the
+  // layer draws nothing. The request names the box and the size, nothing of the design.
+  maplibregl.addProtocol(SEA_DEPTH_PROTOCOL, async (params, abort) => {
+    const tile = parseDepthUrl(params.url);
+    if (!tile) throw new Error(`not a sea-depth tile address: ${params.url}`);
+    const res = await fetch(gebcoGetMap(tileBox(tile.z, tile.x, tile.y), 256, seaSources().depth), { signal: abort.signal });
+    if (!res.ok) throw new Error(`the depth tile was refused (${res.status})`);
+    const picture = await createImageBitmap(await res.blob());
+    const canvas = new OffscreenCanvas(picture.width, picture.height);
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    ctx.drawImage(picture, 0, 0);
+    const pixels = ctx.getImageData(0, 0, picture.width, picture.height);
+    clearLand(pixels.data);
+    ctx.putImageData(pixels, 0, 0);
+    return { data: await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer() };
   });
 
   /** The colour of the water-surface edges and of the daylight lines: fixed, since they lie on imagery in both themes. */
@@ -167,18 +205,27 @@
     centreline: !!geometry?.centreline,
     "bank-lines": !!geometry?.banks.length,
     "design-line": !!geometry?.options.length,
+    "weir-step-line": !!geometry?.weir_step_line,
     channel: !!channel?.geometry,
     cut: !!channel?.geometry?.daylight && terrain?.cut != null,
     "constraint-stretches": !!stretches?.features.length,
     "station-marks": !!geometry?.options.some((o) => o.ticks.length),
-    structures: !!structures?.weirs.length,
+    structures: !!structures?.weirs.length || !!structures?.sites.length,
     "pool-levels": !!structures?.pools.length,
     "pool-water": !!structures?.pools.length && !!terrain,
     "terrain-shading": !!terrain,
     contours: !!terrain,
+    // Spec 0025: the sea layers need no design, only a network.
+    "sea-marks": true,
+    "sea-depth": true,
     places: !!features?.points_of_interest?.attached,
     buildings: !!features?.buildings?.attached,
     settlements: !!features?.settlements?.attached,
+    roads: !!features?.roads?.attached,
+    vessel: !!vessel,
+    "swept-path": !!vessel,
+    "structures-layer": !!structuresLayer?.attached,
+    ...(Object.fromEntries(SL_KINDS.map((k) => [`structures-kind-${k.kind}`, !!structuresLayer?.structures?.some((s) => s.kind === k.kind)])) as Record<`structures-kind-${(typeof SL_KINDS)[number]["kind"]}`, boolean>),
     imagery: true,
   });
 
@@ -254,6 +301,7 @@
         // slope to shade, so without the imagery the tint is what shows the DEM. A layer cannot change its
         // source, so the two are made again for the other state.
         const [low, mid, high] = [token("plate-ink"), token("hillshade"), token("cream")];
+        shadeColours = [low, mid, high];
         const span = Math.max(terrain.max_m - terrain.min_m, 0.01);
         const from = after ? "dem-after-shade" : "dem-shade";
         // Under the pool water and the contours when they are on the map.
@@ -275,12 +323,18 @@
       if (tilted) m.easeTo({ pitch: 0, bearing: 0, duration: 600 });
     }
     tilted = terrainOn;
+    // In 3D a right-drag turns about the point clicked (spec 0027); the flat map keeps the map's own turn.
+    if (terrainOn) m.dragRotate.disable();
+    else m.dragRotate.enable();
     terrainDrawn = m.getTerrain() ? "on" : "off";
     stateDrawn = after ? "after" : "before";
     waterTerrain = map.getTerrain()?.source === "dem-water" ? "on" : "off";
     // The blocks of the weirs and locks stand up only in the 3D view.
     if (map.getLayer("structures-3d")) map.setLayoutProperty("structures-3d", "visibility", ticks.structures && terrainOn ? "visible" : "none");
     raiseBlocks();
+    // The vessel's box too (spec 0024).
+    if (map.getLayer("vessel-3d")) map.setLayoutProperty("vessel-3d", "visibility", shows("vessel") && terrainOn ? "visible" : "none");
+    drawVessel();
     // With the imagery: the shading alone, laid over it. Without: the tint under the shading, the DEM itself.
     const shaded = ticks["terrain-shading"];
     if (m.getLayer("terrain-shading")) m.setLayoutProperty("terrain-shading", "visibility", shaded ? "visible" : "none");
@@ -429,6 +483,8 @@
   const weirShown = $derived(ticks.structures ? (structures?.weirs.find((w) => w.number === selectedWeir) ?? null) : null);
   let weirMarkers: maplibregl.Marker[] = [];
   let poolMarkers: maplibregl.Marker[] = [];
+  /** The engineer's weir sites that hold no weir (spec 0029). */
+  let siteMarkers: maplibregl.Marker[] = [];
   /** The weirs the map has drawn, for a test to read. */
   let structuresDrawn = $state(0);
   /** Draw the weirs, the locks and the pools: the blocks as map shapes, the labels as HTML markers (the map
@@ -436,19 +492,36 @@
   function drawStructures() {
     if (!map || !ready) return;
     (map.getSource("structures") as maplibregl.GeoJSONSource).setData(fc(partFeatures(structures)));
+    (map.getSource("structures-link") as maplibregl.GeoJSONSource).setData(fc(linkFeatures(structures)));
     (map.getSource("pool-reaches") as maplibregl.GeoJSONSource).setData(fc(poolFeatures(structures)));
     weirMarkers.forEach((m) => m.remove());
     poolMarkers.forEach((m) => m.remove());
+    siteMarkers.forEach((m) => m.remove());
     weirMarkers = [];
     poolMarkers = [];
+    siteMarkers = [];
+    for (const x of unusedSites(structures)) {
+      // A small hollow mark with the site's id: a place the search could have used and did not.
+      const el = document.createElement("span");
+      el.className = "site-marker";
+      el.dataset.testid = "site-marker";
+      el.dataset.site = x.id;
+      el.title = `weir site ${x.id} (${x.site_use}) · km ${x.river_km.toFixed(1)}: no weir`;
+      const ring = document.createElement("span");
+      ring.className = "site-ring";
+      const words = document.createElement("span");
+      words.textContent = x.id;
+      el.append(ring, words);
+      siteMarkers.push(new maplibregl.Marker({ element: el, anchor: "left", offset: [-5, 0] }).setLngLat(x.position).addTo(map));
+    }
     for (const w of structures?.weirs ?? []) {
       // A square with the weir's number: a clear mark at any zoom. Its words show from WEIR_TEXT_ZOOM in.
       const el = document.createElement("button");
       el.type = "button";
-      el.className = "weir-marker";
+      el.className = w.warning ? "weir-marker warn" : "weir-marker";
       el.dataset.testid = "weir-marker";
       el.dataset.weir = String(w.number);
-      el.title = `${weirLabel(w)} (${PLACEHOLDER_NOTE})`;
+      el.title = `${weirLabel(w)} (${PLACEHOLDER_NOTE})${w.warning ? `: ${w.warning}` : ""}`;
       const mark = document.createElement("span");
       mark.className = "weir-mark";
       mark.textContent = String(w.number);
@@ -493,6 +566,46 @@
     source.setData(fc(blocks));
   }
 
+  /** The colours of the swept path and of the rule's width: fixed, since they lie on imagery in both themes. */
+  const SWEPT = "#cfe3f0";
+  const SWEPT_OUT = "#d7301f";
+  const RULE_WIDTH = "#ffd54f";
+  /** The vessel's place the map has drawn, for a test to read; "" for none. */
+  let vesselDrawn = $state("");
+  /** The stretch of swept path and of the rule's lines the map has now, so they are not set again at every frame. */
+  let vesselRange = "";
+  let boxKey = "";
+  /** Draw the design vessel (spec 0024): its hull at its place, its swept path and the rule's width along the
+   * stretch it has been, and in 3D its box on the water. The box's base is worked out from the terrain the
+   * map has drawn, as the weirs' blocks are, and again whenever the map settles. */
+  function drawVessel() {
+    if (!map || !ready) return;
+    const m = map;
+    const set = (id: string, features: GeoJSON.Feature[]) => (m.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(fc(features));
+    if (!vessel) {
+      if (vesselDrawn !== "" || vesselRange !== "") for (const id of ["vessel", "vessel-band", "vessel-rule", "vessel-3d"]) set(id, []);
+      vesselDrawn = "";
+      vesselRange = boxKey = "";
+      return;
+    }
+    const v = vessel;
+    set("vessel", [hullFeature(v.model, v.at)]);
+    // The band grows piece by piece: set it again only when the stretch has grown by a piece.
+    const range = `${v.model.band.length}|${Math.floor(v.from / 5)}|${Math.ceil(v.to / 5)}`;
+    if (range !== vesselRange) {
+      vesselRange = range;
+      set("vessel-band", bandFeatures(v.model, v.from, v.to));
+      set("vessel-rule", ruleFeatures(v.model, v.from, v.to));
+    }
+    const box = terrainOn && ticks.vessel && m.getTerrain() ? [boxFeature(v.model, v.at, prefs.exaggeration, (at: LonLat) => m.queryTerrainElevation(at) ?? 0)] : [];
+    const key = box.map((b) => `${b.properties?.chainage}|${Math.round((b.properties?.base ?? 0) * 100)}`).join(",");
+    if (key !== boxKey) {
+      boxKey = key;
+      set("vessel-3d", box);
+    }
+    vesselDrawn = v.at.toFixed(1);
+  }
+
   /** The contour interval the user chose: remembered on this machine, never in the design. */
   let contourChoice = $state<ContourChoice>(loadContourChoice());
   function setContourChoice(next: ContourChoice) {
@@ -529,6 +642,36 @@
     drawnContours = key;
     contoursDrawn = key ? "on" : "off";
   }
+  // Counters for the sea layers' tiles since each was put on: a layer whose tiles all fail is offline.
+  const seaFailed: Record<string, number> = {};
+  const seaLoaded: Record<string, number> = {};
+  let seaOffline = $state<Record<string, boolean>>({});
+  /** Put each sea layer on the map, or take it off, by its tick. With the tick off the map has no source for
+   * it and asks its server for nothing. Over the imagery and the shading, under the contours and the design. */
+  function applySea() {
+    if (!map || !ready) return;
+    const from = seaSources();
+    for (const id of SEA_LAYERS) {
+      if (ticks[id] === !!map.getSource(id)) continue;
+      if (!ticks[id]) {
+        map.removeLayer(id);
+        map.removeSource(id);
+        seaOffline = { ...seaOffline, [id]: false };
+        continue;
+      }
+      seaFailed[id] = 0;
+      seaLoaded[id] = 0;
+      seaOffline = { ...seaOffline, [id]: navigator.onLine === false };
+      const under = ["contours-casing", "polygon"].find((l) => map!.getLayer(l));
+      if (id === "sea-marks") {
+        map.addSource(id, { type: "raster", tiles: [from.marks], tileSize: 256, maxzoom: SEA_MARK_MAX_ZOOM });
+        map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0 } }, under);
+      } else {
+        map.addSource(id, { type: "raster", tiles: [depthTemplate()], tileSize: 256, maxzoom: SEA_DEPTH_MAX_ZOOM });
+        map.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": 0.8, "raster-fade-duration": 0 } }, map.getLayer("sea-marks") ? "sea-marks" : under);
+      }
+    }
+  }
   /** Draw the picture of a level the map asks for: the number in metres, pale on a dark edge like the lines. */
   function levelPicture(id: string) {
     if (!map || !id.startsWith(LABEL_PREFIX) || map.hasImage(id)) return;
@@ -554,7 +697,7 @@
     ctx.fillText(text, canvas.width / 2, canvas.height / 2);
     map.addImage(id, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: scale });
   }
-  /** A layer the legend may list: the design has it and it is ticked on. */
+  /** A layer the design has and that is ticked on. */
   const shows = (id: MapLayerId) => present[id] && ticks[id];
   function setTick(id: MapLayerId, on: boolean) {
     ticks = { ...ticks, [id]: on };
@@ -572,19 +715,25 @@
     for (const m of labels) m.getElement().style.display = ticks["station-marks"] ? "" : "none";
     for (const m of bendMarkers) m.getElement().style.display = ticks["design-line"] ? "" : "none";
     for (const m of weirMarkers) m.getElement().style.display = ticks.structures ? "" : "none";
+    for (const m of siteMarkers) m.getElement().style.display = ticks.structures ? "" : "none";
     for (const m of poolMarkers) m.getElement().style.display = ticks["pool-levels"] ? "" : "none";
     shade();
     applyTerrain();
+    untrack(applySea);
   }
 
   /** Why a layer has nothing to draw: said beside its greyed tick. */
   function noneNote(id: MapLayerId): string {
+    if (id === "vessel" || id === "swept-path") return channel?.geometry?.vessel ? "open Panels, Vessel" : "needs a vessel and a design line";
     if ((id === "contours" || id === "pool-water" || id === "channel" || id === "cut") && terrainNote) return "web app only for now";
     if (id === "channel") return geometry?.options.length ? "needs the sizing and a water level" : "no design line yet";
     if (id === "cut") return !terrain ? "load the DEM first" : "run the volumes first";
+    if (id === "weir-step-line") return "only while step 4b, Refine the line, is on and up to date";
     if (id === "structures" || id === "pool-levels" || (id === "pool-water" && !structures?.pools.length)) return "none";
     if (id === "pool-water") return "load a DEM";
-    if ((id === "places" || id === "buildings" || id === "settlements") && features?.[id === "places" ? "points_of_interest" : id]) return "file missing";
+    if ((id === "places" || id === "buildings" || id === "settlements" || id === "roads") && features?.[id === "places" ? "points_of_interest" : id]) return "file missing";
+    if (id === "structures-layer" && structuresLayer) return "file missing";
+    if (parentOf(id)) return "none";
     return "none loaded";
   }
 
@@ -643,6 +792,7 @@
     (map.getSource("banks") as maplibregl.GeoJSONSource).setData(fc(s.bank));
     (map.getSource("centre") as maplibregl.GeoJSONSource).setData(fc(s.centre));
     (map.getSource("options") as maplibregl.GeoJSONSource).setData(fc(s.options));
+    (map.getSource("weir-step-line") as maplibregl.GeoJSONSource).setData(fc(geometry?.weir_step_line ? [feature(geometry.weir_step_line as GeoJSON.Geometry)] : []));
     (map.getSource("bends") as maplibregl.GeoJSONSource).setData(fc(s.bends));
     (map.getSource("ticks") as maplibregl.GeoJSONSource).setData(fc(s.ticks));
     const st = stretchFeatures(selectedId);
@@ -766,6 +916,36 @@
     map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 80, maxZoom: 16, animate: false });
   }
 
+  /** The padding of a fit: `edge` pixels round it, and the part of the map the steps panel (on the left)
+   * and the results panel (at the bottom) cover, so what is fitted shows beside them. */
+  function room(edge: number) {
+    const css = getComputedStyle(host);
+    const below = parseFloat(css.getPropertyValue("--results-inset")) || 0;
+    const side = parseFloat(css.getPropertyValue("--steps-inset")) || 0;
+    return { top: edge, right: edge, bottom: Math.min(below, host.clientHeight * 0.6) + edge, left: Math.min(side, host.clientWidth * 0.5) + edge };
+  }
+
+  /** Fly to the place of the row picked in the results panel, and mark it. Once a flight ends, the map says
+   * which place it shows (`data-focus`). */
+  let flownTo: object | null = null;
+  let focusShown = $state("");
+  function flyToFocus() {
+    if (!map || !ready || !focus || focus === flownTo) return;
+    flownTo = focus;
+    const f = focus;
+    const pts = f.line.filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+    (map.getSource("focus") as maplibregl.GeoJSONSource).setData(fc(pts.length > 1 ? [feature({ type: "LineString", coordinates: pts })] : pts.length ? [feature({ type: "Point", coordinates: pts[0] })] : []));
+    if (!pts.length) return;
+    focusShown = "";
+    const lons = pts.map((p) => p[0]);
+    const lats = pts.map((p) => p[1]);
+    // A flight that does not move the map ends at once: say so then too.
+    const shown = () => focus === f && (focusShown = f.key);
+    map.once("moveend", shown);
+    setTimeout(shown, 1500);
+    map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: room(60), maxZoom: 16, duration: 700 });
+  }
+
   let fitted: string | null = null;
   function fit() {
     if (!map || !geometry?.bbox) return;
@@ -773,8 +953,16 @@
     if (key === fitted) return;
     fitted = key;
     const [w, s, e, n] = geometry.bbox;
-    map.fitBounds([[w, s], [e, n]], { padding: 40, animate: false });
+    map.fitBounds([[w, s], [e, n]], { padding: room(40), animate: false });
   }
+
+  /** Frame the whole study at the tilt and bearing the map has (spec 0027). */
+  function fitStudy() {
+    if (map) fitLine(map, studyLine(geometry, selectedId), room(40));
+  }
+  /** The "?" list of the 3D view's keys is open. */
+  let keysOpen = $state(false);
+  let offOrbit: (() => void) | undefined;
 
   onMount(() => {
     drawnTiles = imagery.tiles;
@@ -801,6 +989,7 @@
     // The compass shows the bearing and the tilt; a click on it turns the map north up again.
     map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+    offOrbit = orbitControls(map, () => terrainOn, fitStudy);
     map.on("click", (e) => {
       // A click on a weir or a lock opens its card; a click on the pool water reads the water there.
       const blocks = ["structures-3d", "structures-weir", "structures-lock", "structures-chamber"].filter((id) => map!.getLayer(id));
@@ -811,16 +1000,19 @@
       onPick?.(e.lngLat.lng, e.lngLat.lat);
     });
     map.on("idle", raiseBlocks);
+    map.on("idle", drawVessel);
     map.on("styleimagemissing", (e) => levelPicture(e.id));
     map.on("load", () => {
       const m = map!;
       // A placeholder picture until the hillshade arrives; `setCoordinates` and `updateImage` replace it.
       m.addSource("hillshade", { type: "image", url: BLANK, coordinates: [[0, 1], [1, 1], [1, 0], [0, 0]] });
-      for (const id of ["polygon", "banks", "centre", "options", "bends", "ticks", "stretches", "channel-bed", "channel-lines", "cut-daylight", "pool-reaches", "structures", "structures-3d"]) m.addSource(id, { type: "geojson", data: empty });
+      for (const id of ["polygon", "banks", "centre", "weir-step-line", "options", "bends", "ticks", "stretches", "focus", "channel-bed", "channel-lines", "cut-daylight", "pool-reaches", "structures", "structures-link", "structures-3d", "vessel", "vessel-band", "vessel-rule", "vessel-3d"]) m.addSource(id, { type: "geojson", data: empty });
       m.addLayer({ id: "hillshade", type: "raster", source: "hillshade", paint: { "raster-fade-duration": 0 }, layout: { visibility: "none" } });
       // Colours are read from the tokens. On imagery the same cream and plate ink serve both themes.
+      // The legend draws its symbols with the same colours (spec 0032).
       const cream = token("cream");
       const ink = token("plate-ink");
+      drawnColours = { cream, ink, river: token("river"), fail: token("fail"), casing: token("opt-casing") };
       m.addLayer({ id: "polygon", type: "fill", source: "polygon", paint: { "fill-color": token("river"), "fill-opacity": 0.18 } });
       // The polygon's edge: a pale line over a dark casing, so it reads on bright and on dark imagery alike.
       m.addLayer({ id: "polygon-casing", type: "line", source: "polygon", paint: { "line-color": ink, "line-width": 3, "line-opacity": 0.65 } });
@@ -833,6 +1025,10 @@
       m.addLayer({ id: "channel-bed-casing", type: "line", source: "channel-lines", filter: ["==", ["get", "kind"], "bed"], paint: { "line-color": ink, "line-width": 3, "line-opacity": 0.6 } });
       m.addLayer({ id: "channel-bed-edges", type: "line", source: "channel-lines", filter: ["==", ["get", "kind"], "bed"], paint: { "line-color": cream, "line-width": 1.5 } });
       m.addLayer({ id: "channel-water", type: "line", source: "channel-lines", filter: ["==", ["get", "kind"], "water"], paint: { "line-color": WATER_EDGE, "line-width": 1 } });
+      // The vessel's swept path (spec 0024), over the channel bed: a light tint, red where it leaves the
+      // bottom. Beside it, dashed, the width the Rules give at the line's local radius.
+      m.addLayer({ id: "vessel-band", type: "fill", source: "vessel-band", paint: { "fill-color": ["case", ["get", "outside"], SWEPT_OUT, SWEPT], "fill-opacity": ["case", ["get", "outside"], 0.75, 0.45] } });
+      m.addLayer({ id: "vessel-rule", type: "line", source: "vessel-rule", paint: { "line-color": RULE_WIDTH, "line-width": 1.5, "line-dasharray": [3, 2] } });
       // The daylight lines of the cut: where the cut slopes meet the ground. Dashed, so they are not read as a bank.
       m.addLayer({ id: "cut-daylight-casing", type: "line", source: "cut-daylight", paint: { "line-color": ink, "line-width": 3, "line-opacity": 0.6 } });
       m.addLayer({ id: "cut-daylight", type: "line", source: "cut-daylight", paint: { "line-color": DAYLIGHT, "line-width": 1.5, "line-dasharray": [3, 2] } });
@@ -840,13 +1036,21 @@
       // where one pool ends and the next begins shows.
       m.addLayer({ id: "pool-reaches", type: "line", source: "pool-reaches", layout: { "line-cap": "butt" }, paint: { "line-color": ["case", ["get", "odd"], token("river"), cream], "line-width": 14, "line-opacity": 0.45 } });
       // The deep line over a cream casing keeps each option readable on any imagery. The design line is the heaviest line.
+      // Step 4's line beside step 4b's refined line (spec 0034): thin and dashed, under the design line.
+      m.addLayer({ id: "weir-step-line", type: "line", source: "weir-step-line", layout: { visibility: "none" }, paint: { "line-color": ink, "line-width": 1.5, "line-dasharray": [3, 2] } });
       m.addLayer({ id: "options-casing", type: "line", source: "options", paint: { "line-color": token("opt-casing"), "line-width": ["case", ["get", "selected"], 8, 6] } });
       m.addLayer({ id: "options", type: "line", source: "options", paint: { "line-color": ["get", "colour"], "line-width": 4, "line-opacity": ["case", ["get", "dim"], 0.55, 1] } });
       // Constraint stretches: a dashed red band under the ticks, heavier and solid-cased when picked in the table.
       const fail = token("fail");
       m.addLayer({ id: "stretches-casing", type: "line", source: "stretches", filter: ["==", ["get", "picked"], true], paint: { "line-color": cream, "line-width": 12 } });
       m.addLayer({ id: "stretches", type: "line", source: "stretches", paint: { "line-color": fail, "line-width": ["case", ["get", "picked"], 7, 4], "line-dasharray": [2, 1] } });
+      // The place of a row picked in the results panel: a wide pale band with a dark edge, and its two ends.
+      m.addLayer({ id: "focus-casing", type: "line", source: "focus", layout: { "line-cap": "round" }, paint: { "line-color": ink, "line-width": 14, "line-opacity": 0.5 } });
+      m.addLayer({ id: "focus", type: "line", source: "focus", layout: { "line-cap": "round" }, paint: { "line-color": cream, "line-width": 8, "line-opacity": 0.8 } });
       m.addLayer({ id: "ticks", type: "circle", source: "ticks", paint: { "circle-radius": 3, "circle-color": cream, "circle-stroke-color": ink, "circle-stroke-width": 1 } });
+      // The design vessel's hull, to scale, over the design line; in 3D a box on the water (see `drawVessel`).
+      m.addLayer({ id: "vessel-fill", type: "fill", source: "vessel", paint: { "fill-color": cream, "fill-opacity": 0.9 } });
+      m.addLayer({ id: "vessel-outline", type: "line", source: "vessel", paint: { "line-color": ink, "line-width": 1.5 } });
       // The weirs and locks (MAP-4), a placeholder model, not a design: the weir a pale bar across the river,
       // the lock two pale walls and two dark gates on the design line with water between. Flat on the 2D
       // map; in the 3D view the same shapes stand up as blocks (see `raiseBlocks`).
@@ -855,8 +1059,12 @@
       m.addLayer({ id: "structures-chamber", type: "fill", source: "structures", filter: kind("lock_chamber"), paint: { "fill-color": river } });
       m.addLayer({ id: "structures-lock", type: "fill", source: "structures", filter: kind("lock_wall", "lock_gate"), paint: { "fill-color": ["match", ["get", "kind"], "lock_gate", ink, cream] } });
       m.addLayer({ id: "structures-weir", type: "fill", source: "structures", filter: kind("weir"), paint: { "fill-color": cream } });
-      m.addLayer({ id: "structures-outline", type: "line", source: "structures", paint: { "line-color": ink, "line-width": 1 } });
+      // A site that does not fit (spec 0050) is outlined in the warning colour; its card says why.
+      m.addLayer({ id: "structures-outline", type: "line", source: "structures", paint: { "line-color": ["case", ["get", "warn"], token("warn"), ink], "line-width": ["case", ["get", "warn"], 3, 1] } });
+      // At a cut-through, a thin dashed line joins the lock in the cut to its weir on the loop.
+      m.addLayer({ id: "structures-link", type: "line", source: "structures-link", paint: { "line-color": ink, "line-width": 1, "line-dasharray": [2, 2] } });
       m.addLayer({ id: "structures-3d", type: "fill-extrusion", source: "structures-3d", layout: { visibility: "none" }, paint: { "fill-extrusion-color": ["match", ["get", "kind"], "lock_gate", ink, "lock_chamber", river, cream], "fill-extrusion-height": ["get", "height"], "fill-extrusion-base": 0, "fill-extrusion-opacity": 1 } });
+      m.addLayer({ id: "vessel-3d", type: "fill-extrusion", source: "vessel-3d", layout: { visibility: "none" }, paint: { "fill-extrusion-color": cream, "fill-extrusion-base": ["get", "base"], "fill-extrusion-height": ["get", "top"], "fill-extrusion-opacity": 1 } });
       ready = true;
       featureMap = m;
       // A test reads the map's own state (terrain, pitch) through this; only a build in test mode has it.
@@ -866,6 +1074,12 @@
     // Offline: tiles keep failing and none has loaded. One success puts the imagery back.
     // Imagery of the user's own choosing that fails is handed back to the page, which falls back to the open one.
     map.on("error", (e) => {
+      const sea = (e as { sourceId?: string }).sourceId;
+      if (sea && SEA_LAYERS.includes(sea as MapLayerId)) {
+        seaFailed[sea] = (seaFailed[sea] ?? 0) + 1;
+        if (seaFailed[sea] >= 2 && !seaLoaded[sea]) seaOffline = { ...seaOffline, [sea]: true };
+        return;
+      }
       if ((e as { sourceId?: string }).sourceId !== "basemap") return;
       failed += 1;
       const status = (e as { error?: { status?: number } }).error?.status;
@@ -876,6 +1090,11 @@
       if (failed >= 2 && loaded === 0) offline = true;
     });
     map.on("sourcedata", (e) => {
+      if (SEA_LAYERS.includes(e.sourceId as MapLayerId) && "tile" in e && e.tile) {
+        seaLoaded[e.sourceId] = (seaLoaded[e.sourceId] ?? 0) + 1;
+        if (seaOffline[e.sourceId]) seaOffline = { ...seaOffline, [e.sourceId]: false };
+        return;
+      }
       if (e.sourceId !== "basemap" || !("tile" in e) || !e.tile) return;
       loaded += 1;
       offline = false;
@@ -887,9 +1106,20 @@
     });
     map.on("idle", () => (loadingTiles = false));
     map.on("zoom", () => (zoomNow = map?.getZoom() ?? 0));
+    // The legend lists what is drawn in the view: the view is read again whenever the map stops moving.
+    const look = () => {
+      const b = map?.getBounds();
+      if (b) view = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+    };
+    map.on("moveend", look);
+    map.on("resize", look);
+    map.on("load", look);
   });
 
-  onDestroy(() => map?.remove());
+  onDestroy(() => {
+    offOrbit?.();
+    map?.remove();
+  });
 
   $effect(() => {
     void geometry;
@@ -906,6 +1136,12 @@
     void stationPosition;
     void ready;
     placeStation();
+  });
+
+  $effect(() => {
+    void focus;
+    void ready;
+    untrack(flyToFocus);
   });
 
   $effect(() => {
@@ -961,89 +1197,152 @@
     untrack(applyContours);
   });
 
-  /** The contour interval the map draws at this zoom level, in metres; null further out than any contour. */
+  $effect(() => {
+    void vessel;
+    void ready;
+    untrack(drawVessel);
+  });
+
   /** From this zoom level in, a weir's mark has its words beside it and each pool its label. */
   const LABEL_ZOOM = 9;
   /** The deepest depth the pool water's colours tell apart, in metres. */
   const deepest = $derived(poolWater?.depth_stops[poolWater.depth_stops.length - 1]?.[0] ?? 0);
   const m1 = (v: number) => v.toFixed(1);
+  /** The contour interval the map draws at this zoom level, in metres; null further out than any contour. */
   const contourNow = $derived(zoomNow < CONTOUR_MIN_ZOOM ? null : intervalAt(contourChoice, Math.floor(zoomNow)));
+
+  // The legend (spec 0032): the layers ticked on that have something drawn in the view, each as the map draws it.
+  /** The colours the map's own layers were given when it loaded: the legend draws with the same. */
+  let drawnColours = $state<{ cream: string; ink: string; river: string; fail: string; casing: string } | null>(null);
+  /** The terrain tint's colours, low to high ground. */
+  let shadeColours = $state<[string, string, string] | null>(null);
+  /** The part of the map in view, west, south, east and north. */
+  let view = $state<Box | null>(null);
+  /** The legend is open: remembered on this machine, never in the design. Open at first. */
+  const LEGEND_KEY = "owd-map-legend";
+  let legendOpen = $state((() => {
+    try {
+      return localStorage.getItem(LEGEND_KEY) !== "closed";
+    } catch {
+      return true;
+    }
+  })());
+  function setLegendOpen(open: boolean) {
+    legendOpen = open;
+    try {
+      if (open) localStorage.removeItem(LEGEND_KEY);
+      else localStorage.setItem(LEGEND_KEY, "closed");
+    } catch {
+      /* storage is blocked: the choice lasts for the session */
+    }
+  }
+  /** The entries the places, roads, buildings and settlements give: only those drawn in the view. */
+  let featureLegend = $state<LegendEntry[]>([]);
+  /** The boxes round what each layer of this panel draws, made again only when the drawing changes. */
+  const boxes = $derived.by(() => {
+    const st = stretchFeatures(selectedId);
+    return {
+      "river-polygon": boxOf(geometry?.river_polygon?.coordinates),
+      centreline: boxOf(geometry?.centreline?.coordinates),
+      "bank-lines": boxOf(geometry?.banks.map((b) => b.line.coordinates)),
+      "design-line": boxOf(geometry?.options.map((o) => o.line.coordinates)),
+      channel: joinBoxes([boxOf(channel?.geometry?.bed.polygons), boxOf([channel?.geometry?.water_surface?.left, channel?.geometry?.water_surface?.right])]),
+      cut: boxOf([channel?.geometry?.daylight?.left, channel?.geometry?.daylight?.right]),
+      "constraint-stretches": boxOf(st.map((f) => (f.geometry as GeoJSON.LineString).coordinates)),
+      "station-marks": boxOf(geometry?.options.flatMap((o) => o.ticks.map((t) => t.position))),
+      structures: structuresBox(structures),
+      "pool-levels": boxOf(structures?.pools.map((p) => p.line)),
+    } as Partial<Record<MapLayerId, Box | null>>;
+  });
+  /** The boxes round the design vessel and its swept path (spec 0024): apart, as they change while the vessel moves. */
+  const vesselBoxes = $derived.by(() => {
+    if (!vessel) return {};
+    const v = vessel;
+    const coords = (fs: GeoJSON.Feature[]) => fs.map((f) => (f.geometry as GeoJSON.Polygon | GeoJSON.LineString).coordinates);
+    return { vessel: boxOf(coords([hullFeature(v.model, v.at)])), "swept-path": boxOf(coords([...bandFeatures(v.model, v.from, v.to), ...ruleFeatures(v.model, v.from, v.to)])) } as Partial<Record<MapLayerId, Box | null>>;
+  });
+  /** Which layers have something drawn in the view. */
+  const drawnInView = $derived.by(() => {
+    const v = view;
+    const inView: Partial<Record<MapLayerId, boolean>> = {};
+    if (!v) return inView;
+    for (const [id, box] of Object.entries({ ...boxes, ...vesselBoxes })) inView[id as MapLayerId] = meets(box, v);
+    const dem = terrain ? meets(terrain.bounds, v) : false;
+    inView["pool-water"] = poolWaterDrawn === "on" && dem && !!poolWater;
+    inView["terrain-shading"] = dem;
+    inView.contours = dem && contourNow != null;
+    // The sea layers (spec 0025) cover the world; listed while their server answers.
+    for (const id of SEA_LAYERS) inView[id] = !seaOffline[id];
+    for (const e of featureLegend) inView[e.layer] = true;
+    return inView;
+  });
+  /** Every entry a layer of the map could show now; `legendList` keeps those ticked and drawn in view. */
+  const allEntries = $derived.by((): LegendEntry[] => {
+    const c = drawnColours;
+    if (!c) return [];
+    const out: LegendEntry[] = [];
+    const chip = (key: string, layer: MapLayerId, name: string, symbol: LegendEntry["symbol"], warn = false) => out.push({ key, layer, name, symbol, warn });
+    chip("river-polygon", "river-polygon", "River polygon", { kind: "fill", colour: c.river, opacity: 0.35, edge: c.river, edgeWidth: 1.5, mapLayer: "polygon" });
+    chip("centreline", "centreline", "Centreline", { kind: "line", colour: c.cream, width: 1, dash: true, mapLayer: "centre" });
+    chip("bank-lines", "bank-lines", "Bank line", { kind: "line", colour: c.cream, width: 1.5, mapLayer: "banks" });
+    for (const [i, o] of (geometry?.options ?? []).entries()) {
+      chip(`option-${o.id}`, "design-line", `${optionEntryName(o.name)}${o.radius_ok ? "" : ": radius fails"}`, { kind: "line", colour: optionColour(i, "map"), width: 4, casing: c.casing, casingWidth: 6, mapLayer: "options" }, !o.radius_ok);
+    }
+    if (geometry?.options.some((o) => o.tight_bends.length)) chip("tight-bend", "design-line", "Tight bend", { kind: "point", shape: "cross", fill: "var(--surface)", edge: "var(--ink)" });
+    chip("channel", "channel", "Channel bed", { kind: "fill", colour: c.cream, opacity: 0.4, edge: c.cream, edgeWidth: 1.5, mapLayer: "channel-bed" });
+    chip("channel-water", "channel", "Channel edge at the water surface", { kind: "line", colour: WATER_EDGE, width: 1, mapLayer: "channel-water" });
+    chip("cut-daylight", "cut", "Daylight line: where the cut meets the ground", { kind: "line", colour: DAYLIGHT, width: 1.5, dash: true, casing: c.ink, casingWidth: 3, mapLayer: "cut-daylight" });
+    if (cutDrawn === "on" && channel?.legend.length) {
+      const rows = (["dredge", "dry"] as const).map((k) => ({ name: k === "dredge" ? "dredge, in the river" : "dry cut", colours: channel!.legend.map((x) => x[k]) }));
+      chip("cut", "cut", "Depth of cut, m (click the cut to read a point)", { kind: "classes", rows, ends: [...channel.legend.map((x) => String(x.from_m)), "m"] });
+    }
+    chip("stretch", "constraint-stretches", "Constraint stretch", { kind: "line", colour: c.fail, width: 4, dash: true, mapLayer: "stretches" });
+    chip("station-marks", "station-marks", "Station mark", { kind: "point", shape: "circle", fill: c.cream, edge: c.ink, mapLayer: "ticks" });
+    chip("vessel", "vessel", "Design vessel, to scale", { kind: "fill", colour: c.cream, opacity: 0.9, edge: c.ink, edgeWidth: 1.5, mapLayer: "vessel-fill" });
+    chip("swept-path", "swept-path", "Swept path", { kind: "fill", colour: SWEPT, opacity: 0.45, mapLayer: "vessel-band" });
+    chip("swept-path-outside", "swept-path", "Swept path outside the channel bottom", { kind: "fill", colour: SWEPT_OUT, opacity: 0.75, mapLayer: "vessel-band" });
+    chip("swept-path-rule", "swept-path", "Width the rules give at the line's radius", { kind: "line", colour: RULE_WIDTH, width: 1.5, dash: true, mapLayer: "vessel-rule" });
+    chip("structures", "structures", `Weir: ${PLACEHOLDER_NOTE}`, { kind: "fill", colour: c.cream, edge: c.ink, mapLayer: "structures-weir" });
+    // A site that holds no weir (spec 0029): a small hollow ring, as the map marks it.
+    if (unusedSites(structures).length) chip("weir-site", "structures", "Weir site that holds no weir", { kind: "point", shape: "circle", fill: "none", edge: c.cream, edgeWidth: 2 });
+    if (structures?.weirs.some((w) => w.parts.some((p) => p.kind.startsWith("lock")))) {
+      chip("lock", "structures", "Lock: two walls, the chamber between, a dark gate at each end", { kind: "fill", colour: c.river, edge: c.ink, mapLayer: "structures-chamber" });
+    }
+    const check = stepsCheck(structures);
+    chip("steps-check", "structures", `${check.text}${check.ok ? "" : ": a step has no weir"}`, { kind: "none" }, !check.ok);
+    chip("pool-levels", "pool-levels", "Pool reach, with its water level in metres", { kind: "line", colour: c.river, width: 10, opacity: 0.45, mapLayer: "pool-reaches" });
+    if (poolWater) {
+      const stops = rampStops(poolWater.depth_stops.map(([d, col]) => [d, stopColour(col)]));
+      chip("pool-water", "pool-water", "Pool water, by depth", { kind: "ramp", stops, from: "0 m", to: `${deepest} m and deeper` });
+    }
+    if (terrain && shadeColours) {
+      const [low, mid, high] = shadeColours;
+      if (ticks.imagery) chip("terrain-shading", "terrain-shading", "Terrain shading: the DEM's slopes in light and shadow", { kind: "ramp", stops: [[0, low], [1, high]], from: "shadow", to: "light" });
+      else chip("terrain-shading", "terrain-shading", "Ground height, from the DEM", { kind: "ramp", stops: [[0, low], [0.5, mid], [1, high]], from: `${m1(terrain.min_m)} m`, to: `${m1(terrain.max_m)} m` });
+    }
+    if (contourNow) {
+      chip("contours", "contours", `Contour, every ${contourNow} m`, { kind: "line", colour: c.cream, width: 0.7, casing: c.ink, casingWidth: 2, mapLayer: "contours" });
+      chip("contours-index", "contours", `Index contour, every ${contourNow * 5} m, level in metres`, { kind: "line", colour: c.cream, width: 1.6, casing: c.ink, casingWidth: 3.2, mapLayer: "contours" });
+    }
+    out.push(...featureLegend);
+    chip("sea-marks", "sea-marks", "Sea marks: buoys, beacons, lights and harbours, from OpenSeaMap", { kind: "none" });
+    chip("sea-depth", "sea-depth", "Sea-bed depth below sea level, from GEBCO", { kind: "classes", rows: [{ name: "", colours: SEA_DEPTH_CLASSES.map(([, c]) => c) }], ends: [...SEA_DEPTH_CLASSES.map(([d]) => String(d)), "m"] });
+    return out;
+  });
+  /** The legend as shown: a layer the design lacks is never listed. */
+  const legend = $derived(legendList(allEntries, ticks, Object.fromEntries(MAP_LAYERS.map((l) => [l.id, present[l.id] && !!drawnInView[l.id]]))));
 </script>
 
 <svelte:window onkeydown={(e) => e.key === "Escape" && (layersOpen = false)} />
 
-<div class="map" class:far={zoomNow < LABEL_ZOOM} data-testid="plan-map" data-structures={structuresDrawn} data-pool-water={poolWaterDrawn} data-water-terrain={waterTerrain} data-layers-off={MAP_LAYERS.filter((l) => !ticks[l.id] && !STARTS_OFF.includes(l.id)).map((l) => l.id).join(" ")} data-terrain={terrainDrawn} data-terrain-state={stateDrawn} data-channel={channelDrawn} data-cut={cutDrawn} data-terrain-shading={ticks["terrain-shading"] && terrain ? "shown" : "hidden"} data-contours={contoursDrawn} data-contour-interval={shows("contours") ? (contourNow ?? "") : ""} data-hillshade={ticks.imagery && offline && hillshade ? "shown" : "hidden"} data-selected={drawn ?? ""} data-stretch={drawnStretch}>
+<div class="map" class:far={zoomNow < LABEL_ZOOM} data-testid="plan-map" data-structures={structuresDrawn} data-pool-water={poolWaterDrawn} data-water-terrain={waterTerrain} data-layers-off={MAP_LAYERS.filter((l) => !ticks[l.id] && !STARTS_OFF.includes(l.id)).map((l) => l.id).join(" ")} data-terrain={terrainDrawn} data-terrain-state={stateDrawn} data-channel={channelDrawn} data-cut={cutDrawn} data-terrain-shading={ticks["terrain-shading"] && terrain ? "shown" : "hidden"} data-contours={contoursDrawn} data-contour-interval={shows("contours") ? (contourNow ?? "") : ""} data-hillshade={ticks.imagery && offline && hillshade ? "shown" : "hidden"} data-selected={drawn ?? ""} data-stretch={drawnStretch} data-focus={focusShown} data-vessel={vesselDrawn}>
   <div class="canvas" bind:this={host}></div>
   {#if failure}
     <p class="failure" role="alert" data-testid="map-failure">{failure}</p>
   {/if}
-  <ul class="legend" data-testid="map-legend">
-    {#if shows("design-line")}
-      {#each geometry?.options ?? [] as o, i}
-        <li data-testid="legend-option">
-          <OptionSwatch index={i} />
-          {o.name}{#if !o.radius_ok}<span class="fail">radius fails</span>{/if}
-        </li>
-      {/each}
-      {#if geometry?.options.some((o) => o.tight_bends.length)}
-        <li><span class="bend-key">✕</span>tight bend</li>
-      {/if}
-    {/if}
-    {#if shows("channel")}
-      <li data-testid="legend-channel"><span class="key bed" aria-hidden="true"></span>channel bed</li>
-      <li data-testid="legend-channel-water"><span class="key" aria-hidden="true"><span class="stroke thin" style:border-color={WATER_EDGE}></span></span>channel edge at the water surface</li>
-    {/if}
-    {#if shows("cut")}
-      <li data-testid="legend-cut-daylight"><span class="key" aria-hidden="true"><span class="stroke dashed" style:border-color={DAYLIGHT}></span></span>daylight line: the cut meets the ground</li>
-      <li class="ramp" data-testid="legend-cut">
-        <span>depth of cut (click the cut to read a point)</span>
-        {#each [["dredge", "dredge, in the river"], ["dry", "dry cut"]] as const as [kind, label]}
-          <span class="ramp-row" data-testid="legend-cut-{kind}">
-            {#each channel?.legend ?? [] as c}<span class="swatch" style:background={c[kind]} title="{label}: {classLabel(c)}"></span>{/each}
-            <span>{label}</span>
-          </span>
-        {/each}
-        <span class="ramp-ends">{#each channel?.legend ?? [] as c}<span>{c.from_m}</span>{/each}<span>m</span></span>
-      </li>
-    {/if}
-    {#if ticks["constraint-stretches"] && stretches?.features.some((f) => f.properties.option_id === selectedId)}
-      <li data-testid="legend-stretch"><span class="stretch-key" aria-hidden="true"></span>constraint stretch</li>
-    {/if}
-    {#if shows("station-marks")}
-      <li data-testid="legend-station-marks"><span class="key" aria-hidden="true"><span class="dot"></span></span>station mark</li>
-    {/if}
-    {#if shows("river-polygon")}
-      <li data-testid="legend-river-polygon"><span class="key polygon" aria-hidden="true"></span>river polygon</li>
-    {/if}
-    {#if shows("bank-lines")}
-      <li data-testid="legend-bank-lines"><span class="key" aria-hidden="true"><span class="stroke"></span></span>bank line</li>
-    {/if}
-    {#if shows("centreline")}
-      <li data-testid="legend-centreline"><span class="key" aria-hidden="true"><span class="stroke dashed"></span></span>centreline</li>
-    {/if}
-    {#if shows("structures")}
-      <li data-testid="legend-structures"><span class="key weir-key" aria-hidden="true"></span>weir and lock: {PLACEHOLDER_NOTE}</li>
-      <li data-testid="legend-steps-check" class:warn={!stepsCheck(structures).ok}>{stepsCheck(structures).text}{stepsCheck(structures).ok ? "" : ": a step has no weir"}</li>
-    {/if}
-    {#if shows("pool-levels")}
-      <li data-testid="legend-pool-levels"><span class="key" aria-hidden="true"><span class="stroke pool"></span></span>pool, with its water level in metres</li>
-    {/if}
-    {#if shows("pool-water")}
-      <li data-testid="legend-pool-water">
-        {#if poolWater}
-          <span class="depth-ramp" aria-hidden="true" style="background: linear-gradient(to right, {poolWater.depth_stops.map(([d, c]) => `${stopColour(c)} ${deepest ? (d / deepest) * 100 : 0}%`).join(", ")})"></span>pool water by depth: 0 m to {deepest} m and deeper
-        {:else}
-          <span class="key" aria-hidden="true"></span>{poolWaterNote ?? "pool water"}
-        {/if}
-      </li>
-    {/if}
-    {#if shows("contours")}
-      <li data-testid="legend-contours"><span class="key" aria-hidden="true"><span class="stroke thin"></span></span>{contourNow ? `contour, every ${contourNow} m` : "contours: zoom in to see them"}</li>
-      {#if contourNow}
-        <li data-testid="legend-contours-index"><span class="key" aria-hidden="true"><span class="stroke"></span></span>index contour, every {contourNow * 5} m, level in metres</li>
-      {/if}
-    {/if}
-  </ul>
+  {#if legendOpen}
+    <MapLegend entries={legend} onClose={() => setLegendOpen(false)} />
+  {/if}
   <div class="layers">
     <div class="map-buttons">
       {#if terrain && (terrainOn || shows("terrain-shading") || shows("contours"))}
@@ -1074,20 +1373,36 @@
           </select>
         </label>
       {/if}
-      <button class="layers-button three-d" class:on={terrainOn} data-testid="terrain-3d" aria-pressed={terrainOn} disabled={!terrain} title={terrain ? (terrainOn ? "3D: back to the flat map" : "3D: see the DEM as a surface. Right-drag or Ctrl-drag to turn and tilt") : (terrainNote ?? "3D: load a DEM first")} onclick={() => setPrefs({ ...prefs, on: !terrainOn })}>3D</button>
+      <button class="layers-button three-d" class:on={terrainOn} data-testid="terrain-3d" aria-pressed={terrainOn} disabled={!terrain} title={terrain ? (terrainOn ? "3D: back to the flat map" : "3D: see the DEM as a surface. Right-drag or Ctrl-drag to turn and tilt about the point clicked") : (terrainNote ?? "3D: load a DEM first")} onclick={() => setPrefs({ ...prefs, on: !terrainOn })}>3D</button>
       <button class="layers-button" data-testid="layers-button" aria-label="Layers" title="Layers: show or hide what the map draws" aria-expanded={layersOpen} aria-controls="map-layers-list" onclick={() => (layersOpen = !layersOpen)}>
         <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10 3 2.5 7 10 11l7.5-4L10 3Z" /><path d="M2.5 10.5 10 14.5l7.5-4" /><path d="M2.5 14 10 18l7.5-4" /></svg>
       </button>
     </div>
+    <button class="layers-button legend-button" class:on={legendOpen} data-testid="legend-button" aria-label="Legend" title="Legend: what each colour and line on the map means" aria-pressed={legendOpen} onclick={() => setLegendOpen(!legendOpen)}>
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="4" height="3" /><path d="M9.5 5.5H17" /><path d="M3 10h4" stroke-dasharray="1.6 1" /><path d="M9.5 10H17" /><circle cx="5" cy="14.5" r="1.6" /><path d="M9.5 14.5H17" /></svg>
+    </button>
+    {#if terrainOn}
+      <div class="map-buttons" role="group" aria-label="3D view">
+        <button class="view-button" data-testid="view-reset" title="Reset view: north up, no tilt (N)" onclick={() => map && resetView(map)}>Reset view</button>
+        <button class="view-button" data-testid="view-fit" title="Fit the study: the whole design line in view, at this tilt (Home)" onclick={fitStudy}>Fit the study</button>
+        <button class="layers-button view-help" data-testid="view-keys" aria-label="The 3D view's keys" title="The 3D view's keys" aria-expanded={keysOpen} aria-controls="map-view-keys" onclick={() => (keysOpen = !keysOpen)}>?</button>
+      </div>
+      {#if keysOpen}
+        <ul class="view-keys" id="map-view-keys" data-testid="view-keys-list" aria-label="The 3D view's keys, when the map has the keyboard">
+          {#each VIEW_KEYS as [keys, does]}<li data-testid="view-key"><kbd>{keys}</kbd>: {does}</li>{/each}
+        </ul>
+      {/if}
+    {/if}
     {#if layersOpen}
       <fieldset class="layers-list" id="map-layers-list" data-testid="layers-list">
         <legend>Layers</legend>
         {#each MAP_LAYERS as l}
-          <div class="layer-row">
-            <label class:none={!present[l.id]} data-testid="layer-row-{l.id}">
-              <input type="checkbox" data-testid="layer-{l.id}" checked={ticks[l.id]} disabled={!present[l.id]} onchange={(e) => setTick(l.id, e.currentTarget.checked)} />
+          {@const under = parentOf(l.id)}
+          <div class="layer-row" class:sub={!!under}>
+            <label class:none={!present[l.id] || seaOffline[l.id]} data-testid="layer-row-{l.id}">
+              <input type="checkbox" data-testid="layer-{l.id}" checked={ticks[l.id]} disabled={!present[l.id] || (!!under && !shows(under))} onchange={(e) => setTick(l.id, e.currentTarget.checked)} />
               <span>{l.label}</span>
-              {#if !present[l.id]}<span class="none-note">{noneNote(l.id)}</span>{/if}
+              {#if !present[l.id]}<span class="none-note">{noneNote(l.id)}</span>{:else if seaOffline[l.id]}<span class="none-note" data-testid="layer-offline-{l.id}">{SEA_OFFLINE}</span>{/if}
             </label>
             {#if l.id === "pool-water" && shows("pool-water") && poolWater}
               <button class="land-button" data-testid="pool-land-button" aria-expanded={landOpen} title="The land each pool floods, in hectares" onclick={() => (landOpen = !landOpen)}>Land</button>
@@ -1133,7 +1448,8 @@
       </dl>
     </section>
   {/if}
-  <MapFeatures map={featureMap} {ready} {features} ticks={{ buildings: ticks.buildings, places: ticks.places, settlements: ticks.settlements }} poolOn={shows("pool-water") && poolWaterDrawn === "on"} {poolWater} minDepth={features?.buildings?.min_depth_m ?? 0.3} bind:flooded={buildingsFlooded} {terrainOn} exaggeration={prefs.exaggeration} channelKey={channel?.key ?? ""} />
+  <MapFeatures map={featureMap} {ready} {features} ticks={{ buildings: ticks.buildings, places: ticks.places, settlements: ticks.settlements, roads: ticks.roads }} poolOn={shows("pool-water") && poolWaterDrawn === "on"} {poolWater} minDepth={features?.buildings?.min_depth_m ?? 0.3} bind:flooded={buildingsFlooded} {terrainOn} exaggeration={prefs.exaggeration} channelKey={channel?.key ?? ""} river={geometry?.river_polygon ?? null} {view} zoom={zoomNow} bind:legend={featureLegend} />
+  <MapStructuresLayer map={featureMap} {ready} layer={structuresLayer} on={shows("structures-layer")} kinds={Object.fromEntries(SL_KINDS.map((k) => [k.kind, ticks[`structures-kind-${k.kind}`]]))} {terrainOn} exaggeration={prefs.exaggeration} focusKey={focus?.key ?? null} />
   {#if weirShown && structures}
     <StructureCard weir={weirShown} {structures} {poolWater} onClose={() => (selectedWeir = null)} />
   {/if}
@@ -1152,47 +1468,29 @@
   {:else if !offline && loadingTiles}
     <p class="imagery-state" role="status" data-testid="imagery-loading">Loading imagery…</p>
   {/if}
-  <p class="attribution" data-testid="attribution" data-source={imagery.source}>{imagery.attribution}</p>
+  <p class="attribution" data-testid="attribution" data-source={imagery.source}>{[imagery.attribution, ...seaAttributions(ticks)].join(" | ")}</p>
 </div>
 
 <style>
   .map { position: relative; width: 100%; height: 100%; min-height: 160px; background: var(--paper); }
   .canvas { position: absolute; inset: 0; }
-  .attribution { position: absolute; right: 0; bottom: 0; margin: 0; padding: 1px 6px; font-size: 10px; background: var(--surface); color: var(--ink-3); z-index: 2; max-width: 100%; }
-  .legend { position: absolute; left: var(--sp-3); top: var(--sp-3); margin: 0; padding: var(--sp-2) var(--sp-3); list-style: none; font-size: var(--fs-12); color: var(--ink); background: var(--surface); border: var(--lw-thin) solid var(--ink); z-index: 2; }
-  .legend li { display: flex; gap: var(--sp-2); align-items: center; margin: 3px 0; }
-  .legend:not(:has(li)) { display: none; }
-  .stretch-key { display: inline-block; width: 22px; height: 0; border-top: 4px dashed var(--fail); }
-  /* The keys of lines drawn pale on the imagery: shown on a small dark chip, as they look on the map. */
-  .key { display: inline-grid; place-items: center; width: 22px; height: 12px; background: var(--hillshade); box-sizing: border-box; }
-  .key.polygon { background: color-mix(in srgb, var(--river) 35%, var(--hillshade)); border: 1.5px solid var(--river); outline: 1px solid var(--plate-ink); }
-  .key .stroke { width: 18px; height: 0; border-top: 2px solid var(--cream); }
-  .key .stroke.dashed { border-top-style: dashed; }
-  .key .stroke.thin { border-top-width: 1px; }
-  .key.bed { background: color-mix(in srgb, var(--cream) 55%, var(--hillshade)); border-top: 1.5px solid var(--cream); border-bottom: 1.5px solid var(--cream); outline: 1px solid var(--plate-ink); }
-  .legend li.warn { color: var(--warn); font-weight: 600; }
-  .legend li.ramp { flex-direction: column; align-items: flex-start; gap: 2px; }
-  .ramp-row { display: flex; align-items: center; gap: 0; }
-  .ramp-row .swatch { width: 18px; height: 10px; }
-  .ramp-row > span:last-child { margin-left: var(--sp-2); }
-  .ramp-ends { display: flex; font-size: var(--fs-11); color: var(--ink-3); }
-  .ramp-ends span { width: 18px; }
+  .attribution { position: absolute; right: 0; bottom: var(--results-inset, 0px); margin: 0; padding: 1px 6px; font-size: 10px; background: var(--surface); color: var(--ink-3); z-index: 2; max-width: 100%; }
+  /* The steps panel (spec 0021) docked on the left sets --steps-inset: these notes sit beside it, not under it.
+     The results panel (spec 0023) docked at the bottom sets --results-inset: the notes at the bottom sit above it. */
+  .map :global(.maplibregl-ctrl-bottom-left), .map :global(.maplibregl-ctrl-bottom-right) { bottom: var(--results-inset, 0px); }
   .terrain-state { display: flex; align-items: stretch; background: var(--surface); border: var(--lw-thin) solid var(--ink); border-radius: var(--radius); }
   .state-button { padding: 0 var(--sp-2); font: 600 var(--fs-12) / 1 var(--font-ui); background: none; color: var(--ink); border: 0; border-right: var(--lw-thin) solid var(--rule); }
   .state-button:last-child { border-right: 0; }
   .state-button.on, .state-button.compare[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
   .state-button:disabled { color: var(--ink-3); cursor: not-allowed; }
   .state-button.compare { font-weight: 400; touch-action: none; }
-  /* At the top of the map, in the middle: clear of the legend, the buttons and the floating panels. */
+  /* At the top of the map, in the middle: clear of the legend's first place, the buttons and the floating panels. */
   .cut-readout { position: absolute; left: 50%; top: var(--sp-3); transform: translateX(-50%); z-index: 3; min-width: 250px; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-12); color: var(--ink); background: var(--surface); border: var(--lw-thin) solid var(--ink); }
   .cut-readout header { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); }
   .cut-readout header button { padding: 0 var(--sp-1); background: none; border: 0; color: var(--ink); font-size: var(--fs-12); cursor: pointer; }
   .cut-readout dl { margin: var(--sp-1) 0 0; display: grid; grid-template-columns: auto auto; gap: 2px var(--sp-3); }
   .cut-readout dt { color: var(--ink-3); }
   .cut-readout dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-  .key .stroke.pool { border-top: 6px solid color-mix(in srgb, var(--river) 60%, var(--cream)); }
-  .key.weir-key { background: var(--cream); border: 1px solid var(--plate-ink); }
-  .depth-ramp { display: inline-block; width: 44px; height: 12px; border: 1px solid var(--plate-ink); box-sizing: border-box; background-color: var(--hillshade); }
   .land-button { padding: 0 var(--sp-2); font-size: var(--fs-12); background: var(--surface); color: var(--ink); border: var(--lw-thin) solid var(--rule-strong); border-radius: var(--radius); }
   .land { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-12); color: var(--ink); background: var(--surface); border: var(--lw-thin) solid var(--ink); max-width: 330px; min-height: 0; overflow-y: auto; }
   .land header { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
@@ -1202,33 +1500,38 @@
   .land th { font-weight: 600; color: var(--ink-2); }
   .land p { margin: 0; color: var(--ink-2); }
   .close { width: 22px; height: 22px; padding: 0; line-height: 1; background: none; border: var(--lw-thin) solid var(--rule-strong); border-radius: var(--radius); color: var(--ink); }
-  .water-read { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); margin: 0; padding: 3px var(--sp-2); display: flex; gap: var(--sp-2); align-items: center; font-size: var(--fs-12); font-variant-numeric: tabular-nums; background: var(--surface); color: var(--ink); border: var(--lw-thin) solid var(--ink); z-index: 3; max-width: 90%; }
+  .water-read { position: absolute; left: 50%; bottom: calc(var(--results-inset, 0px) + 28px); transform: translateX(-50%); margin: 0; padding: 3px var(--sp-2); display: flex; gap: var(--sp-2); align-items: center; font-size: var(--fs-12); font-variant-numeric: tabular-nums; background: var(--surface); color: var(--ink); border: var(--lw-thin) solid var(--ink); z-index: 3; max-width: 90%; }
   :global(.weir-marker) { display: flex; gap: 4px; align-items: center; padding: 0; background: none; border: 0; cursor: pointer; font: 600 var(--fs-11) / 1 var(--font-ui); color: var(--cream); text-shadow: 0 0 3px var(--plate-ink), 0 0 3px var(--plate-ink); white-space: nowrap; }
   :global(.weir-mark) { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 2px; box-sizing: border-box; background: var(--plate-ink); color: var(--cream); border: 2px solid var(--cream); box-shadow: 0 0 0 1px var(--plate-ink); text-shadow: none; }
+  :global(.weir-marker.warn .weir-mark) { background: var(--warn-soft); color: var(--warn); border-color: var(--warn); }
+  :global(.site-marker) { display: flex; gap: 3px; align-items: center; pointer-events: none; font: 600 var(--fs-11) / 1 var(--font-ui); color: var(--cream); text-shadow: 0 0 3px var(--plate-ink), 0 0 3px var(--plate-ink); white-space: nowrap; }
+  :global(.site-ring) { width: 8px; height: 8px; border: 2px solid var(--cream); border-radius: 50%; box-shadow: 0 0 0 1px var(--plate-ink); }
   :global(.pool-label) { padding: 1px 4px; font: 600 var(--fs-11) / 1.2 var(--font-ui); color: var(--plate-ink); background: color-mix(in srgb, var(--cream) 85%, var(--river)); border: 1px solid var(--plate-ink); white-space: nowrap; pointer-events: none; }
   .far :global(.weir-text), .far :global(.pool-label) { display: none; }
-  .key .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--cream); border: 1px solid var(--plate-ink); box-sizing: border-box; }
   /* Under the map's zoom buttons and compass, the same size as they are. */
   .layers { position: absolute; top: 107px; right: 10px; z-index: 4; max-height: calc(100% - 107px - 24px); display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1); }
   .layers-button { display: grid; place-items: center; width: 31px; height: 31px; padding: 0; background: var(--surface); color: var(--ink); border: var(--lw-thin) solid var(--ink); border-radius: var(--radius); }
   .map-buttons { display: flex; gap: var(--sp-1); align-items: stretch; }
+  .legend-button.on { background: var(--ink); color: var(--surface); }
   .three-d { font: 600 var(--fs-12) / 1 var(--font-ui); }
   .three-d.on { background: var(--ink); color: var(--surface); }
   .three-d:disabled { color: var(--ink-3); border-color: var(--rule-strong); cursor: not-allowed; }
+  .view-button { height: 31px; padding: 0 var(--sp-2); font: 600 var(--fs-12) / 1 var(--font-ui); background: var(--surface); color: var(--ink); border: var(--lw-thin) solid var(--ink); border-radius: var(--radius); }
+  .view-help { font: 700 var(--fs-12) / 1 var(--font-ui); }
+  .view-keys { margin: 0; padding: var(--sp-2) var(--sp-3); list-style: none; display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-12); color: var(--ink); background: var(--surface); border: var(--lw-thin) solid var(--ink); }
+  .view-keys kbd { font: 600 var(--fs-12) / 1.2 var(--font-ui); }
   .exaggeration { display: flex; gap: var(--sp-1); align-items: center; padding: 0 var(--sp-2); font-size: var(--fs-12); color: var(--ink); background: var(--surface); border: var(--lw-thin) solid var(--ink); border-radius: var(--radius); }
   .exaggeration select { font-size: var(--fs-12); }
   .layers-list { margin: 0; padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-12); color: var(--ink); background: var(--surface); border: var(--lw-thin) solid var(--ink); min-width: 190px; min-height: 0; overflow-y: auto; }
   .layers-list legend { padding: 0 var(--sp-1); font-weight: 600; }
   .layer-row { display: flex; gap: var(--sp-2); align-items: center; }
+  .layer-row.sub { padding-left: 1.4em; }
   .layer-row select { font-size: var(--fs-12); }
   .layers-list label { flex: 1; display: flex; gap: var(--sp-2); align-items: center; white-space: nowrap; }
   .layers-list label.none { color: var(--ink-3); }
   .none-note { margin-left: auto; padding-left: var(--sp-3); font-style: italic; }
-  .bend-key { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; border: var(--lw-thin) solid var(--ink); font-size: var(--fs-11); font-weight: 700; color: var(--fail); }
-  .imagery-state { position: absolute; left: var(--sp-2); bottom: 28px; margin: 0; padding: 3px var(--sp-2); font-size: var(--fs-12); background: var(--surface, #fff); color: var(--ink, #222); border: var(--lw-thin) solid var(--rule-strong); border-radius: var(--radius); z-index: 2; }
-  .offline { position: absolute; left: var(--sp-2); bottom: 28px; margin: 0; padding: 3px var(--sp-2); font-size: var(--fs-12); background: var(--warn-soft); color: var(--warn); border: var(--lw-thin) solid var(--rule-strong); border-radius: var(--radius); z-index: 2; }
-  .fail { color: var(--fail); margin-left: var(--sp-2); font-weight: 600; }
-  .fail::before { content: "✕ "; }
+  .imagery-state { position: absolute; left: calc(var(--steps-inset, 0px) + var(--sp-2)); bottom: calc(var(--results-inset, 0px) + 28px); margin: 0; padding: 3px var(--sp-2); font-size: var(--fs-12); background: var(--surface, #fff); color: var(--ink, #222); border: var(--lw-thin) solid var(--rule-strong); border-radius: var(--radius); z-index: 2; }
+  .offline { position: absolute; left: calc(var(--steps-inset, 0px) + var(--sp-2)); bottom: calc(var(--results-inset, 0px) + 28px); margin: 0; padding: 3px var(--sp-2); font-size: var(--fs-12); background: var(--warn-soft); color: var(--warn); border: var(--lw-thin) solid var(--rule-strong); border-radius: var(--radius); z-index: 2; }
   .failure { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); margin: 0; padding: var(--sp-2) var(--sp-3); background: var(--surface); color: var(--ink); border: var(--lw-thin) solid var(--ink); z-index: 2; max-width: 80%; text-align: center; }
   .failure { color: var(--fail); }
   :global(.station-marker) { width: 16px; height: 16px; border-radius: 50%; background: var(--plate-ink); border: 3px solid var(--cream); box-shadow: 0 0 0 1px var(--plate-ink); pointer-events: none; }

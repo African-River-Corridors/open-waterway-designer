@@ -69,6 +69,22 @@ export function places() {
   };
 }
 
+/** Roads: a main road north of the river, a secondary road that crosses it on a bridge (its own way,
+ * tagged `bridge=yes`, from 350 m south of the river's line to 350 m north) with its approaches, and a track. */
+export function roads() {
+  const line = (pts) => pts.map(([x, y]) => utm30ToLonLat(x, y));
+  const r = (props, pts) => ({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: line(pts) } });
+  return {
+    type: "FeatureCollection",
+    features: [
+      r({ highway: "primary", name: "Ring Road", ref: "A1" }, [[499990, 600500], [501000, 600520], [502400, 600500]]),
+      r({ highway: "secondary", name: "Mill Road", bridge: "yes" }, [[501600, 599650], [501600, 600350]]),
+      r({ highway: "secondary", name: "Mill Road" }, [[501600, 600350], [501600, 600510]]),
+      r({ highway: "track" }, [[500000, 599500], [501600, 599500], [501600, 599650]]),
+    ],
+  };
+}
+
 /** Settlements: polygons, most with no name. */
 export function settlements() {
   return {

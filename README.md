@@ -405,11 +405,25 @@ buildings and the settlement land each pool floods, and the first 20 flooded bui
 `owd volumes` and the screening report say which buildings the cut takes, comes within 50 m of, or
 cuts off on a meander island. See [Buildings, places and settlements](docs/buildings-and-places.md).
 
-*A wider lift menu.* The default lifts are 0.5 and 1 m. Set your own with `--lifts`, for example
-`--lifts 1,2,3,4,5,6,7,8,9,10,11,12`, and candidate sites with `--sites` or the setting
-`site_step_m`. A menu of 1 to 12 m with a site every 500 m on a 240 km river is searched in under a
-second once the tables are built; building the cut table (one pass of the sections for each pool
-level) is the long part.
+*Weir sites and a wider lift menu.* The weir search goes through the engineer's weir sites only
+(spec 0029): `owd import --weir-sites FILE` takes a CSV of `id,river_km,use` or a GeoJSON of points,
+each `fixed` (a weir must stand there) or `candidate` (one may); `--sites` gives candidate chainages
+instead. With no sites there are no weirs, and the water level is the inputs'. The default lifts are
+0.5 and 1 m. Set your own with `--lifts`, for example `--lifts 1,2,3,4,5,6,7,8,9,10`; a lift above
+`max_lift_m` (10 m by default) is refused. A menu of 1 to 12 m (with `max_lift_m` 12) and a site
+every 500 m on a 240 km river is searched in under a second once the tables are built; building the
+cut table (one pass of the sections for each pool level) is the long part.
+
+*The lock and the weir lined up with the channel (spec 0050).* After the search, each chosen site
+gets its lock and its weir placed. The lock stands on the design line, centred on the straightest
+stretch of `lock_straight_m` within `lock_search_m` (500 m) of the site. The weir stands on the
+river centreline, square to the river, bank to bank. Where the design line cuts through a meander
+neck, a site on the loop (on the river between the cut's two joins) has its lock in the cut and its
+weir on the loop, every site on the loop with its own lock in the cut; a site off the loop has its lock and weir side by side. A cut with no straight
+keeps its lock and warns: the lock never leaves the cut. The design line's level steps at the lock; the river's level steps at the weir. No
+level and no site moves. `owd optimise` prints a table of the locks and weirs after the weir list,
+and a site that does not fit fails `lock_on_straight` or `weir_in_river` by name. The blocks on the
+map are still a placeholder model, not a design.
 
 **The joins: seams, weir sites and S-bends (`seams_on_straights`, `free_seams`, `min_straight_m`).**
 The lattice searches each pool on its own, and a pool longer than 6 km in pieces. By default every
@@ -443,9 +457,11 @@ The details give every seam (`seams`) and every weir site (`weirs`): its chainag
 free, the gate, where the line passed it, and the straight the line has there, measured on the
 line.
 
-**The window optimiser (`--method windows`).** A second method of the optimise stage redesigns the
-alignment's design line (or a line given with `owd design-line`) in windows of about 1 to 2 km,
-volume-aware. Seams sit on straights where the line hugs the river; in each window an exact lattice
+**Refine the line (`owd refine`).** The window optimiser is its own stage, the refine stage,
+after the optimise stage. It takes the optimise stage's line, weirs and pools, and redesigns the line
+in windows of 800 to 2,500 m (1,500 m aimed for), volume-aware. The weirs stay where they are (each
+weir is a seam) and the pool levels do not change; with no weirs, the design's water level is used.
+Seams sit on straights where the line hugs the river; in each window an exact lattice
 search (64 headings, 12 radii from R_min to 8 R_min, arcs of about 80 m, one vessel length of
 straight between opposite curves) finds the cheapest line from the line's exact pose at one seam to
 its exact pose at the other, and prices every move with the volumes stage's own cross-section: its
@@ -454,18 +470,28 @@ then slides both the found line and the starting stretch. A window takes the fou
 the volumes stage's measure says it is at least 1 % cheaper; otherwise it keeps the starting line,
 unchanged, and says why. A second pass searches over the first pass's seams. The line holds R_min,
 joins without a gap or a kink, never crosses itself and is never dearer than the line it started
-from. The weir cascade is not run: the pools and weirs of an earlier pool-lattice run are kept (its
-weirs become seams), else the design's water level is used. It is off by default; a design that does
-not choose it is unchanged.
+from. It never changes the optimise stage.
+
+It is off by default; a design that does not switch it on is unchanged. `owd refine` runs it and
+switches it on: from then on the volumes measure the refined line. `owd refine --off` switches it
+off: the volumes measure the optimise stage's line again, and the refined line is kept, so switching
+it on again does not run it if nothing changed. `owd run` runs it after the optimise stage when it is
+on and out of date.
 
 ```
-owd optimise design.owd.json --method windows                  # windows of 1,500 m
-owd optimise design.owd.json --method windows --window-length 2000 --threads 8
+owd optimise design.owd.json                                   # the weirs, pools and line first
+owd refine design.owd.json                                     # windows of 1,500 m
+owd refine design.owd.json --window-length 2000 --threads 8
+owd refine design.owd.json --off                               # the volumes read the optimise line
 ```
 
-`owd optimise` prints one row per window (its stretch, its cost before and after, adopted or why
-not); the app's Optimise panel has the method, the window length and the same table. The settings
-are under `windows` in the optimise settings; see [docs/window-optimiser.md](docs/window-optimiser.md).
+`owd refine` prints one row per window (its stretch, its cost before and after, adopted or why
+not). In the app it is step 4b, Refine the line, between Weirs and pools and Quantities: the switch
+is in the step's row, its settings window holds the window length, the least gain to keep a change
+and the polish settings, and the Windows tab of the results lists the same rows. The window method
+of the optimise stage is gone: `owd optimise --method windows` is refused with the way to `owd
+refine`, and a design file made with it opens with the refine stage switched on. The settings are
+under `stages.refine.settings`; see [docs/window-optimiser.md](docs/window-optimiser.md).
 
 The search cost is a search objective. Re-measure the winner with `volumes.sections` before
 you quote a quantity. The lattice is coarse by design; a finer one (`pitch_m`, `n_heading`,

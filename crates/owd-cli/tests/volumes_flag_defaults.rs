@@ -10,6 +10,8 @@ use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
 
+mod common;
+
 /// The flags of `owd volumes` that set a number, with the setting each one sets.
 const FLAGS: [(&str, &str); 2] = [("--station", "station_m"), ("--maxw", "maxw_m")];
 
@@ -72,7 +74,7 @@ fn the_help_of_owd_volumes_shows_the_default_the_stage_uses() {
     // The settings the volumes stage wrote into the example, with nothing set by the user.
     let example =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/web/river-example.owd");
-    let doc: Value = serde_json::from_str(&std::fs::read_to_string(example).unwrap()).unwrap();
+    let doc: Value = common::read_view(example);
     let defaults = &doc["stages"]["volumes"]["settings"];
 
     let out = Command::new(env!("CARGO_BIN_EXE_owd"))

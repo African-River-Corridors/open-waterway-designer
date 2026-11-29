@@ -278,10 +278,16 @@ pub fn design_lines_of(doc: &Value) -> Vec<Value> {
         .collect()
 }
 
-/// The design line the later stages read, typed. See [`design_lines_of`].
+/// The design line the later stages read, typed. See [`design_lines_of`]. The refine stage's line
+/// while it is switched on (spec 0034), else the optimise stage's, else the alignment's.
 pub fn final_line_of(doc: &Value) -> Option<DesignLine> {
+    let windows = &doc["stages"][super::refine::STAGE]["results"]["design_line"];
     let refined = &doc["stages"]["optimise"]["results"]["design_line"];
-    let line = if refined.is_object() {
+    let line = if doc["stages"][super::refine::STAGE]["settings"]["enabled"] == true
+        && windows.is_object()
+    {
+        windows
+    } else if refined.is_object() {
         refined
     } else {
         &doc["stages"]["alignment"]["results"]
@@ -300,11 +306,15 @@ pub fn alignment_line_of(doc: &Value) -> Option<DesignLine> {
 }
 
 impl super::session::Session {
-    /// The design line the later stages read: the pool lattice's refined line while the optimise
-    /// stage is fresh, else the alignment's own (QA on PR 558: a stale lattice line is never read).
-    /// `None` before the alignment has run.
+    /// The design line the later stages read: the refine stage's line while it is switched on and
+    /// fresh (spec 0034), else the pool lattice's refined line while the optimise stage is fresh,
+    /// else the alignment's own (QA on PR 558: a stale lattice line is never read). `None` before
+    /// the alignment has run.
     pub fn final_line(&self) -> Option<DesignLine> {
         use super::session::{Stage, StageStatus};
+        if let Some(l) = self.refined_line() {
+            return Some(l);
+        }
         let refined = &self.doc["stages"]["optimise"]["results"]["design_line"];
         if refined.is_object() && self.stage_status(Stage::Optimise) == StageStatus::Fresh {
             return serde_json::from_value(refined.clone()).ok();

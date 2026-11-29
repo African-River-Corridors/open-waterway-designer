@@ -1,7 +1,8 @@
 # Spec 0022: Step settings windows
 
 Status: **agreed with the maintainer, 2026-11-27** (design round 1, question 4: "a separate
-settings window per step"; round 2, question 3). Web app. Goes with spec 0021 (the steps panel).
+settings window per step"; round 2, question 3). Web app. Goes with spec 0021 (the steps panel). Spec 0034 (Refine the line) adds the 4b window and takes
+Method and window length out of step 4's.
 
 ## Problem
 
@@ -22,7 +23,8 @@ settings differ from the defaults.
 - A setting not at its default shows a **dot** beside its label. The step's gear shows a dot too
   when any of its settings is not at its default.
 - **Reset to defaults** at the bottom sets every setting of the step back to its default (still
-  held until Apply).
+  held until Apply). It never changes a method choice (for example the design line method): it
+  resets the settings of the method in use only (spec 0034).
 - A value that is refused (for example a negative cost) is marked on its field with the reason,
   and Apply is greyed until it is fixed.
 - One settings window open at a time.
@@ -35,7 +37,8 @@ settings differ from the defaults.
 | The active option (spec 0028) | The run's objective, limits and target level: a gear beside the option picker |
 | 2 Vessel and channel | Rule Sets and their inputs, vessel, draught, custom vessel fields |
 | 3 Design line | Rolling circle: keep to the water. River-following: seed tolerance |
-| 4 Weirs and pools | Method; window length; cost per metre of line; cost per m² of land; keep inside the corridor; seams on straights; free the line at seams and weirs; seam search window; straight between opposite curves; straight through a weir site; cost per hectare flooded; cost per building flooded; most a pool may stand above bank-full |
+| 4 Weirs and pools | Cost per metre of line; cost per m² of land; keep inside the corridor; seams on straights; free the line at seams and weirs; seam search window; straight between opposite curves; straight through a weir site; cost per hectare flooded; cost per building flooded; most a pool may stand above bank-full |
+| 4b Refine the line (spec 0034) | Window length; the least gain to keep a window's change (1 %); the polish settings. Its Reset to defaults leaves the step's on/off switch as it is |
 | 5 Quantities | (none yet: no gear) |
 
 The forcing of each river-following cut-through stays with its row in the results panel

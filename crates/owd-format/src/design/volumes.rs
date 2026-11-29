@@ -308,6 +308,14 @@ impl Session {
                 });
             }
         }
+        // Switched on, the refine stage's line is the one measured (spec 0034): never a stale one.
+        if self.refine_enabled() && self.refine_status() != StageStatus::Fresh {
+            return Err(DesignError::Input(
+                "the refine stage is switched on and not up to date: run `owd refine` first (or \
+                 `owd run`), or switch it off with `owd refine --off`"
+                    .into(),
+            ));
+        }
         let Some(dem_path) = self.dem_path().map(str::to_string) else {
             return Err(DesignError::Input(
                 "the volumes stage needs a DEM: import one first (`owd import --dem FILE`)".into(),
@@ -340,25 +348,32 @@ impl Session {
             ),
             None => None,
         };
-        let v = self.option_sections_weighted(
+        let (v, every) = self.option_walks(
             &plan,
             &o,
             terrain,
             weight.as_ref().map(|w| w as TerrainSampler),
+            true,
         )?;
+        let every = every.ok_or_else(|| {
+            DesignError::Input("the volumes walk did not run at every place".into())
+        })?;
         let screening = self.screening_value(&o, &v, &plan.river, &plan.centre)?;
         let mut row = json!({
             "id": id,
             "name": o["name"],
-            "dredge_m3": v.dredge_m3(),
-            "excav_m3": v.excav_m3(),
-            "total_m3": v.total_m3(),
+            // The volumes are the mean of the walks at every place of the stations, not one walk's.
+            "dredge_m3": every.dredge_m3(),
+            "excav_m3": every.excav_m3(),
+            "total_m3": every.total_m3(),
             // The three kinds of cut (ticket C23); they add up to the total.
-            "in_river_m3": v.in_river_m3(),
-            "widening_m3": v.widening_m3(),
-            "cut_through_m3": v.cut_through_m3(),
+            "in_river_m3": every.in_river_m3(),
+            "widening_m3": every.widening_m3(),
+            "cut_through_m3": every.cut_through_m3(),
             "max_face_h_m": v.max_face_h_m(),
             "stations": v.stations.len(),
+            // How much where the stations fall moves the total: see `volumes_stage::Sampling`.
+            "sampling": super::volumes_stage::sampling(&every),
             // The design sanity check of the cut: stations far above their neighbours, and
             // stations whose cut is huge against the channel's own section.
             "sanity": {
@@ -408,8 +423,9 @@ impl Session {
         let water = next.design_water().ok_or_else(|| {
             DesignError::Input("the water stage did not store the water level".into())
         })?;
-        next.doc["stages"]["volumes"]["results"]["sections"] =
-            json!(super::volumes_stage::summarise(&v, &water, &profile_at));
+        next.doc["stages"]["volumes"]["results"]["sections"] = json!(
+            super::volumes_stage::summarise(&v, &every, &water, &profile_at)
+        );
         *self = next;
         Ok(())
     }
@@ -635,8 +651,7 @@ impl Session {
         }
     }
 
-    /// [`Session::option_sections`] with the cut-rate multiplier at points (ticket 13), for the
-    /// volumes stage's own walk.
+    /// [`Session::option_sections`] with the cut-rate multiplier at points (ticket 13).
     pub(super) fn option_sections_weighted(
         &self,
         plan: &SectionPlan,
@@ -644,6 +659,26 @@ impl Session {
         terrain: TerrainSampler,
         weight: Option<TerrainSampler>,
     ) -> Result<owd_core::volumes::sections::SectionVolumes, DesignError> {
+        Ok(self.option_walks(plan, o, terrain, weight, false)?.0)
+    }
+
+    /// The station walk of one option and, with `every_place`, the walks at every place of its
+    /// stations that the volumes stage takes its totals from (`volumes_stage::every_place`).
+    #[allow(clippy::type_complexity)]
+    fn option_walks(
+        &self,
+        plan: &SectionPlan,
+        o: &Value,
+        terrain: TerrainSampler,
+        weight: Option<TerrainSampler>,
+        every_place: bool,
+    ) -> Result<
+        (
+            owd_core::volumes::sections::SectionVolumes,
+            Option<owd_core::volumes::sections::EveryPlace>,
+        ),
+        DesignError,
+    > {
         let id = o["id"].as_str().unwrap_or("?");
         let line: Vec<Pt> = all_positions(&o["line"]);
         // Where the document has a bed model, it is the bed inside the water; the DEM is the rest.
@@ -677,7 +712,14 @@ impl Session {
         let mut settings = plan.typed.clone();
         settings.cut_model = plan.model.clone();
         settings.half_width_m = plan.fixed_hb;
-        super::volumes_stage::walk(
+        let refused = |e: crate::types::StageError| {
+            if e.code == "VOLUMES_WALK" {
+                DesignError::Input(format!("option `{id}`: {}", e.message))
+            } else {
+                super::rule_sets::stage_error(e)
+            }
+        };
+        let v = super::volumes_stage::walk(
             &line,
             &plan.shape,
             &plan.river,
@@ -686,12 +728,23 @@ impl Session {
             terrain,
             weight,
         )
-        .map_err(|e| {
-            if e.code == "VOLUMES_WALK" {
-                DesignError::Input(format!("option `{id}`: {}", e.message))
-            } else {
-                super::rule_sets::stage_error(e)
-            }
-        })
+        .map_err(refused)?;
+        let every = if every_place {
+            Some(
+                super::volumes_stage::every_place(
+                    &line,
+                    &plan.shape,
+                    &plan.river,
+                    wl,
+                    &settings,
+                    terrain,
+                    weight,
+                )
+                .map_err(refused)?,
+            )
+        } else {
+            None
+        };
+        Ok((v, every))
     }
 }

@@ -10,6 +10,8 @@ use owd_format::design::{AlignMethod, Session, Stage};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+mod common;
+
 /// `step_m`, misspelt: a rolling-circle setting.
 const WRONG_STEP: &str = "stepp_m";
 /// `corridor_sweep_m`, misspelt: a re-route setting.
@@ -80,10 +82,10 @@ fn a_setting_of_one_method_is_not_a_setting_of_the_other() {
 
 #[test]
 fn a_setting_the_document_holds_and_the_stage_does_not_know_is_refused_by_name() {
-    let mut doc: Value = serde_json::from_str(&example()).unwrap();
+    let mut doc: Value = common::view_of(&example());
     doc["stages"]["alignment"]["settings"]["rolling_circle"][WRONG_STEP] = json!(20.0);
     // The door may refuse the document, or the stage may refuse to run. Either names the setting.
-    let said = match Session::open(&doc.to_string()) {
+    let said = match Session::open(&common::one_option_text(&doc)) {
         Err(e) => e.to_string(),
         Ok(mut s) => match s.run_stage(Stage::Alignment) {
             Err(e) => e.to_string(),

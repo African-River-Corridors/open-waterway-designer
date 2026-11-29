@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod common;
+
 type Pt = [f64; 2];
 
 const UTM30: &str = r#""crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
@@ -67,7 +69,7 @@ fn err(o: &Output) -> String {
 }
 
 fn read(path: &Path) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    common::read_view(path)
 }
 
 fn stored(d: &Value) -> &Value {
@@ -107,7 +109,7 @@ fn the_flag_sets_and_stores_the_setting_and_run_keeps_it() {
     // `owd run` after a change of sizing reruns the alignment with the stored setting.
     let mut d = read(&path);
     d["stages"]["sizing"]["settings"]["draught_m"] = json!(2.4);
-    std::fs::write(&path, d.to_string()).unwrap();
+    common::write_view(&path, &d);
     let p = path.to_string_lossy();
     let o = owd(&["run", &p]);
     assert!(code(&o) == 0 || code(&o) == 1, "{}", err(&o));

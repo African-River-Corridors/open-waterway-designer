@@ -19,5 +19,16 @@
     "bank-0": ["--max-above-bank", "0"],
     "free-seams": ["--free-seams"],
     "free-seams-0": ["--free-seams", "--weir-straight", "0"]
+  },
+  "methods": {
+    "about": "Section 8: each run starts from the setup's design and runs its own commands in order. new-methods: the river-following line, then the optimise stage on it (no weir sites, so no weirs), then the window optimiser (the refine stage, spec 0034) on the optimise stage's line, then volumes. --threads 3 only shares the machine: the work caps bound each window, so the answer is the same on any number of threads.",
+    "runs": {
+      "new-methods": [
+        ["align", "{doc}", "--method", "river-following"],
+        ["optimise", "{doc}"],
+        ["refine", "{doc}", "--threads", "3"],
+        ["volumes", "{doc}"]
+      ]
+    }
   }
 }

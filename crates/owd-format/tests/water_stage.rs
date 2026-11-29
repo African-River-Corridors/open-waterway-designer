@@ -18,6 +18,8 @@ use owd_format::types::Chainage;
 use serde_json::{Value, json};
 use std::path::Path;
 
+mod common;
+
 fn fixtures() -> Vec<(String, Value)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/water");
     let mut out: Vec<(String, Value)> = std::fs::read_dir(&dir)
@@ -207,11 +209,12 @@ fn the_volumes_stage_stores_the_water_and_it_is_the_water_it_reads() {
     let w = s.design_water().expect("the stored water");
     assert!(w.points.iter().all(|p| p.source == WaterSource::Given));
     // The pool table's steps at 1000 m and 2000 m are in the answer (the line runs on the
-    // centreline, so its chainage is the river's).
+    // centreline, so its chainage is the river's). A step is two points at one chainage with two
+    // levels: where the table ends, the level is held flat beyond it, two points at one level.
     let steps: Vec<f64> = w
         .points
         .windows(2)
-        .filter(|p| p[0].chainage == p[1].chainage)
+        .filter(|p| p[0].chainage == p[1].chainage && p[0].level_m != p[1].level_m)
         .map(|p| p[0].chainage.0)
         .collect();
     assert_eq!(steps.len(), 2, "{steps:?}");
@@ -257,7 +260,7 @@ fn the_optimise_stage_s_pools_are_read_as_pools() {
     // Stale (the volumes would refuse to run on it), but its pools are the water it stores, as the
     // volumes walk reads them.
     doc["stages"]["optimise"]["depends_on"] = json!("0".repeat(64));
-    s = Session::open(&doc.to_string()).unwrap();
+    s = Session::open(&common::one_option_text(&doc)).unwrap();
     let input = s.water_input().expect("the water input");
     assert_eq!(input.pools.len(), 2);
     assert_eq!(input.pools[1].from.0, 1500.0);
@@ -393,18 +396,18 @@ fn the_stored_water_goes_stale_on_the_line_the_pools_and_the_step() {
     {
         p[1] = json!(p[1].as_f64().unwrap() + 5.0);
     }
-    let t = Session::open(&doc.to_string()).unwrap();
+    let t = Session::open(&common::one_option_text(&doc)).unwrap();
     assert_eq!(t.water_status(), StageStatus::Stale, "design line");
 
     let mut doc = s.document().clone();
     doc["stages"]["optimise"] = json!({"settings": {}, "results": {"profile": [[0.0, 9.0], [3000.0, 9.0]]},
         "depends_on": "0".repeat(64), "engine_version": doc["engine_version"]});
-    let t = Session::open(&doc.to_string()).unwrap();
+    let t = Session::open(&common::one_option_text(&doc)).unwrap();
     assert_eq!(t.water_status(), StageStatus::Stale, "pools");
 
     let mut doc = s.document().clone();
     doc["stages"]["volumes"]["settings"] = json!({"station_m": 10.0});
-    let t = Session::open(&doc.to_string()).unwrap();
+    let t = Session::open(&common::one_option_text(&doc)).unwrap();
     assert_eq!(t.water_status(), StageStatus::Stale, "step");
 }
 

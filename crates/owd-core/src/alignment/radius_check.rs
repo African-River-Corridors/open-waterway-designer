@@ -89,6 +89,25 @@ pub fn min_radius_on_chord(line: &[Pt], chord_m: f64) -> Result<f64, PyError> {
 /// point of every failing three-point reading, forward and backward, on the same resampling the
 /// check uses (so a line fails the check exactly when this is not empty, NaN aside).
 pub fn radius_failures(line: &[Pt], chord_m: f64, r_min: f64) -> Vec<Pt> {
+    radius_failure_readings(line, chord_m, r_min)
+        .into_iter()
+        .map(|f| f.at)
+        .collect()
+}
+
+/// One failing reading of [`radius_failures`]: where, the radius read, and whether it was read
+/// forward (samples every `chord / 2k` from the start) or backward (from the end).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RadiusFailure {
+    pub at: Pt,
+    pub radius_m: f64,
+    pub forward: bool,
+}
+
+/// [`radius_failures`] with each reading's radius and direction. A change of length in one place
+/// moves every forward sample after it and every backward sample before it, so on a coarse line a
+/// place far from the change can read differently.
+pub fn radius_failure_readings(line: &[Pt], chord_m: f64, r_min: f64) -> Vec<RadiusFailure> {
     if !(chord_m.is_finite() && chord_m > 0.0) {
         return Vec::new();
     }
@@ -97,14 +116,21 @@ pub fn radius_failures(line: &[Pt], chord_m: f64, r_min: f64) -> Vec<Pt> {
     let h = half / k as f64;
     let mut out = Vec::new();
     let reversed: Vec<Pt> = line.iter().rev().copied().collect();
-    for pts in [resample_exact(line, h), resample_exact(&reversed, h)] {
+    for (pts, forward) in [
+        (resample_exact(line, h), true),
+        (resample_exact(&reversed, h), false),
+    ] {
         if pts.len() < 2 * k + 1 {
             continue;
         }
         for i in 0..pts.len() - 2 * k {
             let r = three_point_min(&pts[i..=i + 2 * k], k);
             if r.is_finite() && !radius_ok(r, r_min) {
-                out.push(pts[i + k]);
+                out.push(RadiusFailure {
+                    at: pts[i + k],
+                    radius_m: r,
+                    forward,
+                });
             }
         }
     }

@@ -28,14 +28,14 @@ export class Host {
   private next = 1;
   private dead: string | null = null;
   private waiting = new Map<number, { ok: (v: unknown) => void; fail: (e: unknown) => void }>();
-  private onProgress: (n: number) => void;
+  private onProgress: (p: any) => void;
   private onReach: (p: any) => void;
-  constructor(makeWorker: () => WorkerLike, onProgress: (n: number) => void, onReach: (p: any) => void) {
+  constructor(makeWorker: () => WorkerLike, onProgress: (p: any) => void, onReach: (p: any) => void) {
     this.onProgress = onProgress;
     this.onReach = onReach;
     this.worker = makeWorker();
     this.worker.onmessage = (e) => {
-      if ("progress" in e.data) return this.onProgress(e.data.progress as number);
+      if ("progress" in e.data) return this.onProgress(e.data.progress);
       if ("reach" in e.data) return this.onReach(e.data.reach);
       if (e.data.fatal) return this.stop(`${STOPPED}: ${e.data.error}`);
       const w = this.waiting.get(e.data.id);

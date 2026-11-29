@@ -1,10 +1,12 @@
-"""Release guard: fail if a tracked file holds an embargoed term or a machine-local path.
+"""Release guard: fail if a tracked file holds an embargoed term, a machine-local path or an
+internal tracker id.
 
     python3 tools/release_guard.py              # every file `git ls-files` lists
     python3 tools/release_guard.py --history    # every line added in `git log -p --all`,
                                                 # plus commit authors and messages
 
-Scans case-insensitively for the terms in TERMS. Prints one `where:line:term` per hit and exits 1
+Scans case-insensitively for the terms in TERMS, and in tree mode also for the case-sensitive
+patterns in TREE_TERMS. Prints one `where:line:term` per hit and exits 1
 if any hit is not allowlisted. In history mode `where` is `<commit12>:<path>`, with
 `<commit12>:(commit)` for the author, committer and message. Standard library only.
 
@@ -13,7 +15,7 @@ Allowlist: `.release-guard-allow` at the repo root, one entry per line:
     <path-glob>  <term>  # reason
 
 `<path-glob>` is matched with fnmatch against the repo-relative path. `<term>` is one of TERMS
-(case-insensitive), or `*` for every term. Blank lines and lines starting with `#` are ignored.
+or TREE_TERMS (case-insensitive), or `*` for every term. Blank lines and lines starting with `#` are ignored.
 The guard does not scan itself or the allowlist file. In history mode a glob may also name one
 commit, as `<commit12>:<path>`, to excuse a hit already in published history without excusing the
 same text in the tree.
@@ -41,6 +43,19 @@ TERMS = {
     "ghana gas": re.compile(r"ghana gas", re.IGNORECASE),
     "/Users/": re.compile(r"/users/", re.IGNORECASE),
 }
+# term -> pattern, checked in tree mode only. An internal tracker id is an upper-case prefix (T, DL,
+# PJ, LANE or REV), a hyphen and exactly six digits, as in "T-" and six digits. The pattern is case-
+# sensitive and exact so that other text never matches: no letter, digit, `_` or `-` may stand just
+# before the prefix (so "ST-", "abc-T-" and the tail of a longer code do not match), and no digit
+# may follow the six (so a longer number, such as a grid reference, does not match). Hashes do not
+# match: hex digits hold no "T", "L", "J" or "V", and the usual hex form is lower case. History mode
+# does not check it, because published history may hold such ids and cannot be rewritten.
+TREE_TERMS = {
+    "tracker id": re.compile(r"(?<![A-Za-z0-9_-])(?:T|DL|PJ|LANE|REV)-[0-9]{6}(?![0-9])"),
+}
+TREE_HELP = {
+    "tracker id": "an internal tracker id: say in plain words what the change does instead",
+}
 ALLOW_FILE = ".release-guard-allow"
 SELF = "tools/release_guard.py"
 
@@ -58,7 +73,7 @@ def load_allow(root: Path) -> list[tuple[str, str]]:
         if len(parts) < 2:
             sys.exit(f"{ALLOW_FILE}:{n}: need '<path-glob>  <term>  # reason'")
         glob, term = parts[0], " ".join(parts[1:]).lower()
-        if term != "*" and term not in {t.lower() for t in TERMS}:
+        if term != "*" and term not in {t.lower() for t in {**TERMS, **TREE_TERMS}}:
             sys.exit(f"{ALLOW_FILE}:{n}: unknown term {term!r}")
         entries.append((glob, term))
     return entries
@@ -85,7 +100,7 @@ def scan(root: Path) -> tuple[list[str], list[str]]:
             continue                                   # binary
         text = data.decode("utf-8", errors="replace")
         for n, line in enumerate(text.splitlines(), 1):
-            for term, pat in TERMS.items():
+            for term, pat in {**TERMS, **TREE_TERMS}.items():
                 if pat.search(line):
                     (ok if allowed(rel, term, allow) else hits).append(f"{rel}:{n}:{term}")
     return hits, ok
@@ -141,6 +156,9 @@ def main() -> int:
     hits, ok = scan_history(root) if history else scan(root)
     for h in hits:
         print(h)
+    for term, why in TREE_HELP.items():
+        if any(h.endswith(f":{term}") for h in hits):
+            print(f"{term}: {why}", file=sys.stderr)
     mode = "history" if history else "tree"
     print(f"release guard ({mode}): {len(hits)} hit(s), {len(ok)} allowlisted", file=sys.stderr)
     return 1 if hits else 0

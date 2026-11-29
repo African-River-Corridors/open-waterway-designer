@@ -14,6 +14,8 @@ use owd_format::design::export::SCREENING_LABEL;
 use owd_format::design::{AlignMethod, Role, Session, Stage};
 use serde_json::{Value, json};
 
+mod common;
+
 const UTM30: &str = r#","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 const X0: f64 = 500_000.0;
 const Y0: f64 = 600_000.0;
@@ -36,10 +38,10 @@ fn design(line: &[Pt]) -> Session {
     s.align(AlignMethod::RollingCircle, &Value::Null, None)
         .unwrap();
     // A synthetic design line: the test puts its own line in the place of the design line's.
-    let mut doc: Value = serde_json::from_str(&s.to_text()).unwrap();
+    let mut doc: Value = common::view_of(&s.to_text());
     doc["stages"]["alignment"]["results"]["line"] =
         json!({"type": "LineString", "coordinates": line});
-    Session::open(&doc.to_string()).unwrap()
+    Session::open(&common::one_option_text(&doc)).unwrap()
 }
 
 fn sizing(s: &Session, key: &str) -> f64 {

@@ -152,6 +152,8 @@ pub struct ChannelGeometry {
     /// Where the cut slopes meet the existing ground. `None` with no ground read or no stored
     /// stations. A side with no cut at a station is on the design line there.
     pub daylight: Option<Edges>,
+    /// The design vessel along the line (spec 0024). `None` while the sizing is not fresh.
+    pub vessel: Option<super::vessel_path::VesselPath>,
 }
 
 /// What a point of the cut reads out.
@@ -423,6 +425,7 @@ impl Session {
             bed: edges(&on_dem, &|s| (-s.half_width_m, s.half_width_m))?,
             water_surface: edges(&on_dem, &|s| (-s.water_edge_m(ws), s.water_edge_m(ws)))?,
             daylight,
+            vessel: self.vessel_path(channel).ok(),
         })
     }
 
@@ -463,7 +466,7 @@ impl Session {
         .map(Some)
     }
 
-    fn project_utm(&self) -> Result<Utm, DesignError> {
+    pub(super) fn project_utm(&self) -> Result<Utm, DesignError> {
         self.doc["project"]["crs"]["epsg"]
             .as_u64()
             .and_then(|c| Crs::from_epsg(c as u32).ok())

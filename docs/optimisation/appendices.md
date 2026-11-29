@@ -27,7 +27,8 @@ Everything of the worked example is in `docs/optimisation/example/`.
 
 ### Run it all
 
-Build the tool from this repository, then run the script. It takes about two minutes.
+Build the tool from this repository, then run the script. It takes about five minutes of processor
+time.
 
 ```bash
 cargo build --release -p owd-cli
@@ -86,6 +87,31 @@ owd optimise land.owd --lifts 0.5,1,1.5,2 --sites 1000,2000,3000,4000,5000,6000 
 owd volumes land.owd
 ```
 
+**The run of section 8** (`new-methods`). It starts from a fresh copy of `example.owd`, as the
+others do, and runs four commands of its own:
+
+```bash
+cp example.owd new-methods.owd
+owd align new-methods.owd --method river-following
+owd optimise new-methods.owd
+owd refine new-methods.owd --threads 3
+owd volumes new-methods.owd
+```
+
+The river-following line replaces the rolling circle as the alignment's line. The optimise stage
+builds its line from it, and the window optimiser, the refine stage, takes the optimise stage's line
+as its starting line. The example gives the optimise stage no weir sites, so it chooses no weirs.
+The window optimiser takes two to three minutes on three threads.
+
+The starting line's volumes (section 8.4) are read from a copy of the run's design with the refine
+stage switched off, so the volumes stage measures the optimise stage's line:
+
+```bash
+cp new-methods.owd new-methods-start.owd
+owd refine new-methods-start.owd --off
+owd volumes new-methods-start.owd
+```
+
 ### Where a number is in a design file
 
 A design file (`.owd`) is JSON. The numbers of this document are read from these places:
@@ -99,9 +125,14 @@ A design file (`.owd`) is JSON. The numbers of this document are read from these
 | Design line and its checks | `stages.optimise.results.design_line.line`, `.checks` |
 | Each pool's search: cost, baseline cost, used or not, why not | `stages.optimise.results.design_line.details.pools` |
 | Joins, seams and weir sites | `stages.optimise.results.design_line.details.joins`, `.seams`, `.weirs` |
+| Where each lock and weir stand (spec 0050) | `stages.optimise.results.lineup.weirs`: `lock.line_m` on the design line, `weir.river_m` on the river |
 | Volumes | `stages.volumes.results` |
+| How far the place of the stations moves the totals | `stages.volumes.results.sampling`: `walks` (25), `slice_m` (the length each section stands for), `band_m3` (the band of the totals), `one_walk_min_m3` and `one_walk_max_m3` (what one walk alone reads) |
+| The river-following line's record: settings used, lengths from the sizing, seed, cut-throughs, forced stretches, shift, checks | `stages.alignment.results.river_following` (`.settings`, `.derived`, `.seed`, `.cut_throughs`, `.forced`, `.shift`, `.checks`) |
+| The permitted stretches | `stages.alignment.results.details.permitted_stretches` |
+| The window optimiser: seams, each window, totals | `stages.refine.results.design_line.details` (`.seams`, `.windows`, `.totals`) |
 | Stations and their areas | `stages.volumes.results.sections.stations`: one record a station, with `chainage_m`, `half_width_m`, `water_level_m`, `invert_m` (the bed level), `dredge_area_m2`, `excav_area_m2` (dry cut) |
-| The section of a station | `profile` in the station's record: `offsets_m`, `terrain_m`, `wet` (in the river polygon) and `cut_face_m` (rounded to 1 cm). Kept only for the station nearest each 500 m of line and at a few tight bends: 21 of the 268 stations of the base run. |
+| The section of a station | `profile` in the station's record: `offsets_m`, `terrain_m`, `wet` (in the river polygon) and `cut_face_m` (rounded to 1 cm). Kept only for the station nearest each 500 m of line and at a few tight bends: 20<!--=station.by_hand.stations_checked--> of the 268<!--=base.volumes.stations--> stations of the base run. |
 
 `numbers.json` gives the exact place of each number as a JSON pointer.
 
@@ -129,9 +160,9 @@ A test holds the names and defaults of this table to the engine's.
 <!-- settings:optimise -->
 | Setting | Flag | Unit | Default | What it does |
 |---|---|---|---|---|
-| `site_step_m` | none | m | `500` | With no list of sites: a candidate weir site every this many metres of baseline. |
-| `candidate_sites_m` | `--sites` | m | `null` | The candidate weir sites, as chainages along the baseline. `null`: one every `site_step_m`. |
+| `candidate_sites_m` | `--sites` | m | `null` | Candidate weir sites, as chainages along the baseline. `null`: the engineer's weir sites (`owd import --weir-sites`); with none, no weir search and no weirs. |
 | `lifts_m` | `--lifts` | m | `[0.5, 1]` | The lifts a weir may have. |
+| `max_lift_m` | none | m | `10` | The largest lift a weir may have. A lift on the menu above it is refused before the search. |
 | `terminal_min_level_m` | none | m | `0.5` | The top pool must be at or above this level. The level cap is this plus the largest lift. |
 | `min_spacing_m` | none | m | `0` | The least distance between two weirs. |
 | `base_level_m` | `--base-level` | m | `null` | The water level below the first weir. `null`: the design's water level at the start of the line. |
@@ -170,9 +201,11 @@ A test holds the names and defaults of this table to the engine's.
 | `seam_heading_tol_deg` | `--seam-heading-tol` | degrees | `30` | How far the line's heading at a gate may be from the baseline's. |
 | `weir_straight_m` | `--weir-straight` | m | `null` | The straight through a weir site with `free_seams`. `null`: two lengths of the sized vessel. |
 | `min_straight_m` | `--min-straight` | m | `0` | The least straight between a left curve and a right curve. 0: one straight of twice the pitch. |
+| `lock_straight_m` | none | m | `null` | The straight a lock needs (spec 0050). `null`: `weir_straight_m`, else two lengths of the sized vessel. |
+| `lock_search_m` | none | m | `500` | How far from its site a lock is searched for along the design line. |
+| `straight_tol_m` | none | m | `1` | The most a lock's straight may leave its chord. |
 | `cell_m` | none | m | `2` | The cell of the grid the pool search reads the ground on. |
 | `check_chord_m` | none | m | `null` | The chord of the $R_{\min}$ check. `null`: a third of $R_{\min}$. |
-| `method` | `--method` | name | `"lattice"` | `lattice`: the weir cascade, then the pool lattice (this document). `windows`: the window optimiser, with its own settings under `windows` (see `docs/window-optimiser.md`). |
 <!-- /settings -->
 
 ### Settings of the volumes stage
@@ -186,6 +219,100 @@ A test holds the names and defaults of this table to the engine's.
 | `dx_m` | none | m | `1` | The spacing $\Delta x$ of the samples across a section. |
 | `wet_slope` | none | horizontal per vertical | `3` | The under-water slope $m$. |
 | `half_width_m` | none | m | `null` | The bottom half-width $b$. `null`: half the sized bottom width, widened in bends. |
+<!-- /settings -->
+
+### Settings of the river-following line
+
+Give these under `stages.alignment.settings.river_following` in the design file, or in OWD's web
+app (the seed tolerance and the Force column). Three have a flag on `owd align`. A setting left
+`null` is worked out from the sizing when the line is built, and the line records the value it used
+under `river_following.derived`. A name the method does not know is refused.
+
+A test holds the names and defaults of this table to the engine's.
+
+<!-- settings:river_following -->
+| Setting | Flag | Unit | Default | What it does |
+|---|---|---|---|---|
+| `seed_clip_ratio` | none | × $R_{\min}$ | `1.0333` | The seed's least radius. |
+| `cut_radius_ratio` | none | × $R_{\min}$ | `1.0556` | The radius of a cut-through's arcs. |
+| `shift_limit_ratio` | none | × $R_{\min}$ | `1.0694` | The least radius of the shifted line. |
+| `min_straight_m` | none | m | `null` | The straight between two opposite arcs when either is tighter than $2R_{\min}$. `null`: the vessel's length. |
+| `seed_tolerance_m` | `--seed-tolerance` | m | `null` | The largest gap of the seed from the centreline outside the bends tighter than $R_{\min}$. `null`: 5 m, or $B/8$ when more. |
+| `seed_presmooth_m` | none | m | `null` | The moving average of the centreline before the seed is fitted. `null`: $R_{\min}/6$. |
+| `seed_aim` | none | name | `"centreline"` | `centreline`, or `in_water`: at a tight bend, the arc that keeps most of the line in the water. |
+| `cut_min_save_m` | none | m | `null` | A cut-through saves at least this length. `null`: twice the vessel's length. |
+| `cut_min_ratio` | none | ratio | `1.3` | The river a cut-through replaces is at least this many times the cut's length. |
+| `cut_max_arc_turn_deg` | none | degrees | `100` | Each arc of a cut-through turns at most this. |
+| `cut_min_gain` | none | share | `0.05` | A cut-through is taken only when at least this share cheaper than staying. |
+| `face_max_m` | none | m | `30` | A cut-through whose tallest face is over this, and over staying's, is refused. |
+| `cut_force` | `--force-cut` | ids | `{}` | Cut-throughs forced on (`true`) or off (`false`) by id. Wins over the rule. |
+| `in_river_margin_m` | none | m | `-3` | The river polygon grown (+) or shrunk (−) for the in-river tests. |
+| `cut_through_room_m` | none | m | `null` | The room either side of an accepted cut-through, for the shift and the window optimiser. `null`: two bottom widths. |
+| `shift` | `--shift` | yes or no | `true` | Run the sideways shift. |
+| `shift_reach_m` | none | m | `null` | The largest offset. `null`: the larger of 150 m and $R_{\min}/2$. |
+| `shift_station_m` | none | m | `null` | The station spacing $h$. `null`: $R_{\min}/6$, from 20 to 50 m. |
+| `shift_offset_step_m` | none | m | `null` | The offset step $\delta$. `null`: $h^2/(6R_{\min})$, rounded down to 0.25 m, at least 0.25 m. |
+| `shift_max_slope` | none | ratio | `0.3` | The steepest sideways slope $d'$. |
+| `shift_refine` | none | yes or no | `true` | Refine the offsets after the dynamic programme. |
+| `same_curves` | none | yes or no | `true` | Keep the line's curves and straights in the shift. |
+| `widening_levels` | none | count | `4` | The bottom widths (straight, $4R_{\min}$, $2R_{\min}$, $R_{\min}$) the shift's cost tables are built at, to price bend widening. |
+| `turn_weight` | none | per m | `0` | A price on turning in the shift, per metre of line per unit of $R_{\min} \lvert k \rvert$. 0 is off. |
+| `check_chord_m` | none | m | `null` | The chord of the $R_{\min}$ check. `null`: a third of $R_{\min}$. |
+<!-- /settings -->
+
+### Settings of the window optimiser
+
+The window optimiser is the refine stage (spec 0034), after the optimise stage: `owd refine`. Give
+these under the option's `stages.refine.settings` in the design file, beside the switch `enabled`. The weights
+(`wet_weight`, `dry_weight`, `land_weight`, `length_weight`) are the optimise stage's, in the table
+above, and the section is the volumes stage's. `--window-length L` sets
+`window_target_m` to L and widens `window_min_m` and `window_max_m` to take it. A setting left
+`null` takes its value from the sizing.
+
+A test holds the names and defaults of this table to the engine's.
+
+<!-- settings:windows -->
+| Setting | Flag | Unit | Default | What it does |
+|---|---|---|---|---|
+| `window_target_m` | `--window-length` | m | `1500` | The preferred window length. |
+| `window_min_m` | none | m | `800` | The shortest window between free seams. |
+| `window_max_m` | none | m | `2500` | The longest window. |
+| `seam_step_m` | none | m | `20` | Seam candidates every this many metres of line. |
+| `seam_max_offset_m` | none | m | `null` | A free seam stands where the line is this close to the river centreline. `null`: a quarter of $B$, at least 10 m. |
+| `seam_scales_m` | none | m | `null` | The chords a seam's straightness is read on. `null`: $R_{\min}$ × 1/6, 1/3, 2/3 and 4/3. |
+| `second_pass` | none | yes or no | `true` | Search a window over each free seam of the first pass. |
+| `pitch_m` | none | m | `12` | The pitch of the lattice. |
+| `n_heading` | none | count | `64` | The heading steps of the lattice. |
+| `radii_mode` | none | name | `"geometric"` | `geometric` (`n_radii` from $R_{\min}$ to `radius_max_factor` × $R_{\min}$), `multiples` (`radius_multiples` × $R_{\min}$) or `list` (`radii_m`). |
+| `n_radii` | none | count | `12` | The radii of `geometric` mode. |
+| `radius_max_factor` | none | × $R_{\min}$ | `8` | The widest radius of `geometric` mode. |
+| `radius_multiples` | none | × $R_{\min}$ | `[1, 1.5, 3]` | The radii of `multiples` mode. |
+| `radii_m` | none | m | `null` | The radii of `list` mode; $R_{\min}$ is added and any under it dropped. |
+| `nominal_arc_m` | none | m | `80` | Arcs turn the whole number of heading steps nearest this length. |
+| `straight_len_m` | none | m | `null` | The straight move. `null`: two pitches. |
+| `min_straight_m` | none | m | `null` | The straight between a left and a right curve. `null`: one vessel length. 0 turns the check off. |
+| `corridor_half_m` | none | m | `350` | The search stays within this of the starting line. |
+| `corridor_limit` | none | yes or no | `true` | Hold the search to the corridor. |
+| `cell_m` | none | m | `2` | The search's ground grid. |
+| `stay_in_river` | none | name | `"auto"` | `auto`, `on` or `off`: hold the line to the river and its permitted stretches (section 8.3). |
+| `in_river_margin_m` | none | m | `0` | The river polygon grown (+) or shrunk (−) for the in-river test. |
+| `cut_through_room_m` | none | m | `null` | The room about a given line's stretches out of the river. `null`: two bottom widths. |
+| `heuristic` | none | name | `"c_min"` | The estimate of the cost to go: `c_min` or `none`. |
+| `max_expand` | none | states | `2000000` | A window that expands this many states stops (`cap`). |
+| `max_states` | none | states | `2000000` | A window that holds this many states stops (`cap`). |
+| `window_time_s` | none | s | `null` | A clock limit per window. `null`: none. |
+| `polish` | none | yes or no | `true` | Polish the found line and the starting stretch. |
+| `polish_spacings_m` | none | m | `null` | The spacings of the polish's offsets. `null`: $R_{\min}$ / 3.6, / 3, / 2.4, / 1.8 and / 1.44. |
+| `polish_max_shift_m` | none | m | `null` | The largest shift of the polish. `null`: half of $B$, at least 15 m. |
+| `polish_station_m` | none | m | `20` | The station step of the polish. |
+| `polish_radius_margin_m` | none | m | `null` | The polish keeps this margin over $R_{\min}$. `null`: the larger of 20 m and 6 % of $R_{\min}$. |
+| `adopt_threshold` | none | share | `0.01` | A window adopts a change at least this much cheaper. |
+| `turn_limit_deg` | none | degrees | `1080` | The loop test: the most a window's line may turn in all. |
+| `length_ratio_limit` | none | ratio | `3` | The loop test: the longest a window's line may be against its chord. |
+| `search_rake_step_m` | none | m | `2` | The search's sampling across the line. |
+| `search_ds_m` | none | m | `8` | The search's sampling along the line. |
+| `threads` | `--threads` | count | `null` | Windows searched at once. `null`: every core (one in the browser). |
+| `memory_budget_mb` | none | MB | `8192` | Fewer windows run at once when their states could pass this. |
 <!-- /settings -->
 
 ### Values fixed in the engine
@@ -228,7 +355,8 @@ to the engine's.
 
 ### C.1 The curvature of a line shifted sideways from a seed
 
-This is the formula of section 8. It is for the planned method; nothing in the released tool uses it.
+This is the formula of section 8.1, the sideways shift of the river-following line. The method is
+in the development branch, not in a release.
 
 **Set-up.** The seed line is $\mathbf{r}_0(s)$, with $s$ its arc length. $\mathbf{T}(s)$ is its unit
 tangent and $\mathbf{N}(s)$ its unit normal, a quarter turn to the left of $\mathbf{T}$. Its
@@ -289,8 +417,9 @@ shift tightens this seed from 333 m to 277 m: a limit on the seed's radius alone
 caught it.
 
 This check uses a seed whose curvature changes smoothly. A seed of arcs and straights has jumps of
-curvature at its joins, where $k_0'$ does not exist; section 8 says what that means for the shifted
-line.
+curvature at its joins, where $k_0'$ does not exist. The method reads $k_0$ smoothed over one
+station, and then builds the shifted line again as arcs and straights, so the delivered line has no
+kink; section 8.1 says how.
 
 ### C.2 The length of an arc that turns one heading step
 
@@ -355,7 +484,7 @@ File paths are given only here. Paths are from the root of the repository.
 | 3 | Cut face and bench gate | `crates/owd-core/src/cut_model.rs` | `cut_model_a_face`, `cut_model_a_bench_gate` |
 | 3 | Area of a section | `crates/owd-core/src/cut_model.rs` | `section_area_weighted` |
 | 3 | Bend widening of the half-width | `crates/owd-core/src/cut_model.rs` | `widened_hb_from_shape` |
-| 3 | Stations and volumes | `crates/owd-core/src/volumes/sections.rs` | `station_frame`, `section_volumes_weighted`, `SectionVolumes` |
+| 3 | Stations and volumes | `crates/owd-core/src/volumes/sections.rs` | `station_frame`, `section_volumes_weighted`, `SectionVolumes`, `walks_at_every_place`, `EveryPlace` |
 | 3 | The volumes stage | `crates/owd-format/src/design/volumes_stage.rs`, `volumes.rs` | `volumes_stage`, `VolumesSettings` |
 | 4 | Levels a cascade can reach | `crates/owd-core/src/optimise/cascade.rs` | `cascade_levels` |
 | 4 | The dynamic programme | `crates/owd-core/src/optimise/cascade.rs` | `search_cascade` |
@@ -378,6 +507,10 @@ File paths are given only here. Paths are from the root of the repository.
 | 6 | Self-crossing | `crates/owd-core/src/alignment/loops.rs` | `first_self_crossing_m`, `self_crossings_m` |
 | 6 | Failed checks by name | `crates/owd-format/src/design/export.rs` | `failed_checks` |
 | 6 | The straight at a weir site | `crates/owd-core/src/optimise/lattice.rs` | `straight_through_m` |
+| 8.1 | The river-following line: settings, record, checks | `crates/owd-format/src/design/river_following.rs` | `RiverFollowingSettings`, `river_following`, `RiverFollowingRecord::permitted_stretches`, `river_checks` |
+| 8.1 | Seed, cut-throughs, choice, shift | `crates/owd-core/src/alignment/river_following/` | `seed`, `cuts::candidates`, `choice::rule`, `shift::search`, `run` |
+| 8.2 | The window optimiser: the refine stage | `crates/owd-format/src/design/refine.rs` | `WindowSettings`, `permitted_records` |
+| 8.2 | Seams, windows, adoption, undo | `crates/owd-core/src/optimise/window/` | `seams`, `run::optimise_windows` |
 | 10 | The tests of this document | `crates/owd-cli/tests/optimisation_doc.rs`, `crates/owd-core/tests/optimisation_doc_claims.rs` | |
 | 10 | The slow-test list | `.config/nextest.toml`, `docs/agents/slow-tests.md` | |
 

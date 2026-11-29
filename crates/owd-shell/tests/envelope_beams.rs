@@ -13,6 +13,8 @@ use owd_format::design::Role;
 use owd_shell::state::AppState;
 use serde_json::{Value, json};
 
+mod common;
+
 const UTM30: &str = r#""crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::32630"}}"#;
 
 /// A straight river 3.2 km long and 20 m wide, in UTM 30N, with both banks and a centreline.
@@ -88,7 +90,7 @@ fn the_shell_and_the_cli_give_the_same_answer_for_each_beam() {
         true,
     )
     .unwrap_or_else(|f| panic!("the CLI: {}", f.message));
-    let written: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    let written: Value = common::read_view(&out);
     std::fs::remove_dir_all(&dir).ok();
     let from_cli = &written["stages"]["envelope"];
 

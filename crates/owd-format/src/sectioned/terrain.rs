@@ -15,6 +15,7 @@
 
 use super::cache::{CacheStats, Lru, Weigh};
 use super::layout::{Geo, Image, Layout, Samples, decode_block};
+use super::memory::{Item, Memory, Slot, next_dem_id};
 use super::source::SharedSource;
 use crate::geotiff::{Dem, GeoTiffError};
 use std::sync::{Arc, Mutex};
@@ -405,7 +406,10 @@ pub struct SectionedDem {
     levels: Vec<Level>,
     /// The image of each level in `layout.images`.
     images: Vec<usize>,
-    cache: Mutex<Lru<(u8, u32), Block>>,
+    /// This DEM's name in the memory its blocks are in.
+    id: u64,
+    /// The memory the decoded blocks are in: its own, or one it shares with kept heights.
+    memory: Mutex<Arc<Memory>>,
     error: Mutex<Option<String>>,
 }
 
@@ -471,7 +475,8 @@ impl SectionedDem {
             geo,
             levels,
             images,
-            cache: Mutex::new(Lru::new(cache_bytes)),
+            id: next_dem_id(),
+            memory: Mutex::new(Memory::new(cache_bytes)),
             error: Mutex::new(None),
         })
     }
@@ -488,36 +493,50 @@ impl SectionedDem {
         &self.layout.images[self.images[level]]
     }
 
+    /// The memory the decoded blocks are in.
+    pub fn memory(&self) -> Arc<Memory> {
+        self.memory
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Put the decoded blocks in `memory` from now on, within its budget: the memory the kept
+    /// heights are in, so both keep to one limit. The blocks held so far are let go.
+    pub fn share_memory(&self, memory: &Arc<Memory>) {
+        let mut mine = self.memory.lock().unwrap_or_else(|e| e.into_inner());
+        if !Arc::ptr_eq(&mine, memory) {
+            mine.forget_blocks_of(self.id);
+            *mine = memory.clone();
+        }
+    }
+
+    /// What the memory of the blocks has done (with any heights kept in it).
     pub fn cache_stats(&self) -> CacheStats {
-        self.cache.lock().unwrap_or_else(|e| e.into_inner()).stats()
+        self.memory().stats()
     }
 
     pub fn reset_peak(&self) {
-        self.cache
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .reset_peak();
+        self.memory().reset_peak();
     }
 
     pub fn cache_budget(&self) -> u64 {
-        self.cache
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .budget()
+        self.memory().budget()
     }
 
-    /// Set the memory the decoded blocks may use.
+    /// Set the memory the decoded blocks may use (with any heights kept in it).
     pub fn set_cache_budget(&self, bytes: u64) {
-        self.cache
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .set_budget(bytes);
+        self.memory().set_budget(bytes);
     }
 
-    /// Block `i` of `level`, from the cache or decoded.
-    fn block(&self, cache: &mut Lru<(u8, u32), Block>, level: usize, i: usize) -> Option<Block> {
-        let key = (level as u8, i as u32);
-        if let Some(b) = cache.get(&key) {
+    /// Block `i` of `level`, from the memory or decoded.
+    fn block(&self, cache: &mut Lru<Slot, Item>, level: usize, i: usize) -> Option<Block> {
+        let key = Slot::Block {
+            dem: self.id,
+            level: level as u8,
+            i: i as u32,
+        };
+        if let Some(Item::Block(b)) = cache.get(&key) {
             return Some(b);
         }
         let img = self.image(level);
@@ -532,7 +551,7 @@ impl SectionedDem {
                     }
                     other => Block::F64((0..other.len()).map(|k| other.get(k)).collect()),
                 };
-                cache.put(key, b.clone());
+                cache.put(key, Item::Block(b.clone()));
                 Some(b)
             }
             Err(e) => {
@@ -549,7 +568,8 @@ impl SectionedDem {
         level: usize,
         f: impl FnOnce(&mut dyn FnMut(usize, usize) -> f64) -> T,
     ) -> T {
-        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let memory = self.memory();
+        let mut cache = memory.lock();
         let img = self.image(level);
         let (bw, bh, across) = (img.block_w, img.block_h, img.across());
         let nodata = self.geo.nodata;
@@ -576,6 +596,13 @@ impl SectionedDem {
             }
         };
         f(&mut read)
+    }
+}
+
+impl Drop for SectionedDem {
+    /// A closed DEM's blocks leave the memory, which may live on in a shell.
+    fn drop(&mut self) {
+        self.memory().forget_blocks_of(self.id);
     }
 }
 

@@ -194,11 +194,15 @@ impl Session {
             .map_or(DEFAULT_STEP_M, |v| v.station_m);
         WaterIn {
             centreline,
-            design_line,
             given: self.input_water_profile(),
             pools: self.optimise_pools(),
             beyond_pools: BeyondPools::HoldPoolLevel,
             step_m,
+            locks: self
+                .stored_lineup(design_line.length_m())
+                .map(|l| l.lock_steps())
+                .unwrap_or_default(),
+            design_line,
         }
     }
 

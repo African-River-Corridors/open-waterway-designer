@@ -78,3 +78,39 @@ def test_history_allowlist_can_name_one_commit(tmp_path):
     (root / rg.ALLOW_FILE).write_text(f"{sha}:a.md  capex  # already published\n")
     hits, ok = rg.scan_history(root)
     assert hits == [] and len(ok) == 1
+
+
+def test_finds_a_tracker_id(tmp_path):
+    root = _repo(tmp_path, {"a.rs": "// clean\n// The fix (T-123456): more\n",
+                            "b.md": "- **New (DL-000001).**\n", "c.ts": "// LANE-654321 REV-111111 PJ-222222\n"})
+    hits, _ = rg.scan(root)
+    assert hits == ["a.rs:2:tracker id", "b.md:1:tracker id", "c.ts:1:tracker id"]
+
+
+def test_tracker_id_pattern_is_exact(tmp_path):
+    root = _repo(tmp_path, {"a.md": "\n".join([
+        "grid T-1234567",            # seven digits: a longer number, not an id
+        "short T-12345",             # five digits
+        "lower t-123456",            # lower case
+        "code ST-123456 and OVD-T-123456 and x_T-123456",  # part of a longer code
+        "hash 9f2T-123456ab",        # inside a hash-like run
+        "issue #123456 and ADR-123456",
+    ]) + "\n"})
+    assert rg.scan(root)[0] == []
+
+
+def test_tracker_ids_are_a_tree_rule_only(tmp_path):
+    root = _repo(tmp_path, {"a.md": "clean\n"})
+    _commit(root, "an old message that names T-123456")
+    assert rg.scan_history(root)[0] == []
+
+
+def test_tracker_id_can_be_allowlisted(tmp_path):
+    root = _repo(tmp_path, {"a.md": "T-123456\n"}, allow="a.md  tracker id  # reason\n")
+    hits, ok = rg.scan(root)
+    assert hits == [] and ok == ["a.md:1:tracker id"]
+
+
+def test_the_tree_is_clean():
+    hits, _ = rg.scan(GUARD.parents[1])
+    assert hits == []

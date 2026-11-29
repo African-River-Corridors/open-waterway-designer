@@ -23,7 +23,9 @@ env:
 jobs:
   slow-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The slowest test (section 8 of the optimisation document, optimise then refine) may take up
+    # to 60 min in a debug build (its nextest limit); the job builds and runs everything else too.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

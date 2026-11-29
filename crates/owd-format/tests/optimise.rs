@@ -444,6 +444,14 @@ fn fingerprint(text: &str) -> u64 {
 /// `local/2026-11-20` at cabe3ee, before the land cost was written. Naming the defaults changes
 /// nothing either. A change of the optimise results on purpose must move these numbers.
 ///
+/// Spec 0029 took `site_step_m` out of the settings (and out of their copy in the design line):
+/// with it put back where it stood, first, the bytes are the base branch's, so nothing else moved.
+///
+/// Spec 0050 added the line-up of the locks and weirs: `results.lineup`, the checks
+/// `lock_on_straight` and `weir_in_river`, and a warning for each site that does not fit. With
+/// those taken out, and each step of the profile put back at its site (the river's level steps at
+/// the weir now), the bytes are the base branch's again: no level, site or line moved.
+///
 /// Label: snapshot (the base branch's optimise results on the example).
 #[test]
 fn with_the_new_settings_at_their_defaults_the_results_are_the_base_branchs_bytes() {
@@ -452,7 +460,45 @@ fn with_the_new_settings_at_their_defaults_the_results_are_the_base_branchs_byte
         .run_optimise(&example_settings(), Some(&terrain))
         .unwrap();
     let st = &plain.document()["stages"]["optimise"];
-    let (settings, results) = (st["settings"].to_string(), st["results"].to_string());
+    let mut results = st["results"].clone();
+    assert!(
+        results["lineup"]["weirs"].is_array(),
+        "spec 0050's line-up is stored"
+    );
+    // The river's level steps at each weir: put each step back at its site.
+    for (i, w) in st["results"]["lineup"]["weirs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        for k in [2 * i + 1, 2 * i + 2] {
+            results["profile"][k][0] = w["site_river_m"].clone();
+        }
+    }
+    results.as_object_mut().unwrap().remove("lineup");
+    let line = &mut results["design_line"];
+    for k in ["lock_on_straight", "weir_in_river"] {
+        assert!(line["checks"][k]["ok"].is_boolean(), "{k}");
+        line["checks"].as_object_mut().unwrap().remove(k);
+    }
+    if let Some(w) = line["sanity"]["warnings"].as_array_mut() {
+        w.retain(|t| {
+            let t = t.as_str().unwrap_or("");
+            !(t.starts_with("weir ")
+                && (t.contains(": no straight of")
+                    || t.ends_with("weir does not reach both banks")))
+        });
+    }
+    let (settings, results) = (st["settings"].to_string(), results.to_string());
+    assert!(!settings.contains("site_step_m") && !results.contains("site_step_m"));
+    let step_back = |t: &str| {
+        t.replace(
+            r#"{"candidate_sites_m":"#,
+            r#"{"site_step_m":500.0,"candidate_sites_m":"#,
+        )
+    };
+    let (settings, results) = (step_back(&settings), step_back(&results));
     println!(
         "settings {} bytes {:#018x}, results {} bytes {:#018x}",
         settings.len(),

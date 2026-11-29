@@ -1,6 +1,6 @@
 //! Label: property
 //! The long section and the cross-section on the worked example (spec 0003, ticket 72): what is
-//! drawn is the station walk the volumes stage sums.
+//! drawn is the station walk the volumes stage keeps, one walk of those its totals are the mean of.
 use owd_format::design::sections::Stations;
 use owd_format::design::terrain::dem_sampler;
 use owd_format::design::{AlignMethod, Session, Stage};
@@ -52,7 +52,7 @@ fn f(v: &Value) -> f64 {
 }
 
 #[test]
-fn the_long_section_sums_to_the_volumes_the_table_shows() {
+fn the_long_section_is_one_walk_of_the_totals_walks() {
     let d = dem();
     let s = after_volumes(&d);
     let t = dem_sampler(&d, Some(32630)).unwrap();
@@ -66,9 +66,18 @@ fn the_long_section_sums_to_the_volumes_the_table_shows() {
     let n = ls["chainage_m"].as_array().unwrap().len();
     assert_eq!(n as u64, row["stations"].as_u64().unwrap());
     let sum = |k: &str| ls[k].as_array().unwrap().iter().map(f).sum::<f64>() * f(&ls["station_m"]);
-    let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b.abs().max(1.0);
-    assert!(close(sum("dredge_area_m2"), f(&row["dredge_m3"])), "dredge");
-    assert!(close(sum("excav_area_m2"), f(&row["excav_m3"])), "dry cut");
+    // The long section is the walk the stage keeps; the table's totals are the mean of the walks at
+    // every place. The kept walk reads the line as one walk does: within the walks' spread.
+    let one = sum("dredge_area_m2") + sum("excav_area_m2");
+    let (lo, hi) = (
+        f(&row["sampling"]["one_walk_min_m3"]),
+        f(&row["sampling"]["one_walk_max_m3"]),
+    );
+    assert!(lo <= f(&row["total_m3"]) && f(&row["total_m3"]) <= hi);
+    assert!(
+        lo * 0.99 <= one && one <= hi * 1.01,
+        "{lo} <= {one} <= {hi}"
+    );
     // The cut depth is the bed above the design invert, never negative.
     for i in 0..n {
         let (bed, inv, cut) = (

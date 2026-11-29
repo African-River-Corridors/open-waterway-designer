@@ -30,9 +30,9 @@ pub const EXPORTS: &str = "exports";
 /// The source data a project may list under `inputs`, with the words the app and the CLI show and
 /// the standard place each is looked for when a folder has no text file yet.
 ///
-/// The last three (BLD-1) are optional files a design names by reference; a new project file
-/// writes only the first [`CORE_INPUTS`], so its text is as before.
-pub const INPUTS: [(&str, &str, &str); 8] = [
+/// The last four (BLD-1, and the roads) are optional files a design names by reference;
+/// a new project file writes only the first [`CORE_INPUTS`], so its text is as before.
+pub const INPUTS: [(&str, &str, &str); 9] = [
     ("centreline", "Centreline", "inputs/centreline.geojson"),
     (
         "river_polygon",
@@ -49,6 +49,7 @@ pub const INPUTS: [(&str, &str, &str); 8] = [
         "inputs/points-of-interest.geojson",
     ),
     ("settlements", "Settlements", "inputs/settlements.geojson"),
+    ("roads", "Roads", "inputs/roads.geojson"),
 ];
 
 /// The inputs a new project file lists (as null): the first five of [`INPUTS`].

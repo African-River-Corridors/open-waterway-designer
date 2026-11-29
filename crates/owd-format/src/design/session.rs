@@ -18,19 +18,15 @@ use serde_json::{Value, json};
 /// The engine version written into documents and stages.
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The document format version this engine writes: the string `"0.5"` since spec 0017 ticket 6 (one
-/// design line). A 0.4 file opens and is saved as 0.5 ([`super::migrate::from_0_4`]): its design
-/// line options become the one design line; a stage that was fresh under the 0.4 rules stays fresh,
-/// a stale one stays stale; and it is turned to run from its mouth when that can be told. A file with
-/// the number `3` (format 0.3, spec 0007) opens as 0.4 first. An older file is refused; there is no
-/// migration. Until format 1.0 (after an external review) a format change raises the minor number.
-pub const FORMAT_VERSION: &str = "0.5";
+/// The document format version this engine reads and writes: the string `"0.6"` since spec 0033
+/// task B3 (the design holds options). An older file (0.5, 0.4 or the number 3) is refused in one
+/// plain line; there is no upgrade (spec 0033, answer 1). Until format 1.0 (after an external
+/// review) a format change raises the minor number.
+pub const FORMAT_VERSION: &str = "0.6";
 
-/// Format 0.4: the last format with a list of design line options.
+/// Format 0.4: the last format with a list of design line options. Only the old reader in
+/// [`super::migrate`] names it; task B10 deletes that reader.
 pub(super) const FORMAT_0_4: &str = "0.4";
-
-/// The format 0.3 files wrote as a number.
-const FORMAT_0_3: i64 = 3;
 
 /// A format version string as `(major, minor)`, such as `"0.4"` -> `(0, 4)`.
 fn format_number(v: &str) -> Option<(u64, u64)> {
@@ -220,9 +216,21 @@ impl OpenNote {
 }
 
 /// One channel design.
+///
+/// The design holds the shared project data once and one or more options (spec 0033). The session
+/// works on the **run view** of the active option ([`super::options::view`]): a value shaped as a
+/// format 0.5 document, so every stage reads and writes it as before. The other options wait in
+/// `options`; the active one's entry there is kept empty while its part lives in the view.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Session {
+    /// The run view of the active option.
     pub(super) doc: Value,
+    /// Every option, in file order. The active one's part is in `doc`, not here.
+    pub(super) options: Vec<super::options::DesignOption>,
+    /// The id of the active option.
+    pub(super) active: String,
+    /// The id of the preferred option, if any.
+    pub(super) preferred: Option<String>,
     pub(super) water_sampling: super::water::WaterSampling,
     /// The Rule Sets the session can select: the built-in ones and any loaded at run time.
     pub(super) library: Library,
@@ -238,6 +246,9 @@ pub struct Session {
     /// The buildings, points of interest and settlements the document names (BLD-1), read from the
     /// files whose hashes it recorded, when the host has attached them. Not stored.
     pub(super) features: super::features::Attached,
+    /// The structures layer the document names (spec 0030), read from the file the host found,
+    /// when it has attached it. Not stored.
+    pub(super) structures: Option<std::sync::Arc<super::structures_layer::Layer>>,
 }
 
 fn empty_stage() -> Value {
@@ -254,13 +265,24 @@ fn sizing_stage() -> Value {
 impl Session {
     /// An empty channel design with a title. `created` is `YYYY-MM-DD`, given by the caller.
     pub fn new(title: &str, created: &str) -> Session {
+        let first = super::options::DesignOption::new(
+            "opt-1",
+            "Option 1",
+            super::options::COLOURS[0],
+            Default::default(),
+        )
+        .expect("the first option is well formed");
         Session {
+            active: first.id.clone(),
+            options: vec![first],
+            preferred: None,
             water_sampling: Default::default(),
             library: engine::built_in().clone(),
             notes: Vec::new(),
             multiplier: None,
             old_mouth_pending: false,
             features: Default::default(),
+            structures: None,
             doc: json!({
                 "format_version": FORMAT_VERSION,
                 "engine_version": ENGINE_VERSION,
@@ -277,84 +299,73 @@ impl Session {
         }
     }
 
-    /// Parse and validate `.owd` text.
+    /// Parse and validate `.owd` text: a format 0.6 design. The active option's run view becomes the
+    /// document the session works on.
     ///
-    /// A format 0.4 (or 0.3) file moves to this format ([`super::migrate`]): each stage that was
-    /// fresh under the 0.4 rules when it opened stays fresh, with its numbers; a stale one stays
-    /// stale. Its mouth is worked out from its water level and stored, and when the mouth is the far
-    /// end the river and the stored results are turned to run from it. With no water level to tell,
-    /// the elevation model tells, once the host has loaded it ([`Session::settle_old_mouth`]).
+    /// An older file (0.5, 0.4, or 0.3 written as the number 3) is refused in one plain line that
+    /// names its format, and nothing is changed: there is no upgrade (spec 0033, answer 1). A newer
+    /// file is refused with a word to update OWD.
     pub fn open(text: &str) -> Result<Session, DesignError> {
-        let mut doc: Value = serde_json::from_str(text)
+        let file: Value = serde_json::from_str(text)
             .map_err(|e| DesignError::Input(format!("the file is not valid JSON: {e}")))?;
-        let mut notes = Vec::new();
-        // The stages kept fresh by a move from format 0.4, if the file is one.
-        let mut moved: Option<Vec<Stage>> = None;
-        if let Value::Number(n) = &doc["format_version"]
-            && n.as_i64() == Some(FORMAT_0_3)
-        {
-            // Format 0.3 reads as 0.4 (spec 0015), which moves to 0.5 below.
-            doc["format_version"] = json!(FORMAT_0_4);
-        }
-        if doc["format_version"] == FORMAT_0_4 {
-            let fresh = super::migrate::fresh_0_4(&doc);
-            let (n, keep) = super::migrate::from_0_4(&mut doc, &fresh);
-            notes = n;
-            moved = Some(keep);
-        }
-        // Answers stored by an older OWD say why they show stale (read before the line moves: the
-        // old hashes read `inputs.reference_line`).
-        notes.extend(super::fits::older_answer_note(&doc).map(OpenNote::action));
-        notes.extend(super::envelope::older_answer_note(&doc).map(OpenNote::action));
-        // A reference line stored the old way moves to its stage record (spec 0017 ticket 7).
-        let (moved_line, moved_fresh) = super::reference_line::move_from_inputs(&mut doc);
-        notes.extend(moved_line);
-        match &doc["format_version"] {
-            Value::Number(n) => {
-                return Err(DesignError::Input(format!(
-                    "the file is document format version {n}; this OWD opens format \
-                     {FORMAT_VERSION}, 0.4 and 0.3 only, and moves no older file (spec 0007). Rebuild \
-                     the design: start a new one, import its inputs, size it and run its stages \
-                     again."
-                )));
-            }
-            Value::String(v)
-                if format_number(v).is_some_and(|n| Some(n) > format_number(FORMAT_VERSION)) =>
-            {
-                return Err(DesignError::Input(format!(
-                    "the file is document format {v}, made by a newer OWD; this OWD opens format \
-                     {FORMAT_VERSION} and older. Update OWD to open it."
-                )));
-            }
-            // Anything else is for the schema to name.
+        let older = |v: &dyn core::fmt::Display| {
+            DesignError::Input(format!(
+                "the file is design format {v}; this OWD opens format {FORMAT_VERSION} only, and \
+                 there is no upgrade: rebuild the design in {FORMAT_VERSION} (start a new design, \
+                 import its inputs and run its stages again)"
+            ))
+        };
+        match &file["format_version"] {
+            Value::Number(n) => return Err(older(n)),
+            Value::String(v) => match (format_number(v), format_number(FORMAT_VERSION)) {
+                (Some(n), Some(this)) if n < this => return Err(older(v)),
+                (Some(n), Some(this)) if n > this => {
+                    return Err(DesignError::Input(format!(
+                        "the file is design format {v}, made by a newer OWD; this OWD opens format \
+                         {FORMAT_VERSION}. Update OWD to open it."
+                    )));
+                }
+                // Anything else is for the schema to name.
+                _ => {}
+            },
             _ => {}
         }
+        let errors = schema::validate(&schema::schema(), &file);
+        if !errors.is_empty() {
+            return Err(DesignError::Document(errors));
+        }
+        let super::options::FileParts {
+            shared,
+            mut options,
+            active,
+            preferred,
+        } = super::options::read_file(&file)?;
+        let at = options
+            .iter()
+            .position(|o| o.id == active)
+            .expect("read_file checked the active option");
+        let data = std::mem::take(&mut options[at].data);
+        let doc = super::options::view(&shared, &data)?;
+        // Answers stored by an older OWD say why they show stale.
+        let mut notes = Vec::new();
+        notes.extend(super::fits::older_answer_note(&doc).map(OpenNote::action));
+        notes.extend(super::envelope::older_answer_note(&doc).map(OpenNote::action));
         let mut s = Session {
             doc,
+            options,
+            active,
+            preferred,
             water_sampling: Default::default(),
             library: engine::built_in().clone(),
             notes,
             multiplier: None,
             old_mouth_pending: false,
             features: Default::default(),
+            structures: None,
         };
-        // A moved line that was fresh keeps a fresh record: its hash becomes the record's own.
-        if moved_fresh && let Some(h) = s.reference_line_record_hash() {
-            s.doc["stages"][super::reference_line::STAGE]["depends_on"] = json!(h);
-        }
-        // The stages a move from 0.4 kept fresh get the hash of this format.
-        if let Some(keep) = &moved {
-            s.finish_moved_lines(keep, false);
-            s.stamp_fresh(keep);
-        }
-        if s.doc["inputs"].is_object() && s.validate_schema_only().is_empty() {
-            s.migrate_water_settings();
-            s.canonical_vessel_ids();
-            if moved.is_some() {
-                let n = s.old_file_mouth(None, true);
-                s.notes.extend(n);
-            }
-        }
+        s.migrate_water_settings();
+        s.canonical_vessel_ids();
+        s.drop_site_step();
         let errors = s.validate();
         if errors.is_empty() {
             Ok(s)
@@ -397,6 +408,45 @@ impl Session {
         }
     }
 
+    /// `site_step_m` is gone (spec 0029): OWD no longer makes weir sites. A file saved before keeps
+    /// it in the optimise settings; it is taken out on open, and the stages that were fresh stay
+    /// fresh with their numbers. When the stored weirs stood on sites OWD made, a note says so.
+    fn drop_site_step(&mut self) {
+        let fresh: Vec<Stage> = Stage::ALL
+            .iter()
+            .copied()
+            .filter(|s| self.stage_status(*s) == StageStatus::Fresh)
+            .collect();
+        let mut dropped = false;
+        for at in [
+            "/stages/optimise/settings",
+            "/stages/optimise/results/design_line/settings",
+        ] {
+            if let Some(o) = self.doc.pointer_mut(at).and_then(Value::as_object_mut) {
+                dropped |= o.shift_remove("site_step_m").is_some();
+            }
+        }
+        if !dropped {
+            return;
+        }
+        for s in fresh {
+            let h = self.dependency_hash(s);
+            self.doc["stages"][s.name()]["depends_on"] = json!(h);
+        }
+        let made = self.doc["stages"]["optimise"]["settings"]["candidate_sites_m"].is_null()
+            && self.doc["inputs"][super::weir_sites::INPUT].is_null()
+            && self.doc["stages"]["optimise"]["results"]["cascade"]["weirs"]
+                .as_array()
+                .is_some_and(|w| !w.is_empty());
+        if made {
+            self.notes.push(OpenNote::action(
+                "the weirs of this design stand on sites OWD made, one every `site_step_m`; OWD no \
+                 longer makes weir sites (spec 0029). Give the engineer's weir sites (`owd import \
+                 --weir-sites FILE`) and run the optimise stage again",
+            ));
+        }
+    }
+
     /// What opening the file changed, one plain sentence each: empty unless the file was made by an
     /// older OWD and moved to this format. The command line prints them; the app shows them.
     pub fn open_notes(&self) -> Vec<String> {
@@ -409,9 +459,12 @@ impl Session {
         &self.notes
     }
 
-    /// The document text: two-space indented JSON with a final newline.
+    /// The document text: the format 0.6 file, two-space indented JSON with a final newline.
     pub fn to_text(&self) -> String {
-        let mut t = serde_json::to_string_pretty(&self.doc).expect("a JSON value serialises");
+        let file = self
+            .file_value()
+            .expect("the run view splits: the stages write only keys the partition table knows");
+        let mut t = serde_json::to_string_pretty(&file).expect("a JSON value serialises");
         t.push('\n');
         t
     }
@@ -430,9 +483,23 @@ impl Session {
         }
     }
 
-    /// The document as a value.
+    /// The run view of the active option, as a value shaped as a format 0.5 document: the shared
+    /// data and the active option's part together. The saved file is [`Session::to_text`].
     pub fn document(&self) -> &Value {
         &self.doc
+    }
+
+    /// Rename the study, trimmed of spaces at its ends. The title is no stage's input, so nothing
+    /// goes stale. An empty title is refused and changes nothing.
+    pub fn set_title(&mut self, title: &str) -> Result<(), DesignError> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(DesignError::Input(
+                "the study's title is empty: give it a name".into(),
+            ));
+        }
+        self.doc["project"]["title"] = json!(title);
+        Ok(())
     }
 
     /// The published JSON Schema text.
@@ -440,16 +507,47 @@ impl Session {
         schema::SCHEMA_TEXT
     }
 
-    fn validate_schema_only(&self) -> Vec<String> {
-        schema::validate(&schema::schema(), &self.doc)
-    }
-
-    /// Every way the document breaks the schema or its own rules. Empty when it is valid.
+    /// Every way the design breaks the schema or its own rules. Empty when it is valid. The schema
+    /// checks the 0.6 file; then the option rules; then each option's run view. A break in an
+    /// option that is not active names the option.
     pub fn validate(&self) -> Vec<String> {
-        let mut errors = schema::validate(&schema::schema(), &self.doc);
+        let (shared, options) = match self.parts() {
+            Ok(p) => p,
+            Err(DesignError::Document(lines)) => return lines,
+            Err(e) => return vec![e.to_string()],
+        };
+        let file = super::options::file(&shared, &options, &self.active, self.preferred.as_deref());
+        let file = match file {
+            Ok(f) => f,
+            Err(e) => return vec![e.to_string()],
+        };
+        let mut errors = schema::validate(&schema::schema(), &file);
         if !errors.is_empty() {
             return errors;
         }
+        errors.extend(super::options::check(
+            &options,
+            &self.active,
+            self.preferred.as_deref(),
+        ));
+        errors.extend(self.validate_view());
+        for o in options.iter().filter(|o| o.id != self.active) {
+            match super::options::view(&shared, &o.data) {
+                Ok(v) => errors.extend(
+                    self.on_view(v)
+                        .validate_view()
+                        .into_iter()
+                        .map(|e| format!("option {}: {e}", o.name)),
+                ),
+                Err(e) => errors.push(format!("option {}: {e}", o.name)),
+            }
+        }
+        errors
+    }
+
+    /// The rules of one run view that the schema cannot state.
+    fn validate_view(&self) -> Vec<String> {
+        let mut errors = Vec::new();
         for stage in Stage::ALL {
             let st = &self.doc["stages"][stage.name()];
             if !st["results"].is_null() && st["depends_on"].is_null() {
@@ -476,6 +574,19 @@ impl Session {
         // And the constraints (ticket 13).
         if let Err(e) = self.constraints() {
             errors.push(format!("/inputs/constraints: {e}"));
+        }
+        // The refine stage's result is typed (spec 0034), and so are its settings.
+        let refine = &self.doc["stages"][super::refine::STAGE];
+        if !refine["results"].is_null()
+            && let Err(e) =
+                serde_json::from_value::<super::refine::RefineResult>(refine["results"].clone())
+        {
+            errors.push(format!("/stages/refine/results: {e}"));
+        }
+        if !refine["settings"].is_null()
+            && let Err(e) = self.refine_settings(&Value::Null)
+        {
+            errors.push(format!("/stages/refine/settings: {e}"));
         }
         // The one design line, and the lattice's, are typed: each must read as a `DesignLine`.
         for (at, v) in [
@@ -571,19 +682,11 @@ impl Session {
             }
             dep["crs"] = self.doc["project"]["crs"].clone();
             // Only the volumes read the bed model (spec 0012): a new depth leaves the stages
-            // before them fresh.
-            // The window method of the optimise stage (OPT-5) cuts with the volumes stage's section
-            // on the volumes stage's ground: it reads the bed model and the volumes settings too.
-            let windows = stage == Stage::Optimise
-                && self.doc["stages"]["optimise"]["settings"]["method"] == "windows";
+            // before them fresh. (The refine stage reads it too, in its own hash.)
             if stage != Stage::Volumes
-                && !windows
                 && let Some(inputs) = dep["inputs"].as_object_mut()
             {
                 inputs.remove("bed_model");
-            }
-            if windows {
-                dep["windows_section"] = self.doc["stages"]["volumes"]["settings"].clone();
             }
             // No stage reads the reference line (spec 0016): storing it leaves them fresh. The
             // volumes read the assumed bed, which is centred on it (#398).
@@ -600,6 +703,15 @@ impl Session {
                 for f in super::features::FeatureInput::ALL {
                     inputs.remove(f.key());
                 }
+                // Nor the structures layer (spec 0030): standard 1.0 shows it and checks nothing,
+                // so a new or changed layer leaves every stage fresh. A later check that reads it
+                // adds its fingerprint to that stage's own hash.
+                inputs.remove(super::structures_layer::INPUT);
+                // The weir sites (spec 0029) are read by the optimise stage only; the stages after
+                // it read its results. Setting them leaves the stages before it fresh.
+                if stage != Stage::Optimise {
+                    inputs.remove(super::weir_sites::INPUT);
+                }
             }
             // The optimise stage reads the buildings when its settings ask for them (a building
             // cost, or the flood terms with buildings loaded): then the file and its filters are
@@ -609,12 +721,18 @@ impl Session {
             {
                 dep["buildings"] = b;
             }
-            if (stage == Stage::Volumes || windows)
+            if stage == Stage::Volumes
                 && self.bed_model_value().is_some()
                 && let Some(a) = self.bed_axis_hash()
             {
                 dep["bed_axis"] = a;
             }
+        }
+        // The volumes measure the refined line while the refine stage is switched on (spec 0034):
+        // then its result is part of their hash, so the switch makes them stale. Off, nothing is
+        // added, and the hash is the one of a design that never had the stage.
+        if stage == Stage::Volumes && self.refine_enabled() {
+            dep["refine"] = self.doc["stages"][super::refine::STAGE]["results"].clone();
         }
         hash_value(&dep)
     }
@@ -720,7 +838,12 @@ impl Session {
         match stage {
             Stage::Sizing => self.run_sizing(),
             Stage::Alignment => self.rerun_alignment(terrain),
-            Stage::Volumes => self.run_volumes(&Value::Null, terrain),
+            Stage::Volumes => {
+                if self.refine_due() {
+                    self.run_refine(&Value::Null, terrain)?;
+                }
+                self.run_volumes(&Value::Null, terrain)
+            }
             Stage::Optimise => self.run_optimise(&Value::Null, terrain),
         }
     }
@@ -728,6 +851,11 @@ impl Session {
     /// Whether `stage` is due now: stale, or not run yet with settings to run on. A new design
     /// has a Rule Set selection but no vessel, so sizing is not due until it has one.
     fn is_due(&self, stage: Stage) -> bool {
+        // The refine stage runs with the volumes (spec 0034): switched on and not fresh, it makes
+        // them due, and running them runs it first.
+        if stage == Stage::Volumes && self.refine_due() {
+            return true;
+        }
         match self.stage_status(stage) {
             StageStatus::Stale => true,
             StageStatus::NotRun => {
@@ -1336,5 +1464,68 @@ mod tests {
                 .any(|m| m.contains("alignment") && m.contains("depends_on")),
             "{e:?}"
         );
+    }
+
+    /// A file saved before spec 0029 keeps `site_step_m` in the optimise settings and in their copy
+    /// in the design line. On open it goes from both, the stages that were fresh stay fresh with
+    /// their results, and when the weirs stood on sites OWD made a note asks for the engineer's
+    /// sites. Sites given as chainages (`candidate_sites_m`) were not made by OWD: no note.
+    #[test]
+    fn a_file_with_site_step_m_keeps_its_fresh_stages_and_notes_the_sites_owd_made() {
+        const NOTE: &str = "the weirs of this design stand on sites OWD made";
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/web/river-rolling-circle.owd");
+        let text = std::fs::read_to_string(path).unwrap();
+        // The example as an older OWD saved it, every stage fresh.
+        let old = |owd_made: bool| {
+            let mut s = Session::open(&text).unwrap();
+            for at in [
+                "/stages/optimise/settings",
+                "/stages/optimise/results/design_line/settings",
+            ] {
+                let o = s.doc.pointer_mut(at).unwrap().as_object_mut().unwrap();
+                o.insert("site_step_m".into(), json!(500.0));
+                if owd_made {
+                    o.shift_remove("candidate_sites_m");
+                }
+            }
+            for st in Stage::ALL {
+                let h = s.dependency_hash(st);
+                s.doc["stages"][st.name()]["depends_on"] = json!(h);
+                assert_eq!(s.stage_status(st), StageStatus::Fresh, "{st:?}");
+            }
+            s
+        };
+        for owd_made in [true, false] {
+            let before = old(owd_made);
+            let s = Session::open(&before.to_text()).unwrap();
+            assert!(!s.to_text().contains("site_step_m"));
+            for st in Stage::ALL {
+                assert_eq!(s.stage_status(st), StageStatus::Fresh, "{st:?}");
+                // The results, less the setting in the design line's copy of the settings.
+                let results = |s: &Session| {
+                    let mut r = s.doc["stages"][st.name()]["results"].clone();
+                    if let Some(o) = r
+                        .pointer_mut("/design_line/settings")
+                        .and_then(Value::as_object_mut)
+                    {
+                        o.shift_remove("site_step_m");
+                    }
+                    r
+                };
+                assert_eq!(results(&s), results(&before), "{st:?}");
+            }
+            let noted: Vec<&OpenNote> = s
+                .open_notes_by_kind()
+                .iter()
+                .filter(|n| n.text.starts_with(NOTE))
+                .collect();
+            if owd_made {
+                assert_eq!(noted.len(), 1, "{:?}", s.open_notes());
+                assert_eq!(noted[0].kind, NoteKind::Action);
+            } else {
+                assert!(noted.is_empty(), "{:?}", s.open_notes());
+            }
+        }
     }
 }

@@ -1,5 +1,5 @@
 {
-  "format_version": "0.5",
+  "format_version": "0.6",
   "engine_version": "0.3.1",
   "project": {
     "title": "Synthetic river",
@@ -14264,144 +14264,6 @@
     "dem": null,
     "water_level": null
   },
-  "stages": {
-    "sizing": {
-      "settings": {
-        "rule_sets": [
-          {
-            "id": "pianc-wg141",
-            "version": "0.3.0",
-            "hash": "0a80012cdf2c7c7e895868bf0151975193a81aa045a106aa4635f32c06fbe8fe",
-            "source": "typed"
-          },
-          {
-            "id": "owd",
-            "version": "0.3.0",
-            "hash": "f6e4c734b9ac397951072c009b81322096a85f4d357d5963efe2bd8d18213d4b",
-            "source": "default"
-          }
-        ],
-        "set_inputs": [
-          {
-            "name": "se_quality",
-            "value": "B",
-            "source": "typed"
-          }
-        ],
-        "vessel_standard_id": "CEMT-IV",
-        "draught_m": 2.5
-      },
-      "results": {
-        "rule_sets": "pianc-wg141@0.3.0 (se_quality B)",
-        "vessel_standard_id": "CEMT-IV",
-        "loa_m": 85.0,
-        "beam_m": 9.5,
-        "draught_m": 2.5,
-        "formation": "motor_vessel",
-        "bottom_width_straight_m": 30.400000000000002,
-        "min_bend_radius_m": 255.0,
-        "design_depth_m": 3.25,
-        "bend_widening_at_rmin_m": 14.166666666666666,
-        "bottom_width_at_rmin_m": 44.56666666666667,
-        "width_basis": "rule",
-        "source": "Rule Sets pianc-wg141@0.3.0, owd@0.3.0; vessel ECMT Resolution 92/2 (CEMT/CM(92)6/FINAL) Table 1, read from scan p3: https://www.itf-oecd.org/sites/default/files/docs/wat19922e.pdf (via web.archive.org); vessel_designer core/vessel_standards.py (PIANC WG141 Table 2.1 p15)",
-        "warnings": [],
-        "design_basis": [
-          {
-            "quantity": "bottom-width",
-            "waterway": null,
-            "value": 30.400000000000002,
-            "unit": "m",
-            "rule": "pianc-wg141/Table5.7/bottom-width-b",
-            "rule_sets": [
-              "pianc-wg141@0.3.0"
-            ],
-            "citation": "PIANC InCom WG 141, Design Guidelines for Inland Waterway Dimensions, PIANC Report 141, 2019, Table 5.7",
-            "origin": "guideline",
-            "status": "unverified",
-            "other_rules": [
-              {
-                "rule": "owd/check/bottom-width-above-zero",
-                "limit": 0.0
-              }
-            ]
-          },
-          {
-            "quantity": "min-bend-radius",
-            "waterway": "free-flowing-river",
-            "value": 255.0,
-            "unit": "m",
-            "rule": "pianc-wg141/Table5.7/min-bend-radius-b",
-            "rule_sets": [
-              "pianc-wg141@0.3.0"
-            ],
-            "citation": "PIANC InCom WG 141, Design Guidelines for Inland Waterway Dimensions, PIANC Report 141, 2019, Table 5.7",
-            "origin": "guideline",
-            "status": "unverified",
-            "other_rules": []
-          },
-          {
-            "quantity": "design-depth",
-            "waterway": null,
-            "value": 3.25,
-            "unit": "m",
-            "rule": "pianc-wg141/5.3.4.3/design-depth-b",
-            "rule_sets": [
-              "pianc-wg141@0.3.0"
-            ],
-            "citation": "PIANC InCom WG 141, Design Guidelines for Inland Waterway Dimensions, PIANC Report 141, 2019, 5.3.4.3",
-            "origin": "guideline",
-            "status": "unverified",
-            "other_rules": [
-              {
-                "rule": "owd/check/depth-covers-draught",
-                "limit": 2.5
-              },
-              {
-                "rule": "owd/5.3.4.3/depth-ratio-floor",
-                "limit": 3.0
-              }
-            ]
-          },
-          {
-            "quantity": "widening-at-rmin",
-            "waterway": null,
-            "value": 14.166666666666666,
-            "unit": "m",
-            "rule": "pianc-wg141/5.3.3/bend-widening-b",
-            "rule_sets": [
-              "pianc-wg141@0.3.0"
-            ],
-            "citation": "PIANC InCom WG 141, Design Guidelines for Inland Waterway Dimensions, PIANC Report 141, 2019, 5.3.3",
-            "origin": "guideline",
-            "status": "unverified",
-            "other_rules": []
-          }
-        ],
-        "rules_notice": "Every Rule is unverified until a second reader checks it against its source."
-      },
-      "depends_on": "360a03f44fceebc9b833f2c39c694f1a401d101859431155f51e0fe9ef26ad22",
-      "engine_version": "0.3.1"
-    },
-    "alignment": {
-      "settings": null,
-      "results": null,
-      "depends_on": null,
-      "engine_version": null
-    },
-    "optimise": {
-      "settings": null,
-      "results": null,
-      "depends_on": null,
-      "engine_version": null
-    },
-    "volumes": {
-      "settings": null,
-      "results": null,
-      "depends_on": null,
-      "engine_version": null
-    }
-  },
   "provenance": {
     "left_bank": {
       "source": "user-file",
@@ -14421,5 +14283,153 @@
       "notice": "User-supplied data",
       "mark": "user"
     }
-  }
+  },
+  "options": [
+    {
+      "id": "opt-1",
+      "name": "Option 1",
+      "colour": "#b8432d",
+      "inputs": {},
+      "stages": {
+        "sizing": {
+          "settings": {
+            "rule_sets": [
+              {
+                "id": "pianc-wg141",
+                "version": "0.3.0",
+                "hash": "0a80012cdf2c7c7e895868bf0151975193a81aa045a106aa4635f32c06fbe8fe",
+                "source": "typed"
+              },
+              {
+                "id": "owd",
+                "version": "0.3.0",
+                "hash": "f6e4c734b9ac397951072c009b81322096a85f4d357d5963efe2bd8d18213d4b",
+                "source": "default"
+              }
+            ],
+            "set_inputs": [
+              {
+                "name": "se_quality",
+                "value": "B",
+                "source": "typed"
+              }
+            ],
+            "vessel_standard_id": "CEMT-IV",
+            "draught_m": 2.5
+          },
+          "results": {
+            "rule_sets": "pianc-wg141@0.3.0 (se_quality B)",
+            "vessel_standard_id": "CEMT-IV",
+            "loa_m": 85.0,
+            "beam_m": 9.5,
+            "draught_m": 2.5,
+            "formation": "motor_vessel",
+            "bottom_width_straight_m": 30.400000000000002,
+            "min_bend_radius_m": 255.0,
+            "design_depth_m": 3.25,
+            "bend_widening_at_rmin_m": 14.166666666666666,
+            "bottom_width_at_rmin_m": 44.56666666666667,
+            "width_basis": "rule",
+            "source": "Rule Sets pianc-wg141@0.3.0, owd@0.3.0; vessel ECMT Resolution 92/2 (CEMT/CM(92)6/FINAL) Table 1, read from scan p3: https://www.itf-oecd.org/sites/default/files/docs/wat19922e.pdf (via web.archive.org); vessel_designer core/vessel_standards.py (PIANC WG141 Table 2.1 p15)",
+            "warnings": [],
+            "design_basis": [
+              {
+                "quantity": "bottom-width",
+                "waterway": null,
+                "value": 30.400000000000002,
+                "unit": "m",
+                "rule": "pianc-wg141/Table5.7/bottom-width-b",
+                "rule_sets": [
+                  "pianc-wg141@0.3.0"
+                ],
+                "citation": "PIANC InCom WG 141, Design Guidelines for Inland Waterway Dimensions, PIANC Report 141, 2019, Table 5.7",
+                "origin": "guideline",
+                "status": "unverified",
+                "other_rules": [
+                  {
+                    "rule": "owd/check/bottom-width-above-zero",
+                    "limit": 0.0
+                  }
+                ]
+              },
+              {
+                "quantity": "min-bend-radius",
+                "waterway": "free-flowing-river",
+                "value": 255.0,
+                "unit": "m",
+                "rule": "pianc-wg141/Table5.7/min-bend-radius-b",
+                "rule_sets": [
+                  "pianc-wg141@0.3.0"
+                ],
+                "citation": "PIANC InCom WG 141, Design Guidelines for Inland Waterway Dimensions, PIANC Report 141, 2019, Table 5.7",
+                "origin": "guideline",
+                "status": "unverified",
+                "other_rules": []
+              },
+              {
+                "quantity": "design-depth",
+                "waterway": null,
+                "value": 3.25,
+                "unit": "m",
+                "rule": "pianc-wg141/5.3.4.3/design-depth-b",
+                "rule_sets": [
+                  "pianc-wg141@0.3.0"
+                ],
+                "citation": "PIANC InCom WG 141, Design Guidelines for Inland Waterway Dimensions, PIANC Report 141, 2019, 5.3.4.3",
+                "origin": "guideline",
+                "status": "unverified",
+                "other_rules": [
+                  {
+                    "rule": "owd/check/depth-covers-draught",
+                    "limit": 2.5
+                  },
+                  {
+                    "rule": "owd/5.3.4.3/depth-ratio-floor",
+                    "limit": 3.0
+                  }
+                ]
+              },
+              {
+                "quantity": "widening-at-rmin",
+                "waterway": null,
+                "value": 14.166666666666666,
+                "unit": "m",
+                "rule": "pianc-wg141/5.3.3/bend-widening-b",
+                "rule_sets": [
+                  "pianc-wg141@0.3.0"
+                ],
+                "citation": "PIANC InCom WG 141, Design Guidelines for Inland Waterway Dimensions, PIANC Report 141, 2019, 5.3.3",
+                "origin": "guideline",
+                "status": "unverified",
+                "other_rules": []
+              }
+            ],
+            "rules_notice": "Every Rule is unverified until a second reader checks it against its source."
+          },
+          "depends_on": "360a03f44fceebc9b833f2c39c694f1a401d101859431155f51e0fe9ef26ad22",
+          "engine_version": "0.3.1"
+        },
+        "alignment": {
+          "settings": null,
+          "results": null,
+          "depends_on": null,
+          "engine_version": null
+        },
+        "optimise": {
+          "settings": null,
+          "results": null,
+          "depends_on": null,
+          "engine_version": null
+        },
+        "volumes": {
+          "settings": null,
+          "results": null,
+          "depends_on": null,
+          "engine_version": null
+        }
+      }
+    }
+  ],
+  "active_option": "opt-1",
+  "preferred_option": null
 }

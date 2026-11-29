@@ -146,7 +146,7 @@ fn a_value_the_tool_cannot_give_yet_is_counted_and_does_not_fail_the_run() {
     let cases = store(&dir, |case| {
         case["expect"].as_array_mut().unwrap().push(json!({
             "name": "plan_cut_area_m2",
-            "read": {"pointer": "/stages/plan_cut/results/area_m2"},
+            "read": {"pointer": "/options/0/stages/plan_cut/results/area_m2"},
             "value": 0.0,
             "class": "not_yet_possible",
             "source": "SOURCE.md#design-line"
@@ -174,7 +174,7 @@ fn a_known_defect_passes_when_the_rule_is_met_not_when_the_old_value_is_matched(
     let cases = store(&dir, |case| {
         case["expect"].as_array_mut().unwrap().push(json!({
             "name": "required_radius_is_met",
-            "read": {"pointer": "/stages/alignment/results/checks/r_min_m"},
+            "read": {"pointer": "/options/0/stages/alignment/results/checks/r_min_m"},
             "value": 240.0,
             "class": "known_defect",
             "rule": {"at_least": 255.0},
@@ -196,7 +196,7 @@ fn a_known_defect_passes_when_the_rule_is_met_not_when_the_old_value_is_matched(
     let cases = store(&dir, |case| {
         case["expect"].as_array_mut().unwrap().push(json!({
             "name": "required_radius_is_met",
-            "read": {"pointer": "/stages/alignment/results/checks/r_min_m"},
+            "read": {"pointer": "/options/0/stages/alignment/results/checks/r_min_m"},
             "value": 240.0,
             "class": "known_defect",
             "rule": {"at_least": 300.0},

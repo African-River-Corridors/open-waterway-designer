@@ -872,7 +872,9 @@ fn splice_all(line: &[Pt], spans: &[(f64, f64, Option<&Vec<Pt>>)]) -> (Vec<Pt>, 
 
 /// One pass: prepare each window's ground (main thread, `in_flight` at a time), search the batch
 /// in parallel, splice, and undo the later of two windows whose lines cross, one at a time.
+#[allow(clippy::too_many_arguments)]
 fn run_pass(
+    start: &[Pt],
     cur: &[Pt],
     jobs: &[Job],
     cfg: &WindowConfig,
@@ -947,8 +949,8 @@ fn run_pass(
         });
         outcomes.extend(outs);
     }
-    // The splice, and no window that makes the line cross itself, break R_min or leave a short
-    // straight between opposite curves.
+    // The splice, and no window that makes the line cross itself, break R_min where `start` held
+    // it, or leave a short straight between opposite curves.
     loop {
         let spans: Vec<(f64, f64, Option<&Vec<Pt>>)> = outcomes
             .iter()
@@ -956,7 +958,7 @@ fn run_pass(
             .collect();
         let (joined, new_spans) = splice_all(cur, &spans);
         let adopted: Vec<bool> = outcomes.iter().map(|o| o.piece.is_some()).collect();
-        match join_verdict(cur, &joined, &new_spans, &adopted, &cfg.lattice) {
+        match join_verdict_from(start, cur, &joined, &new_spans, &adopted, &cfg.lattice) {
             JoinVerdict::Undo(k, reason) => {
                 outcomes[k].piece = None;
                 outcomes[k].rec.adopted = Adopted::None;
@@ -993,6 +995,32 @@ pub fn join_verdict(
     adopted: &[bool],
     lat: &LatticeConfig,
 ) -> JoinVerdict {
+    join_verdict_from(cur, cur, joined, spans, adopted, lat)
+}
+
+/// [`join_verdict`], with R_min read against `start`, the line the optimiser started from, so the
+/// second pass answers to the starting line and not to the first pass's line.
+///
+/// R_min: every place the joined line fails is read, not only the first, and a place
+/// fails anew unless `start` failed within two chords of it, no less tightly (a reading tolerance
+/// of 1 % of R_min). The check reads the line on samples a fixed step apart from each end, so a
+/// window that changes the line's length moves every forward sample after it and every backward
+/// sample before it: on a coarse stretch more than a chord from every window the same line can then
+/// read under R_min. That place is laid to the nearest adopted window that moved its samples (before
+/// it for a forward reading, after it for a backward one), else to the nearest adopted window. With
+/// every window undone the joined line is `cur`, so the loop of undoing ends with no new failure.
+pub fn join_verdict_from(
+    start: &[Pt],
+    cur: &[Pt],
+    joined: &[Pt],
+    spans: &[(f64, f64)],
+    adopted: &[bool],
+    lat: &LatticeConfig,
+) -> JoinVerdict {
+    use crate::alignment::radius_check::{
+        RADIUS_TOL, default_check_chord, radius_failure_readings,
+    };
+    let mut warnings = Vec::new();
     let crossings = self_crossings_m(joined);
     let start_crossings = self_crossings_m(cur);
     // A crossing the starting line has too is not a window's doing.
@@ -1011,54 +1039,81 @@ pub fn join_verdict(
                 .find(|(k, sp)| adopted[*k] && sp.0 - 1e-6 <= s && s <= sp.1 + 1e-6)
                 .map(|(k, _)| k)
         };
-        return match holder(s2).or_else(|| holder(s1)) {
-            Some(k) => JoinVerdict::Undo(k, "crosses_line"),
-            None => JoinVerdict::Keep(vec![format!(
-                "the joined line crosses itself at {s1:.0} m and {s2:.0} m and no adopted window \
-                 holds either point"
-            )]),
-        };
+        if let Some(k) = holder(s2).or_else(|| holder(s1)) {
+            return JoinVerdict::Undo(k, "crosses_line");
+        }
+        // Said, and the other checks still read.
+        warnings.push(format!(
+            "the joined line crosses itself at {s1:.0} m and {s2:.0} m and no adopted window holds \
+             either point"
+        ));
     }
     let r_min = lat.r_min_m;
-    let chord = crate::alignment::radius_check::default_check_chord(r_min);
+    let chord = default_check_chord(r_min);
+    // How far the stretch `a..b` of the joined line is from window `k`'s span (0 inside it).
+    let gap = |k: usize, a: f64, b: f64| (spans[k].0 - b).max(a - spans[k].1).max(0.0);
+    let held: Vec<usize> = (0..spans.len()).filter(|&k| adopted[k]).collect();
     // The adopted window that holds the stretch `a..b` of the joined line, or is nearest within a
     // chord.
     let nearest = |a: f64, b: f64| {
-        spans
-            .iter()
-            .enumerate()
-            .filter(|(k, _)| adopted[*k])
-            .map(|(k, sp)| (k, (sp.0 - b).max(a - sp.1).max(0.0)))
+        held.iter()
+            .map(|&k| (k, gap(k, a, b)))
             .filter(|(_, d)| *d <= chord)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(k, _)| k)
     };
-    let mut warnings = Vec::new();
-    // R_min on the joined line: every place it fails where the current line did not fail nearby.
-    let before = crate::alignment::radius_check::radius_failures(cur, chord, r_min);
-    let after = crate::alignment::radius_check::radius_failures(joined, chord, r_min);
-    let new_fail = after.iter().find(|p| {
-        !before
+    // R_min on the joined line: every place it fails where the starting line did not fail nearby,
+    // or failed less tightly.
+    let tol = 0.5 * RADIUS_TOL * r_min;
+    let before = radius_failure_readings(start, chord, r_min);
+    let after = radius_failure_readings(joined, chord, r_min);
+    let new_fail: Vec<_> = after
+        .iter()
+        .filter(|p| {
+            !before.iter().any(|q| {
+                libm::hypot(p.at[0] - q.at[0], p.at[1] - q.at[1]) <= 2.0 * chord
+                    && q.radius_m <= p.radius_m + tol
+            })
+        })
+        .map(|p| (p, linear::project(joined, p.at)))
+        .collect();
+    // A window that holds a failure, or is within a chord of it, made it.
+    if let Some(k) = new_fail.iter().find_map(|&(_, at)| nearest(at, at)) {
+        return JoinVerdict::Undo(k, "radius");
+    }
+    // Further than a chord from every window the line is as it was: the samples moved.
+    if let Some(&(p, at)) = new_fail.first() {
+        let moved = |k: &usize| {
+            if p.forward {
+                spans[*k].1 <= at
+            } else {
+                spans[*k].0 >= at
+            }
+        };
+        let by_gap = |a: &usize, b: &usize| gap(*a, at, at).total_cmp(&gap(*b, at, at));
+        let culprit = held
             .iter()
-            .any(|q| libm::hypot(p[0] - q[0], p[1] - q[1]) <= 2.0 * chord)
-    });
-    if let Some(&p) = new_fail {
-        let at = linear::project(joined, p);
-        if let Some(k) = nearest(at, at) {
+            .copied()
+            .filter(moved)
+            .min_by(by_gap)
+            .or_else(|| held.iter().copied().min_by(by_gap));
+        if let Some(k) = culprit {
             return JoinVerdict::Undo(k, "radius");
         }
         warnings.push(format!(
-            "the joined line reads under R_min near {at:.0} m and no adopted window holds it"
+            "the joined line reads {:.0} m, under R_min, near {at:.0} m and no adopted window holds \
+             it",
+            p.radius_m
         ));
     }
     // The minimum straight between opposite curves, read by the middle of each straight.
-    let (held, tol) = (held_min_straight(lat), 2.0 * lat.pitch_m);
+    let (held_m, tol) = (held_min_straight(lat), 2.0 * lat.pitch_m);
     let middle = |line: &[Pt], (a, l): (f64, f64)| linear::interpolate(line, a + 0.5 * l);
-    let before: Vec<Pt> = short_reversals(cur, r_min, held, tol)
+    let before: Vec<Pt> = short_reversals(cur, r_min, held_m, tol)
         .into_iter()
         .filter_map(|s| middle(cur, s))
         .collect();
-    let new_short = short_reversals(joined, r_min, held, tol)
+    let new_short = short_reversals(joined, r_min, held_m, tol)
         .into_iter()
         .find(|&s| {
             middle(joined, s).is_some_and(|p| {
@@ -1087,7 +1142,6 @@ pub fn optimise_windows(inp: &WindowInputs, cfg: &WindowConfig) -> Result<Window
     if line.len() < 2 {
         return Err("the starting line needs at least two points".into());
     }
-    let len = linear::length(line);
     let project = linear::ProjectIndex::new(line);
     let mut warnings: Vec<String> = Vec::new();
 
@@ -1168,8 +1222,16 @@ pub fn optimise_windows(inp: &WindowInputs, cfg: &WindowConfig) -> Result<Window
             cfg.threads, cfg.lattice.max_states, per_window_mb, cfg.memory_budget_mb
         ));
     }
-    let (line1, mut recs, spans1) =
-        run_pass(line, &jobs, cfg, inp, &project, in_flight, &mut warnings);
+    let (line1, mut recs, spans1) = run_pass(
+        line,
+        line,
+        &jobs,
+        cfg,
+        inp,
+        &project,
+        in_flight,
+        &mut warnings,
+    );
     let mut result = line1;
     let mut cancelled = (inp.cancel)();
 
@@ -1229,6 +1291,7 @@ pub fn optimise_windows(inp: &WindowInputs, cfg: &WindowConfig) -> Result<Window
         }
         if !jobs2.is_empty() {
             let (line2, recs2, _) = run_pass(
+                line,
                 &result,
                 &jobs2,
                 cfg,
@@ -1294,13 +1357,29 @@ pub fn optimise_windows(inp: &WindowInputs, cfg: &WindowConfig) -> Result<Window
         ));
     }
     let (min_radius_m, radius_ok) = radius_reading(&result, cfg.lattice.r_min_m);
+    if !radius_ok {
+        // Never silent: the join checks undo what they can, and what is left is said here.
+        let (r0, ok0) = radius_reading(line, cfg.lattice.r_min_m);
+        warnings.push(if ok0 {
+            format!(
+                "the result reads {min_radius_m:.0} m, under R_min ({:.0} m), where the starting \
+                 line held it ({r0:.0} m), and undoing a window did not mend it",
+                cfg.lattice.r_min_m
+            )
+        } else {
+            format!(
+                "the result reads {min_radius_m:.0} m, under R_min ({:.0} m); the starting line read \
+                 {r0:.0} m",
+                cfg.lattice.r_min_m
+            )
+        });
+    }
     let short = short_reversals(
         &result,
         cfg.lattice.r_min_m,
         held_min_straight(&cfg.lattice),
         2.0 * cfg.lattice.pitch_m,
     );
-    let _ = len;
     Ok(WindowsResult {
         self_crossing_m: first_self_crossing_m(&result),
         line: result,

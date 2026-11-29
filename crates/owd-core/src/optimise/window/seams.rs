@@ -2,7 +2,7 @@
 //! the ends of recorded cut-throughs and frozen reaches), then free seams between them on straights
 //! of the line that hug the river, chosen by a maximin dynamic programme.
 
-use crate::geom::overlay::{PolygonIndex, point_polygon_distance};
+use crate::geom::overlay::PolygonIndex;
 use crate::geom::{Polygon, Pt, linear};
 
 /// What a seam is.
@@ -168,7 +168,6 @@ fn edge_distance(river: &[Polygon], p: Pt) -> f64 {
             best = best.min(linear::point_line_distance(p, ring));
         }
     }
-    let _ = point_polygon_distance;
     best
 }
 

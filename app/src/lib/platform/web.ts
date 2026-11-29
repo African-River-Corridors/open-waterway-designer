@@ -3,11 +3,11 @@
 // downloads one. A run that is cancelled ends the worker, and a new worker starts from the design as
 // it was before the run. Errors thrown by the session are strings; they become rejected promises.
 import { Host as WorkerHost } from "./host";
-import type { FileDropEvent, Platform, ReachProgress } from "./types";
+import type { FileDropEvent, Platform, ReachProgress, StageProgress } from "./types";
 import { PROJECT_FILE, allowed, forget, handleFolder, itemState, listing, readAll, remember, remembered, type DirHandleLike, type ProjectFolder } from "../project";
 
 /** The design worker, and the requests waiting on it (host.ts). */
-const newHost = (onProgress: (n: number) => void, onReach: (p: ReachProgress) => void) => new WorkerHost(() => new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }), onProgress, onReach);
+const newHost = (onProgress: (p: StageProgress) => void, onReach: (p: ReachProgress) => void) => new WorkerHost(() => new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }), onProgress, onReach);
 type Host = WorkerHost;
 
 const LAST_DESIGN = "owd.lastDesign";
@@ -70,8 +70,8 @@ function pickFile(accept: string): Promise<File | null> {
 type SaveHandle = { name: string; createWritable: () => Promise<{ write: (t: string) => Promise<void>; close: () => Promise<void> }> };
 
 /** The feature inputs (BLD-1), by their key in the design and in `owd-project.json`. */
-const FEATURE_KEYS: string[] = ["buildings", "points_of_interest", "settlements"];
-const FEATURE_WORDS: Record<string, string> = { buildings: "buildings", points_of_interest: "places", settlements: "settlements" };
+const FEATURE_KEYS: string[] = ["buildings", "points_of_interest", "settlements", "roads"];
+const FEATURE_WORDS: Record<string, string> = { buildings: "buildings", points_of_interest: "places", settlements: "settlements", roads: "roads" };
 
 const bytesOf = async (file: File) => new Uint8Array(await file.arrayBuffer());
 
@@ -99,8 +99,8 @@ async function writeIn(folder: ProjectFolder, path: string, data: string | Uint8
 }
 
 export async function createWebPlatform(): Promise<Platform> {
-  const progressHandlers = new Set<(n: number) => void>();
-  const onProgress = (n: number) => progressHandlers.forEach((h) => h(n));
+  const progressHandlers = new Set<(p: StageProgress) => void>();
+  const onProgress = (p: StageProgress) => progressHandlers.forEach((h) => h(p));
   const reachHandlers = new Set<(p: ReachProgress) => void>();
   const onReach = (p: ReachProgress) => reachHandlers.forEach((h) => h(p));
   let host = newHost(onProgress, onReach);
@@ -113,12 +113,24 @@ export async function createWebPlatform(): Promise<Platform> {
   /** The feature files the session holds (BLD-1: buildings, points of interest, settlements), kept so a
    * restart can attach them again: the path or name the session recorded them under, and the file. */
   let features: Record<string, { name: string; file: Blob }> = {};
+  /** The structures layer the session holds (spec 0030), kept so a restart attaches it again. */
+  let structuresFile: { name: string; file: Blob } | null = null;
   /** The Rule Set files loaded in this session, kept so a restart loads them again (#499). */
   const ruleSetTexts: string[] = [];
   /** Whether the design has unsaved changes, as the last snapshot said (or as it was before a restart). */
   let dirty = false;
   let carriedDirty = false;
-  let running: { stage: string; cancelled: boolean } | null = null;
+  /** The run or network step under way. It is running from the press, while the design is first saved
+   * for a restart; `started` once the work is in the worker, so Cancel then ends the worker. A Cancel
+   * before that only marks it, and the work never starts. */
+  let running: { stage: string; cancelled: boolean; started: boolean } | null = null;
+  /** Cancel what is running: end the worker if the work is in it; if not, the work sees the mark and stops. */
+  function cancelRunning() {
+    if (!running) return false;
+    running.cancelled = true;
+    if (running.started) host.end(CANCELLED);
+    return true;
+  }
 
   const json = async <T>(method: string, ...args: unknown[]): Promise<T> => JSON.parse(await host.rpc<string>(method, ...args)) as T;
 
@@ -313,6 +325,27 @@ export async function createWebPlatform(): Promise<Platform> {
           snap = await change("snapshot");
         }
       }
+      // The structures layer the design names (spec 0030), from its path in the folder. A layer edited since
+      // the design saw it is read too, and the session says the structures changed.
+      structuresFile = null;
+      if ((snap as unknown as { document?: { inputs?: Record<string, unknown> } }).document?.inputs?.structures_layer) {
+        // A layer outside the project has no place here (the session warns of it); a layer that will
+        // not read is said in a note. Either way the rest of the project opens.
+        const where = (await json<{ layer: string | null }>("structures_paths")).layer;
+        if (where) {
+          try {
+            const file = await folder.read(where);
+            if (file) {
+              say(`Loading ${where}…`);
+              snap = await change("attach_structures_layer", where, await readAll(file));
+              structuresFile = { name: where, file };
+            }
+          } catch (e) {
+            notes.push(`${where} was not loaded: ${String(e)}`);
+            snap = await change("snapshot");
+          }
+        }
+      }
       snap.project_note = notes.length ? notes.join(" ") : null;
       snap.project_added = added.length ? `The project added ${added.length} input${added.length === 1 ? "" : "s"} to the design (${added.join(", ")}). Save to keep ${added.length === 1 ? "it" : "them"}.` : null;
       handle = null;
@@ -376,29 +409,35 @@ export async function createWebPlatform(): Promise<Platform> {
     for (const text of ruleSetTexts) await host.rpc("load_rule_set_text", text);
     await host.rpc("open_text_file", before.name, before.text, before.dem ?? undefined);
     for (const [key, f] of Object.entries(features)) await host.rpc("attach_features", key, f.name, await readAll(f.file)).catch(() => {});
+    if (structuresFile) await host.rpc("attach_structures_layer", structuresFile.name, await readAll(structuresFile.file)).catch(() => {});
     carriedDirty = before.dirty;
   }
 
   async function runStage(stage: string, method: string | null) {
-    const snap = await json<{ file_name: string; dirty: boolean }>("snapshot");
-    const before = { name: docName(snap), text: await host.rpc<string>("save_text", docName(snap)), dem, dirty: snap.dirty || carriedDirty };
-    running = { stage, cancelled: false };
-    const mine = running;
+    const mine = { stage, cancelled: false, started: false };
+    running = mine;
     try {
-      const result = await json<{ dirty: boolean; title: string; file_name: string }>("run_stage", stage, method ?? undefined);
-      carriedDirty = false;
-      return follow(result);
-    } catch (e) {
-      // Cancel ended the worker; so can a stage that stopped unexpectedly. Either way the design is as it was.
-      let alive = true;
-      if (!mine.cancelled) await host.rpc("ping").catch(() => (alive = false));
-      if (mine.cancelled || !alive) {
-        await restart(before);
-        const back = await change<{ dirty: boolean; title: string; file_name: string }>("snapshot");
-        if (mine.cancelled) return { ...back, run: { stage, outcome: "cancelled" } };
-        throw "the stage stopped unexpectedly: the design is as it was";
+      const snap = await json<{ file_name: string; dirty: boolean }>("snapshot");
+      const before = { name: docName(snap), text: await host.rpc<string>("save_text", docName(snap)), dem, dirty: snap.dirty || carriedDirty };
+      // Cancelled before the run began: the worker never changed the design.
+      if (mine.cancelled) return { ...(await change<{ dirty: boolean; title: string; file_name: string }>("snapshot")), run: { stage, outcome: "cancelled" } };
+      mine.started = true;
+      try {
+        const result = await json<{ dirty: boolean; title: string; file_name: string }>("run_stage", stage, method ?? undefined);
+        carriedDirty = false;
+        return follow(result);
+      } catch (e) {
+        // Cancel ended the worker; so can a stage that stopped unexpectedly. Either way the design is as it was.
+        let alive = true;
+        if (!mine.cancelled) await host.rpc("ping").catch(() => (alive = false));
+        if (mine.cancelled || !alive) {
+          await restart(before);
+          const back = await change<{ dirty: boolean; title: string; file_name: string }>("snapshot");
+          if (mine.cancelled) return { ...back, run: { stage, outcome: "cancelled" } };
+          throw "the stage stopped unexpectedly: the design is as it was";
+        }
+        throw e;
       }
-      throw e;
     } finally {
       if (running === mine) running = null;
     }
@@ -422,20 +461,24 @@ export async function createWebPlatform(): Promise<Platform> {
   /** Network work in the worker (a route, a reach step). Cancel ends the worker, as for a stage, and
    * the design comes back as it was. */
   async function network(method: string, ...args: unknown[]) {
-    const snap = await json<{ file_name: string; dirty: boolean }>("snapshot");
-    const before = { name: docName(snap), text: await host.rpc<string>("save_text", docName(snap)), dem, dirty: snap.dirty || carriedDirty };
-    running = { stage: method, cancelled: false };
-    const mine = running;
+    const mine = { stage: method, cancelled: false, started: false };
+    running = mine;
     try {
-      const result = await change<{ dirty: boolean; title: string; file_name: string }>(method, ...args);
-      carriedDirty = false;
-      return result;
-    } catch (e) {
-      if (mine.cancelled) {
-        await restart(before);
-        throw "cancelled: the design is as it was";
+      const snap = await json<{ file_name: string; dirty: boolean }>("snapshot");
+      const before = { name: docName(snap), text: await host.rpc<string>("save_text", docName(snap)), dem, dirty: snap.dirty || carriedDirty };
+      if (mine.cancelled) throw "cancelled: the design is as it was";
+      mine.started = true;
+      try {
+        const result = await change<{ dirty: boolean; title: string; file_name: string }>(method, ...args);
+        carriedDirty = false;
+        return result;
+      } catch (e) {
+        if (mine.cancelled) {
+          await restart(before);
+          throw "cancelled: the design is as it was";
+        }
+        throw e;
       }
-      throw e;
     } finally {
       if (running === mine) running = null;
     }
@@ -447,6 +490,11 @@ export async function createWebPlatform(): Promise<Platform> {
     if (FEATURE_KEYS.includes(role)) {
       const snap = await change("load_features", role, file.name, await readAll(file));
       features[role] = { name: file.name, file };
+      return snap;
+    }
+    if (role === "structures_layer") {
+      const snap = await change("load_structures_layer", file.name, await readAll(file));
+      structuresFile = { name: file.name, file };
       return snap;
     }
     if (role === "dem") {
@@ -463,6 +511,8 @@ export async function createWebPlatform(): Promise<Platform> {
     if (!confirmDiscard()) return null;
     const base = import.meta.env.BASE_URL;
     const [text, tif] = await Promise.all([fetch(`${base}examples/${EXAMPLE}`).then((r) => (r.ok ? r.text() : Promise.reject(`cannot load the example (${r.status})`))), fetch(`${base}examples/${EXAMPLE_DEM}`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(`cannot load the example DEM (${r.status})`)))]);
+    // A server that does not have the example answers with the page: say so, not "not valid JSON".
+    if (text.trimStart().startsWith("<")) throw `cannot load the example: the server sent a page in place of ${base}examples/${EXAMPLE}`;
     dem = new Blob([tif]);
     features = {};
     handle = null;
@@ -565,26 +615,54 @@ export async function createWebPlatform(): Promise<Platform> {
       return change("clear_features", a.key);
     },
     set_building_filters: (a) => change("set_building_filters", JSON.stringify(a.filters ?? {})),
+    clear_structures_layer: async () => {
+      structuresFile = null;
+      return change("clear_structures_layer");
+    },
+    structure_models: async () => {
+      // In a project the models are read from its folder; a layer loaded alone has none to read.
+      const p = project;
+      const out: Record<string, Uint8Array> = {};
+      if (!p) return out;
+      const { models } = await json<{ models: Record<string, string> }>("structures_paths");
+      for (const [name, where] of Object.entries(models)) {
+        const file = await p.folder.read(where).catch(() => null);
+        if (file) out[name] = await readAll(file);
+      }
+      return out;
+    },
+    add_structure: async (a) => {
+      const p = project;
+      if (!p) throw "Open a project folder to add a structure: OWD writes it into the project's structures layer, and its model into models/.";
+      const model = a.model instanceof File ? a.model : null;
+      const bytes = model ? await readAll(model) : undefined;
+      const w = await json<{ layer_path: string; layer_text: string; model_path: string | null }>("add_structure", JSON.stringify(a.structure), model?.name ?? undefined, bytes);
+      // The model first and the layer last: the design records the layer only when both are written,
+      // so a failed write leaves the design as it was.
+      if (w.model_path && bytes) await writeIn(p.folder, w.model_path, bytes);
+      await writeIn(p.folder, w.layer_path, w.layer_text);
+      const snap = await change("structure_written", w.layer_path, w.layer_text);
+      structuresFile = { name: w.layer_path, file: new Blob([w.layer_text]) };
+      return snap;
+    },
     feature_map: (a) => json("feature_map", a.key),
     building_conflicts: () => json("building_conflicts"),
+    road_bridges: () => json("road_bridges"),
     feature_card: (a) => json("feature_card", a.key, a.fid, (a.pool as number | null) ?? undefined),
     features_flooded: (a) => json("features_flooded", a.key, a.pool, a.minDepth),
     set_water: (a) => change("set_water", a.level, a.fall),
     set_alignment_settings: (a) => change("set_alignment_settings", a.method, JSON.stringify(a.settings)),
     set_optimise_settings: (a) => change("set_optimise_settings", JSON.stringify(a.settings)),
+    set_refine_settings: (a) => change("set_refine_settings", JSON.stringify(a.settings)),
     set_terrain_limit: (a) => change("set_terrain_limit", (a.gib as string) ?? ""),
     set_downstream_point: (a) => change("set_downstream_point", (a.point as string) ?? ""),
     set_mouth: (a) => change("set_mouth", (a.mouth as string) ?? ""),
+    set_title: (a) => change("set_title", (a.title as string) ?? ""),
     set_run_inputs: (a) => change("set_run_inputs", (a.objective as string) ?? "", (a.limits as string) ?? "", (a.targetLevel as string) ?? ""),
     edit_bank: (a) => change("edit_bank", a.side, JSON.stringify(a.edit)),
     undo_bank_edit: () => change("undo_bank_edit"),
     run_stage: (a) => runStage(a.stage as string, (a.method as string | null) ?? null),
-    cancel_run: async () => {
-      if (!running) return false;
-      running.cancelled = true;
-      host.end(CANCELLED);
-      return true;
-    },
+    cancel_run: async () => cancelRunning(),
     fetch_dem: () => Promise.reject("Fetching a DEM is not offered in the browser: load a GeoTIFF instead."),
     basemap_tiles: async () => null,
     reach_route: async (a) => {
@@ -613,9 +691,7 @@ export async function createWebPlatform(): Promise<Platform> {
     },
     reach_step: (a) => network("reach_step", a.step as string, (a.percentile as number | null) ?? undefined, reachAt),
     reach_cancel: async () => {
-      if (!running) return;
-      running.cancelled = true;
-      host.end(CANCELLED);
+      cancelRunning();
     },
     set_bed: (a) => change("set_bed", (a.depth as string) ?? "", (a.table as string) ?? "", (a.season as string) ?? ""),
     run_fits: () => change("run_fits"),

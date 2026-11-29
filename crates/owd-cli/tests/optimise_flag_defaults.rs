@@ -10,10 +10,12 @@ use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
 
+mod common;
+
 /// The flags of `owd optimise` whose default is a number or a list, with the setting that holds
-/// it. `--sites` sets the list of sites; with no list, the stage puts a site every `site_step_m`.
-const FLAGS: [(&str, &str); 4] = [
-    ("--sites", "site_step_m"),
+/// it. `--sites` has none: with no list, the stage searches the engineer's weir sites, and with
+/// none of those it chooses no weirs (spec 0029).
+const FLAGS: [(&str, &str); 3] = [
     ("--lifts", "lifts_m"),
     ("--wet-weight", "wet_weight"),
     ("--dry-weight", "dry_weight"),
@@ -81,7 +83,7 @@ fn the_help_of_owd_optimise_shows_the_default_the_stage_uses() {
     // The settings the optimise stage wrote into an example. The user set the sites only.
     let example =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/web/river-rolling-circle.owd");
-    let doc: Value = serde_json::from_str(&std::fs::read_to_string(example).unwrap()).unwrap();
+    let doc: Value = common::read_view(example);
     let defaults = &doc["stages"]["optimise"]["settings"];
 
     let out = Command::new(env!("CARGO_BIN_EXE_owd"))

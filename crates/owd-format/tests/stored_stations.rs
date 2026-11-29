@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 use std::cell::Cell;
 use std::path::PathBuf;
 
+mod common;
+
 fn web() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/web")
 }
@@ -250,12 +252,12 @@ fn a_stale_record_is_not_drawn_and_a_record_without_stations_says_so() {
 
     // A fresh record with no stations (saved before they were stored): refused with no terrain,
     // walked again with it, and said so.
-    let mut doc: Value = serde_json::from_str(&new).unwrap();
+    let mut doc: Value = common::view_of(&new);
     doc["stages"]["volumes"]["results"]
         .as_object_mut()
         .unwrap()
         .remove("sections");
-    let s = Session::open(&doc.to_string()).unwrap();
+    let s = Session::open(&common::one_option_text(&doc)).unwrap();
     let e = s.section_stations(ID, &[], None).unwrap_err().to_string();
     assert!(e.contains("holds no stations"), "{e}");
     let w = s
@@ -276,7 +278,7 @@ fn stations_saved_without_the_top_of_cut_are_walked_again_and_say_so() {
     let (new, dem) = stored();
     let grid = geotiff::read_bytes(&dem).unwrap();
     let t = dem_sampler(&grid, Some(32630)).unwrap();
-    let mut doc: Value = serde_json::from_str(&new).unwrap();
+    let mut doc: Value = common::view_of(&new);
     for st in doc["stages"]["volumes"]["results"]["sections"]["stations"]
         .as_array_mut()
         .unwrap()
@@ -285,7 +287,7 @@ fn stations_saved_without_the_top_of_cut_are_walked_again_and_say_so() {
         o.shift_remove("top_of_cut_left_m");
         o.shift_remove("top_of_cut_right_m");
     }
-    let text = doc.to_string();
+    let text = common::one_option_text(&doc);
     let s = Session::open(&text).unwrap();
     assert!(s.stored_stations(ID).unwrap().is_none());
     let e = s.section_stations(ID, &[], None).unwrap_err().to_string();

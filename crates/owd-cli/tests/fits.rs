@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod common;
+
 fn owd(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_owd"))
         .args(args)
@@ -108,8 +110,7 @@ fn fits_answers_every_class_and_stores_the_answer_in_the_document() {
     // The old `CEMT_VIa_motor_NL2011`, by its catalogue id (spec 0015 T0).
     assert_eq!(rs["largest_fitting"], "RWS-M12");
     // The document holds it, and the table reads the same.
-    let text = std::fs::read_to_string(&doc).unwrap();
-    let d: Value = serde_json::from_str(&text).unwrap();
+    let d: Value = common::read_view(&doc);
     assert_eq!(d["fits"]["results"], v["fits"]);
     assert!(owd(&["validate", &doc]).status.success());
     let t = out(&owd(&["fits", &doc]));
@@ -135,7 +136,7 @@ fn all_checks_every_class_of_the_catalogue_and_is_kept_in_the_settings() {
             .iter()
             .any(|c| c["vessel_standard_id"] == "CEMT-VIb-motor")
     );
-    let d: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let d: Value = common::read_view(&doc);
     assert_eq!(d["fits"]["settings"]["all_classes"], true);
     // Back to the default 12: the setting goes, so an `--all` answer reads as stale until rerun.
     let o = owd(&["fits", &doc, "--json"]);
@@ -147,7 +148,7 @@ fn all_checks_every_class_of_the_catalogue_and_is_kept_in_the_settings() {
             .len(),
         12
     );
-    let d: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let d: Value = common::read_view(&doc);
     assert!(d["fits"]["settings"]["all_classes"].is_null());
 }
 
@@ -194,7 +195,7 @@ fn a_document_with_no_answer_and_a_bad_ruleset_are_refused() {
     let v: Value = serde_json::from_str(&out(&o)).unwrap();
     assert_eq!(v["fits"]["rule_sets"].as_array().unwrap().len(), 2);
     // The choices are kept for the next run.
-    let d: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let d: Value = common::read_view(&doc);
     assert_eq!(
         d["fits"]["settings"]["rule_sets"],
         json!(["PIANC-A", "PIANC-B"])
@@ -367,7 +368,7 @@ fn a_local_dem_and_a_fixed_water_level_go_in_with_import() {
     let o = ok(owd(&["fits", &doc, "--json"]));
     let v: Value = serde_json::from_str(&out(&o)).unwrap();
     assert_eq!(v["fits"]["mode"], "full", "{}", v["fits"]);
-    let d: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let d: Value = common::read_view(&doc);
     assert_eq!(d["inputs"]["dem"]["path"], "dem.tif");
     ok(owd(&["validate", &doc]));
 }
@@ -425,7 +426,7 @@ fn with_both_banks_the_default_reads_the_reference_line_and_stores_it() {
     let v: Value = serde_json::from_str(&out(&o)).unwrap();
     assert_eq!(v["fits"]["plan_line"], "reference");
     assert!(v["fits"].get("plan_line_note").is_none());
-    let d: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let d: Value = common::read_view(&doc);
     let rl = &d["stages"]["reference_line"]["results"]["line"]["coordinates"];
     assert!(rl.as_array().unwrap().len() > 2);
     assert!(owd(&["validate", &doc]).status.success());
@@ -523,7 +524,7 @@ fn draught_sets_every_class_s_draught_and_is_kept_in_the_settings() {
     assert!(shallow.iter().all(|c| depth(c) == 0), "{shallow:?}");
     let (_, deep) = rows(&["fits", &doc, "--draught", "3.5", "--json"]);
     assert!(deep.iter().all(|c| depth(c) > 0));
-    let d: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let d: Value = common::read_view(&doc);
     assert_eq!(d["fits"]["settings"]["draught_m"], 3.5);
     let t = out(&owd(&["fits", &doc, "--show"]));
     assert!(t.contains("Draught: 3.5 m for every class"), "{t}");

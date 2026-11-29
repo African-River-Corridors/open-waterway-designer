@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod common;
+
 fn owd(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_owd"))
         .args(args)
@@ -91,7 +93,7 @@ fn the_sweep_answers_in_json_and_is_kept_in_the_study() {
     assert_eq!(e["draught_m"], 2.0);
     assert_eq!(e["notice"], "Screening \u{2014} not for construction");
     assert_eq!(v["status"], "fresh");
-    let d: Value = serde_json::from_str(&std::fs::read_to_string(&doc).unwrap()).unwrap();
+    let d: Value = common::read_view(&doc);
     assert_eq!(d["stages"]["envelope"]["results"], *e);
     assert!(owd(&["validate", &doc]).status.success());
     // The table says the same, with the notices.

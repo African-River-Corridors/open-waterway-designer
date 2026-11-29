@@ -105,6 +105,27 @@ impl<K: Hash + Eq + Copy, V: Weigh + Clone> Lru<K, V> {
         self.order.insert(self.clock, k);
     }
 
+    /// Keep only the entries `keep` says yes to; the others go, and are not counted as evictions.
+    pub fn retain(&mut self, mut keep: impl FnMut(&K, &V) -> bool) {
+        let gone: Vec<(K, u64)> = self
+            .map
+            .iter()
+            .filter(|(k, (_, v))| !keep(k, v))
+            .map(|(k, (t, _))| (*k, *t))
+            .collect();
+        for (k, t) in gone {
+            self.order.remove(&t);
+            if let Some((_, v)) = self.map.remove(&k) {
+                self.stats.bytes -= v.bytes();
+            }
+        }
+    }
+
+    /// Every entry held, in no order.
+    pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
+        self.map.iter().map(|(k, (_, v))| (k, v))
+    }
+
     pub fn len(&self) -> usize {
         self.map.len()
     }

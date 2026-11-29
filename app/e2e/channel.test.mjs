@@ -74,9 +74,9 @@ describe("the tile addresses with a terrain state", () => {
 });
 
 describe("the Channel and Cut extent layers", () => {
-  it("are in the Layers list after the design line: the channel on, the cut extent off", () => {
+  it("are in the Layers list after the design line (and step 4's line beside it): the channel on, the cut extent off", () => {
     const ids = MAP_LAYERS.map((l) => l.id);
-    assert.deepEqual(ids.slice(ids.indexOf("design-line"), ids.indexOf("design-line") + 3), ["design-line", "channel", "cut"]);
+    assert.deepEqual(ids.slice(ids.indexOf("design-line"), ids.indexOf("design-line") + 4), ["design-line", "weir-step-line", "channel", "cut"]);
     assert.deepEqual(MAP_LAYERS.filter((l) => l.id === "channel" || l.id === "cut").map((l) => l.label), ["Channel", "Cut extent"]);
     assert.equal(defaultTicks().channel, true);
     assert.equal(defaultTicks().cut, false);

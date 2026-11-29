@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "StageRecord",
-  "description": "One stage as the document stores it.",
+  "description": "One stage's contract: its settings and its output. A design file does not store this record: it\nkeeps the output as `results` and the engine's version as `engine_version` (see\n`schema/owd.schema.json`).",
   "type": "object",
   "properties": {
     "version": {

@@ -4,12 +4,16 @@ import assert from "node:assert/strict";
 import { LAYERS_KEY, MAP_LAYERS, STARTS_OFF, STYLE_LAYERS, defaultTicks, loadLayerTicks, parseTicks, saveLayerTicks, serialiseTicks } from "../src/lib/mapLayers.ts";
 
 describe("the map layer ticks", () => {
-  it("lists the seventeen layers, each with the map layers it shows or hides", () => {
-    assert.deepEqual(MAP_LAYERS.map((l) => l.label), ["River polygon", "Centreline", "Bank lines", "Design line", "Channel", "Cut extent", "Constraint stretches", "Station marks", "Weirs and locks", "Pool levels", "Pool water", "Places", "Buildings", "Settlements", "Terrain shading", "Contours", "Imagery"]);
-    for (const l of MAP_LAYERS) assert.ok(STYLE_LAYERS[l.id].length > 0, l.id);
+  it("lists the thirty layers, each with the map layers it shows or hides", () => {
+    assert.deepEqual(MAP_LAYERS.map((l) => l.label), ["River polygon", "Centreline", "Bank lines", "Design line", "Weir step line", "Channel", "Cut extent", "Constraint stretches", "Station marks", "Vessel", "Swept path", "Weirs and locks", "Pool levels", "Pool water", "Places", "Roads", "Buildings", "Settlements", "Structures", "Bridges", "Quays", "Control structures", "Navigation aids", "Transshipment points", "Other", "Terrain shading", "Contours", "Sea marks", "Sea-bed depth", "Imagery"]);
+    // A kind of structure has no map layer of its own: its tick filters the Structures layer (spec 0030).
+    for (const l of MAP_LAYERS) assert.ok(STYLE_LAYERS[l.id].length > 0 || l.sub === "structures-layer", l.id);
   });
-  it("are all on by default but the cut extent, the pool water, the terrain shading, the contours, the buildings and the settlements, and for stored text that is not ours", () => {
-    assert.deepEqual(STARTS_OFF, ["cut", "pool-water", "terrain-shading", "contours", "buildings", "settlements"]);
+  it("are all on by default but the weir step line, the cut extent, the pool levels, the pool water, the terrain shading, the contours, the buildings, the settlements and the two sea layers, and for stored text that is not ours", () => {
+    assert.deepEqual(STARTS_OFF, ["weir-step-line", "cut", "pool-levels", "pool-water", "terrain-shading", "contours", "buildings", "settlements", "sea-marks", "sea-depth"]);
+    // The weirs and their labels show; the pool labels wait to be asked for, their layer still in the list.
+    assert.deepEqual([defaultTicks().structures, defaultTicks()["pool-levels"]], [true, false]);
+    assert.ok(MAP_LAYERS.some((l) => l.id === "pool-levels"));
     for (const l of MAP_LAYERS) assert.equal(defaultTicks()[l.id], !STARTS_OFF.includes(l.id), l.id);
     for (const text of [null, "", "{", "{}", "7", '["no-such-layer"]']) assert.deepEqual(parseTicks(text), defaultTicks(), String(text));
   });
@@ -32,12 +36,15 @@ describe("the map layer ticks", () => {
     assert.equal(serialiseTicks(lines), '["contours"]');
     assert.deepEqual(parseTicks('["contours"]'), lines);
     assert.equal(parseTicks('["terrain-shading","imagery"]').contours, false);
-    // The weirs and locks and the pool levels (MAP-4) start on, the pool water off; older text reads as before.
+    // The weirs and locks (MAP-4) start on, the pool levels and the pool water off.
     const water = { ...defaultTicks(), "pool-water": true, structures: false };
     assert.equal(serialiseTicks(water), '["structures","pool-water"]');
     assert.deepEqual(parseTicks('["structures","pool-water"]'), water);
     assert.deepEqual(parseTicks('["contours"]'), lines);
-    assert.equal(parseTicks('["imagery"]')["pool-levels"], true);
+    assert.equal(parseTicks('["imagery"]')["pool-levels"], false);
+    const pools = { ...defaultTicks(), "pool-levels": true };
+    assert.equal(serialiseTicks(pools), '["pool-levels"]');
+    assert.deepEqual(parseTicks(serialiseTicks(pools)), pools);
     // The places start on, the buildings and the settlements off (BLD-1); older text reads as before.
     const places = { ...defaultTicks(), buildings: true, places: false };
     assert.equal(serialiseTicks(places), '["places","buildings"]');

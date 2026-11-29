@@ -12,6 +12,8 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod common;
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -140,7 +142,7 @@ fn json_lists_failed_checks(o: &Output) -> bool {
 }
 
 fn read(dir: &Path, doc: &str) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(dir.join(doc)).unwrap()).unwrap()
+    common::read_view(dir.join(doc))
 }
 
 /// One command on a failing design, without and with `--strict`.
@@ -159,7 +161,7 @@ fn check_failing_edited(
     let dir = failing_design(tag);
     let mut base = read(&dir, "base.owd");
     edit(&mut base);
-    std::fs::write(dir.join("base.owd"), base.to_string()).unwrap();
+    common::write_view(dir.join("base.owd"), &base);
     let (a, b) = (
         prepared(&dir, "plain.owd", setup),
         prepared(&dir, "strict.owd", setup),

@@ -6,9 +6,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { remote } from "webdriverio";
+import { launch, pick } from "./browser.mjs";
+import { item, press } from "./menu.mjs";
 import { serve } from "./web-server.mjs";
-import { buildings, places, settlements } from "./synthetic-places.mjs";
+import { buildings, places, roads, settlements } from "./synthetic-places.mjs";
 
 const here = import.meta.dirname;
 const FIXTURES = path.resolve(here, "../../examples/web");
@@ -32,17 +33,8 @@ after(async () => {
   server?.close();
 });
 
-const chromeBinary = process.env.CHROME_BINARY ?? (fs.existsSync("/Applications/Google Chrome.app") ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : undefined);
 async function start() {
-  const b = await remote({
-    logLevel: "warn",
-    strictSelectors: false,
-    capabilities: {
-      browserName: "chrome",
-      "wdio:enforceWebDriverClassic": true,
-      "goog:chromeOptions": { ...(chromeBinary ? { binary: chromeBinary } : {}), args: ["--headless=new", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--window-size=1500,950"] },
-    },
-  });
+  const b = await launch();
   sessions.push(b);
   await b.url(`${origin}/owd/app`);
   await until(b, "the app", async () => (await exists(b, "file-label")) && (await exists(b, "web-label")));
@@ -53,21 +45,12 @@ const until = (b, what, check, timeout = 60000) => b.waitUntil(check, { timeout,
 const tid = (b, id) => b.$(`[data-testid="${id}"]`);
 const text = async (b, id) => (await tid(b, id)).getText();
 const exists = async (b, id) => (await tid(b, id)).isExisting();
-async function pick(b, open, file) {
-  await b.execute(() => {
-    HTMLInputElement.prototype.click = function () {};
-  });
-  await open();
-  const picker = await tid(b, "file-picker");
-  await picker.waitForExist({ timeout: 5000 });
-  await picker.setValue(file);
-}
 /** Load a feature file through its row's Load… button and the file chooser, as a user does. */
 async function loadFeatures(b, role, name, data) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "owd-web-features-file-"));
   const file = path.join(dir, name);
   fs.writeFileSync(file, JSON.stringify(data));
-  await pick(b, async () => (await tid(b, `load-${role}`)).click(), file);
+  await pick(b, tid(b, `load-${role}`), file);
   return true;
 }
 const box = (b, id) =>
@@ -102,9 +85,9 @@ describe("buildings, places and settlements (BLD-1)", () => {
     assert.deepEqual(await box(b, "places"), { checked: true, disabled: true, row: "Places none loaded" });
     assert.deepEqual(await box(b, "settlements"), { checked: false, disabled: true, row: "Settlements none loaded" });
     await (await tid(b, "layers-button")).click();
-    await pick(b, async () => (await b.$("button=Open")).click(), doc);
+    await pick(b, item(b, "open"), doc);
     await until(b, "the design", async () => (await text(b, "file-label")).includes("river-pools.owd"));
-    await pick(b, async () => (await tid(b, "load-dem")).click(), path.join(FIXTURES, "river-dem.tif"));
+    await pick(b, tid(b, "load-dem"), path.join(FIXTURES, "river-dem.tif"));
     await until(b, "the DEM", async () => (await text(b, "data-dem")).includes("river-dem.tif"));
 
     // 400 buildings within 300 m of the river: recorded by reference, so the design stays small.
@@ -183,9 +166,9 @@ describe("buildings, places and settlements (BLD-1)", () => {
   it("places with their names, kinds and blocks, and settlements with the share a pool floods: loaded by Load…, decluttered with the larger place kept, a legend of the kinds, click cards, and the design text unchanged by the ticks", async () => {
     const b = await start();
     const doc = poolsDesign();
-    await pick(b, async () => (await b.$("button=Open")).click(), doc);
+    await pick(b, item(b, "open"), doc);
     await until(b, "the design", async () => (await text(b, "file-label")).includes("river-pools.owd"));
-    await pick(b, async () => (await tid(b, "load-dem")).click(), path.join(FIXTURES, "river-dem.tif"));
+    await pick(b, tid(b, "load-dem"), path.join(FIXTURES, "river-dem.tif"));
     await until(b, "the DEM", async () => (await text(b, "data-dem")).includes("river-dem.tif"));
     await loadFeatures(b, "points_of_interest", "places.geojson", places());
     await until(b, "the places row", async () => (await text(b, "data-points_of_interest")) === "6 places");
@@ -197,13 +180,14 @@ describe("buildings, places and settlements (BLD-1)", () => {
     await until(b, "the places on the map", async () => Number(await featuresAttr(b, "data-places")) === 6);
     assert.equal(await featuresAttr(b, "data-place-kinds"), "community bridge quay other");
     assert.equal(await featuresAttr(b, "data-place-blocks"), "2");
-    await until(b, "the legend", () => exists(b, "place-legend"));
-    assert.equal((await text(b, "place-legend")).replace(/\s+/g, " ").trim(), "Community B Bridge Q Quay Other");
+    // The legend (spec 0032) lists each kind drawn in view, in the registry's order.
+    await until(b, "the legend", () => exists(b, "legend-place-community"));
+    assert.deepEqual(await b.execute(() => [...document.querySelectorAll('[data-testid^="legend-place-"]')].map((e) => [e.querySelector("svg text")?.textContent ?? "", e.lastElementChild.textContent.trim()])), [["", "Community"], ["B", "Bridge"], ["Q", "Quay"], ["", "Other"]]);
     const riverbend = places().features[0].geometry.coordinates;
     await b.execute((c) => void window.__owdMap.jumpTo({ center: c, zoom: 17 }), riverbend);
     await until(b, "every name drawn", async () => Number(await featuresAttr(b, "data-place-images")) >= 6, 30000);
     const ids = await b.execute(() => window.__owdMap.listImages().filter((i) => i.startsWith("owd-place:")).sort());
-    for (const want of ["owd-place:community:Riverbend", "owd-place:community:Little Ford", "owd-place:bridge:Old Crossing", "owd-place:quay:North Wharf", "owd-place:other:Pump House"]) assert.ok(ids.includes(want), `${want} in ${ids}`);
+    for (const want of ["owd-place:community:Riverbend", "owd-place:community:Little Ford", "owd-place:bridge:Old Crossing · deck 36.0 m", "owd-place:quay:North Wharf", "owd-place:other:Pump House"]) assert.ok(ids.includes(want), `${want} in ${ids}`);
     assert.equal(new Set(ids).size, ids.length);
     // Further out Riverbend (45.5 ha) and Little Ford (2.1 ha), 36 m apart, collide: the larger stays.
     await b.execute((c) => void window.__owdMap.jumpTo({ center: c, zoom: 13 }), riverbend);
@@ -215,7 +199,9 @@ describe("buildings, places and settlements (BLD-1)", () => {
     // The bridge's block: a deck along its bearing, 120 m by 8 m, marked a placeholder.
     const deck = await b.execute(() => window.__owdMap.getSource("places-blocks").serialize().data.features.find((f) => f.properties.kind === "bridge"));
     const ring = deck.geometry.coordinates[0];
-    const lat = (ring[1][1] - ring[0][1]) * 111320;
+    // Metres in a degree of latitude on the WGS 84 ellipsoid, by the standard series.
+    const f = (ring[0][1] * Math.PI) / 180;
+    const lat = (ring[1][1] - ring[0][1]) * (111_132.92 - 559.82 * Math.cos(2 * f) + 1.175 * Math.cos(4 * f) - 0.0023 * Math.cos(6 * f));
     assert.ok(Math.abs(lat - 120) < 0.01, `${lat}`);
     assert.equal(deck.properties.note, "placeholder model, not a design");
 
@@ -260,9 +246,89 @@ describe("buildings, places and settlements (BLD-1)", () => {
   });
 
 
+  it("roads drawn by class with their names, and a bridge road across the river as a placeholder bridge: deck, abutments and piers, labelled with its deck level, its card giving the clearance over the pool water, in 3D too", async () => {
+    const b = await start();
+    const doc = poolsDesign();
+    await (await tid(b, "layers-button")).click();
+    assert.deepEqual(await box(b, "roads"), { checked: true, disabled: true, row: "Roads none loaded" });
+    await (await tid(b, "layers-button")).click();
+    await pick(b, item(b, "open"), doc);
+    await until(b, "the design", async () => (await text(b, "file-label")).includes("river-pools.owd"));
+    await pick(b, tid(b, "load-dem"), path.join(FIXTURES, "river-dem.tif"));
+    await until(b, "the DEM", async () => (await text(b, "data-dem")).includes("river-dem.tif"));
+    const textBefore = await savedText(b);
+    await loadFeatures(b, "roads", "roads.geojson", roads());
+    await until(b, "the roads row", async () => (await text(b, "data-roads")) === "4 roads");
+    const rec = await b.execute(async () => (await window.__owdPlatform.call("snapshot")).document.inputs.roads);
+    assert.deepEqual([rec.path, rec.count, rec.crs], ["roads.geojson", 4, "WGS 84"]);
+
+    // The Roads layer starts on: lines by class, the tracks dashed, names from zoom 14.
+    await until(b, "the roads on the map", async () => Number(await featuresAttr(b, "data-roads")) === 4);
+    const layers = await b.execute(() => ["roads-casing", "roads", "roads-tracks", "roads-names"].map((id) => [id, window.__owdMap.getLayoutProperty(id, "visibility"), window.__owdMap.getLayer(id).minzoom ?? 0]));
+    assert.deepEqual(layers, [["roads-casing", "visible", 0], ["roads", "visible", 0], ["roads-tracks", "visible", 0], ["roads-names", "visible", 14]]);
+    const ring = roads().features[0].geometry.coordinates[1];
+    await b.execute((c) => void window.__owdMap.jumpTo({ center: c, zoom: 16 }), ring);
+    await until(b, "the map to settle", () => b.execute(() => window.__owdMap.loaded() && window.__owdMap.areTilesLoaded()), 60000);
+    await until(b, "the road's name drawn", () => b.execute(() => window.__owdMap.listImages().includes("owd-road:Ring Road")), 30000);
+    const classes = await b.execute(() => window.__owdMap.querySourceFeatures("roads").map((f) => f.properties.cls));
+    for (const c of ["main", "minor", "track"]) assert.ok(classes.includes(c), `${c} in ${classes}`);
+
+    // The bridge road crosses the river: one bridge, its deck at the mean of the ground at its ends.
+    await until(b, "the road bridge", async () => (await featuresAttr(b, "data-road-bridges")) === "1");
+    const bridge = (await b.execute(async () => await window.__owdPlatform.call("road_bridges")))[0];
+    assert.equal(bridge.name, "Mill Road");
+    assert.ok(Math.abs(bridge.length_m - 700) < 0.01, `${bridge.length_m}`);
+    assert.ok(Math.abs(bridge.deck_level_m - (bridge.ends_ground_m[0] + bridge.ends_ground_m[1]) / 2) < 1e-6, JSON.stringify(bridge));
+    // 700 m long, longer than the 56 m of water under it plus 10 m onto each bank: it keeps its length. Its piers
+    // stand in the water only, 30 m apart and centred on it: one pier. A deck and two abutments too. Its card
+    // reads the deck as 700 m within 0.1%, and says the span from an end to the pier is the long one.
+    assert.equal(await featuresAttr(b, "data-road-bridge-parts"), String(1 + 2 + 1));
+    const deck = await b.execute(() => window.__owdMap.getSource("road-bridges").serialize().data.features[0]);
+    assert.equal(deck.properties.note, "placeholder model, not a design");
+    const mid = [(bridge.line[0][0] + bridge.line[1][0]) / 2, (bridge.line[0][1] + bridge.line[1][1]) / 2];
+    await b.execute((c) => void window.__owdMap.jumpTo({ center: c, zoom: 16 }), mid);
+    await until(b, "the map to settle", () => b.execute(() => window.__owdMap.loaded() && window.__owdMap.areTilesLoaded()), 60000);
+    const label = `owd-place:bridge:Mill Road · deck ${bridge.deck_level_m.toFixed(1)} m`;
+    await until(b, "the bridge's label", () => b.execute((l) => window.__owdMap.listImages().includes(l), label), 30000);
+
+    // A click on the deck: the road's card, the clearance over the pool water first.
+    await new Promise((r) => setTimeout(r, 400));
+    const at = await b.execute((ll) => {
+      const m = window.__owdMap;
+      const p = m.project({ lng: ll[0], lat: ll[1] });
+      const r = m.getCanvas().getBoundingClientRect();
+      return { x: Math.round(r.left + p.x), y: Math.round(r.top + p.y) };
+    }, mid);
+    await b.action("pointer").move({ x: at.x, y: at.y, origin: "viewport" }).down().up().perform();
+    await until(b, "the road card", async () => (await exists(b, "feature-card")) && /Mill Road/.test(await text(b, "feature-card")));
+    const card = await text(b, "feature-card");
+    for (const want of [/Road: Mill Road/, /Clearance under the deck\s+(\d+\.\d\d m over|none: the underside is \d+\.\d\d m under) pool \d \(water at \d+\.\d\d m\)/, /Deck level\s+-?\d+\.\d\d m \(from the ground at the road's two ends\)/, /Underside of the deck\s+-?\d+\.\d\d m/, /River width under the bridge\s+5\d\.\d m/, /Deck length\s+(699|700)\.\d m \(as given\)/, /Spans\s+up to 2\d\.\d m in the water; up to \d{3}\.\d m from an end of the deck to the nearest pier, longer than in the water/, /Model\s+placeholder model, not a design/]) assert.match(card, want);
+    if (SHOTS) await b.saveScreenshot(path.join(SHOTS, "web-road-bridge.png"));
+    await (await tid(b, "feature-card-close")).click();
+
+    // In 3D every part stands up: the deck at its level, the abutments and the piers from the ground.
+    await (await tid(b, "terrain-3d")).click();
+    await until(b, "the terrain", () => b.execute(() => !!window.__owdMap.getTerrain()));
+    // In software WebGL the first 3D frame can hold the page for 30 s on a busy machine: the file's 60 s wait.
+    await until(b, "the bridge in 3D", () => b.execute(() => window.__owdMap.getSource("road-bridges-3d").serialize().data.features.length === 4));
+    const parts = await b.execute(() => window.__owdMap.getSource("road-bridges-3d").serialize().data.features.map((f) => [f.properties.part, f.properties.base, f.properties.height]));
+    assert.deepEqual([...new Set(parts.map((p) => p[0]))].sort(), ["abutment", "deck", "pier"]);
+    for (const [part, base, height] of parts) assert.ok(height >= base && (part === "deck" || base === 0), `${part} ${base} ${height}`);
+    await (await tid(b, "terrain-3d")).click();
+
+    // The ticks never touch the design, but for the roads' reference.
+    await (await tid(b, "layers-button")).click();
+    await (await tid(b, "layer-roads")).click();
+    assert.equal(await b.execute(() => window.__owdMap.getLayoutProperty("road-bridges", "visibility")), "none");
+    await (await tid(b, "layer-roads")).click();
+    const after = JSON.parse(await savedText(b));
+    delete after.inputs.roads;
+    assert.deepEqual(after, JSON.parse(textBefore));
+  });
+
   it("a building in the cut is filled in the cut colour, in 3D at zoom 17.5 too: its feature state is set and a pixel inside it is painted red, over the cut-depth picture", async () => {
     const b = await start();
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     await until(b, "the DEM", async () => !(await (await tid(b, "terrain-3d")).getAttribute("disabled")));
     // Buildings of 30 m standing on the design line itself (so in the cut), and others 400 m away. The
@@ -287,7 +353,7 @@ describe("buildings, places and settlements (BLD-1)", () => {
     await until(b, "the buildings on the map", async () => (await featuresAttr(b, "data-buildings")) === "on", 60000);
     await until(b, "buildings in the cut", async () => Number(await featuresAttr(b, "data-cut-taken")) > 0, 60000);
     assert.equal(await featuresAttr(b, "data-cut-taken"), String(on.length));
-    assert.match(await text(b, "building-cut-legend"), /In the cut: 6/);
+    await until(b, "the building in the cut in the legend", () => exists(b, "legend-building-taken"));
     // 3D on, and close in over a building in the cut.
     await (await tid(b, "terrain-3d")).click();
     await until(b, "the terrain", () => b.execute(() => !!window.__owdMap.getTerrain()));
@@ -331,7 +397,7 @@ describe("buildings, places and settlements (BLD-1)", () => {
     const b = await start();
     // Software WebGL is slow: the measuring script may take minutes.
     await b.setTimeout({ script: 600000 });
-    await (await tid(b, "open-example")).click();
+    await press(b, "open-example");
     await until(b, "the example", async () => (await text(b, "file-label")).includes("river-example.owd"));
     const data = buildings(36000, { reach: 1500 });
     const t0 = Date.now();

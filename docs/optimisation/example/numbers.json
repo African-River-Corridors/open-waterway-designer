@@ -196,6 +196,86 @@
   "run": "bank-0",
   "value": true
  },
+ "bank-0.lock1.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/line_m",
+  "run": "bank-0",
+  "value": 1125.000000000014
+ },
+ "bank-0.lock1.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/offset_m",
+  "run": "bank-0",
+  "value": 0.5338521880927307
+ },
+ "bank-0.lock1.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/on_straight",
+  "run": "bank-0",
+  "value": true
+ },
+ "bank-0.lock1.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/weir/river_m",
+  "run": "bank-0",
+  "value": 1125.0000000000346
+ },
+ "bank-0.lock2.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/line_m",
+  "run": "bank-0",
+  "value": 1874.9999999999688
+ },
+ "bank-0.lock2.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/offset_m",
+  "run": "bank-0",
+  "value": 0.536433200811008
+ },
+ "bank-0.lock2.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/on_straight",
+  "run": "bank-0",
+  "value": true
+ },
+ "bank-0.lock2.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/weir/river_m",
+  "run": "bank-0",
+  "value": 1874.9999999999432
+ },
+ "bank-0.lock3.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/line_m",
+  "run": "bank-0",
+  "value": 2645.199386544908
+ },
+ "bank-0.lock3.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/offset_m",
+  "run": "bank-0",
+  "value": 0.5306809003619185
+ },
+ "bank-0.lock3.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/on_straight",
+  "run": "bank-0",
+  "value": true
+ },
+ "bank-0.lock3.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/weir/river_m",
+  "run": "bank-0",
+  "value": 2645.199386544904
+ },
+ "bank-0.lock4.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/line_m",
+  "run": "bank-0",
+  "value": 3604.932930400313
+ },
+ "bank-0.lock4.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/offset_m",
+  "run": "bank-0",
+  "value": 0.923241775398354
+ },
+ "bank-0.lock4.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/on_straight",
+  "run": "bank-0",
+  "value": true
+ },
+ "bank-0.lock4.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/weir/river_m",
+  "run": "bank-0",
+  "value": 4402.82381404218
+ },
  "bank-0.pool1.baseline_cost": {
   "pointer": "/stages/optimise/results/design_line/details/pools/0/baseline_cost",
   "run": "bank-0",
@@ -411,26 +491,51 @@
  "bank-0.volumes.cut_through_m3": {
   "pointer": "/stages/volumes/results/cut_through_m3",
   "run": "bank-0",
-  "value": 68346.69469498961
+  "value": 68733.44006304968
  },
  "bank-0.volumes.dredge_m3": {
   "pointer": "/stages/volumes/results/dredge_m3",
   "run": "bank-0",
-  "value": 268546.6439274951
+  "value": 264428.3348194126
  },
  "bank-0.volumes.dry_change_pct": {
   "derived": "dry cut of the run over dry cut of the base run, less one, in percent",
-  "value": 11.598937000749165
+  "value": 13.369599937870479
  },
  "bank-0.volumes.excav_m3": {
   "pointer": "/stages/volumes/results/excav_m3",
   "run": "bank-0",
-  "value": 134757.91213618204
+  "value": 120275.41309087386
  },
  "bank-0.volumes.max_face_h_m": {
   "pointer": "/stages/volumes/results/max_face_h_m",
   "run": "bank-0",
-  "value": 3.5059304320332227
+  "value": 3.582800578594733
+ },
+ "bank-0.volumes.sampling.band_m3": {
+  "pointer": "/stages/volumes/results/sampling/band_m3",
+  "run": "bank-0",
+  "value": 290.1114290393889
+ },
+ "bank-0.volumes.sampling.one_walk_max_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_max_m3",
+  "run": "bank-0",
+  "value": 392922.9386694414
+ },
+ "bank-0.volumes.sampling.one_walk_min_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_min_m3",
+  "run": "bank-0",
+  "value": 378573.1981841612
+ },
+ "bank-0.volumes.sampling.slice_m": {
+  "pointer": "/stages/volumes/results/sampling/slice_m",
+  "run": "bank-0",
+  "value": 0.9994163383908229
+ },
+ "bank-0.volumes.sampling.walks": {
+  "pointer": "/stages/volumes/results/sampling/walks",
+  "run": "bank-0",
+  "value": 25
  },
  "bank-0.volumes.stations": {
   "pointer": "/stages/volumes/results/stations",
@@ -440,12 +545,12 @@
  "bank-0.volumes.total_m3": {
   "pointer": "/stages/volumes/results/total_m3",
   "run": "bank-0",
-  "value": 403304.5560636772
+  "value": 384703.7479102865
  },
  "bank-0.volumes.widening_m3": {
   "pointer": "/stages/volumes/results/widening_m3",
   "run": "bank-0",
-  "value": 66411.21744119244
+  "value": 51541.97302782417
  },
  "bank-0.weir1.chainage_m": {
   "pointer": "/stages/optimise/results/cascade/weirs/0/chainage_m",
@@ -709,6 +814,90 @@
   "run": "base",
   "value": true
  },
+ "base.lock.pool4_on_line_m": {
+  "derived": "the design line between the locks of weirs 3 and 4: the pool at 6.0 m on the line",
+  "value": 959.7335438554051
+ },
+ "base.lock1.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/line_m",
+  "run": "base",
+  "value": 1125.000000000014
+ },
+ "base.lock1.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/offset_m",
+  "run": "base",
+  "value": 0.5338521880927307
+ },
+ "base.lock1.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/on_straight",
+  "run": "base",
+  "value": true
+ },
+ "base.lock1.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/weir/river_m",
+  "run": "base",
+  "value": 1125.0000000000346
+ },
+ "base.lock2.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/line_m",
+  "run": "base",
+  "value": 1874.9999999999688
+ },
+ "base.lock2.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/offset_m",
+  "run": "base",
+  "value": 0.536433200811008
+ },
+ "base.lock2.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/on_straight",
+  "run": "base",
+  "value": true
+ },
+ "base.lock2.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/weir/river_m",
+  "run": "base",
+  "value": 1874.9999999999432
+ },
+ "base.lock3.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/line_m",
+  "run": "base",
+  "value": 2645.199386544908
+ },
+ "base.lock3.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/offset_m",
+  "run": "base",
+  "value": 0.5306809003619185
+ },
+ "base.lock3.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/on_straight",
+  "run": "base",
+  "value": true
+ },
+ "base.lock3.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/weir/river_m",
+  "run": "base",
+  "value": 2645.199386544904
+ },
+ "base.lock4.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/line_m",
+  "run": "base",
+  "value": 3604.932930400313
+ },
+ "base.lock4.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/offset_m",
+  "run": "base",
+  "value": 0.923241775398354
+ },
+ "base.lock4.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/on_straight",
+  "run": "base",
+  "value": true
+ },
+ "base.lock4.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/weir/river_m",
+  "run": "base",
+  "value": 4402.82381404218
+ },
  "base.pool1.baseline_cost": {
   "pointer": "/stages/optimise/results/design_line/details/pools/0/baseline_cost",
   "run": "base",
@@ -912,77 +1101,77 @@
  "base.reach1.dredge_m3": {
   "pointer": "/stages/volumes/results/sections/by_reach/0/dredge_m3",
   "run": "base",
-  "value": 91423.68984928727
+  "value": 105162.82060720498
  },
  "base.reach1.excav_m3": {
   "pointer": "/stages/volumes/results/sections/by_reach/0/excav_m3",
   "run": "base",
-  "value": 14232.573895182866
+  "value": 12748.18669050021
  },
  "base.reach1.stations": {
   "pointer": "/stages/volumes/results/sections/by_reach/0/stations",
   "run": "base",
-  "value": 40
+  "value": 45
  },
  "base.reach2.dredge_m3": {
   "pointer": "/stages/volumes/results/sections/by_reach/1/dredge_m3",
   "run": "base",
-  "value": 31815.184887218395
+  "value": 25876.999046894503
  },
  "base.reach2.excav_m3": {
   "pointer": "/stages/volumes/results/sections/by_reach/1/excav_m3",
   "run": "base",
-  "value": 1709.9876128389762
+  "value": 1437.2177886444322
  },
  "base.reach2.stations": {
   "pointer": "/stages/volumes/results/sections/by_reach/1/stations",
   "run": "base",
-  "value": 40
+  "value": 30
  },
  "base.reach3.dredge_m3": {
   "pointer": "/stages/volumes/results/sections/by_reach/2/dredge_m3",
   "run": "base",
-  "value": 5481.1541152897
+  "value": 696.7805246334362
  },
  "base.reach3.excav_m3": {
   "pointer": "/stages/volumes/results/sections/by_reach/2/excav_m3",
   "run": "base",
-  "value": 13721.67660110083
+  "value": 38.83496709722429
  },
  "base.reach3.stations": {
   "pointer": "/stages/volumes/results/sections/by_reach/2/stations",
   "run": "base",
-  "value": 40
+  "value": 31
  },
  "base.reach4.dredge_m3": {
   "pointer": "/stages/volumes/results/sections/by_reach/3/dredge_m3",
   "run": "base",
-  "value": 5528.911261538401
+  "value": 1802.9651495254961
  },
  "base.reach4.excav_m3": {
   "pointer": "/stages/volumes/results/sections/by_reach/3/excav_m3",
   "run": "base",
-  "value": 74410.97580617572
+  "value": 77000.09049909351
  },
  "base.reach4.stations": {
   "pointer": "/stages/volumes/results/sections/by_reach/3/stations",
   "run": "base",
-  "value": 41
+  "value": 38
  },
  "base.reach5.dredge_m3": {
   "pointer": "/stages/volumes/results/sections/by_reach/4/dredge_m3",
   "run": "base",
-  "value": 128262.17893735641
+  "value": 129460.05740328839
  },
  "base.reach5.excav_m3": {
   "pointer": "/stages/volumes/results/sections/by_reach/4/excav_m3",
   "run": "base",
-  "value": 16676.753583529495
+  "value": 14867.085351876527
  },
  "base.reach5.stations": {
   "pointer": "/stages/volumes/results/sections/by_reach/4/stations",
   "run": "base",
-  "value": 107
+  "value": 124
  },
  "base.search.dearer": {
   "derived": "the number of pools whose searched line costs more than the baseline",
@@ -999,12 +1188,12 @@
  "base.volumes.cut_through_m3": {
   "pointer": "/stages/volumes/results/cut_through_m3",
   "run": "base",
-  "value": 58543.947468075705
+  "value": 58853.43670416528
  },
  "base.volumes.dredge_m3": {
   "pointer": "/stages/volumes/results/dredge_m3",
   "run": "base",
-  "value": 262511.11905069015
+  "value": 262999.6227315468
  },
  "base.volumes.dry_change_pct": {
   "derived": "dry cut of the run over dry cut of the base run, less one, in percent",
@@ -1013,7 +1202,7 @@
  "base.volumes.excav_m3": {
   "pointer": "/stages/volumes/results/excav_m3",
   "run": "base",
-  "value": 120751.96749882789
+  "value": 106091.4152972119
  },
  "base.volumes.length_counted_m": {
   "derived": "stations x 25 m",
@@ -1026,7 +1215,40 @@
  "base.volumes.max_face_h_m": {
   "pointer": "/stages/volumes/results/max_face_h_m",
   "run": "base",
-  "value": 3.5059304320332227
+  "value": 3.582800578594733
+ },
+ "base.volumes.one_walk_spread_m3": {
+  "derived": "the highest total of one walk less the lowest",
+  "value": 14483.236712811748
+ },
+ "base.volumes.one_walk_spread_pct": {
+  "derived": "that spread over the total, in percent",
+  "value": 3.9240282804382933
+ },
+ "base.volumes.sampling.band_m3": {
+  "pointer": "/stages/volumes/results/sampling/band_m3",
+  "run": "base",
+  "value": 292.1326344497211
+ },
+ "base.volumes.sampling.one_walk_max_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_max_m3",
+  "run": "base",
+  "value": 377346.2886398483
+ },
+ "base.volumes.sampling.one_walk_min_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_min_m3",
+  "run": "base",
+  "value": 362863.05192703655
+ },
+ "base.volumes.sampling.slice_m": {
+  "pointer": "/stages/volumes/results/sampling/slice_m",
+  "run": "base",
+  "value": 0.9994163383908229
+ },
+ "base.volumes.sampling.walks": {
+  "pointer": "/stages/volumes/results/sampling/walks",
+  "run": "base",
+  "value": 25
  },
  "base.volumes.station_spacing_m": {
   "derived": "design line length / (stations - 1)",
@@ -1040,12 +1262,16 @@
  "base.volumes.total_m3": {
   "pointer": "/stages/volumes/results/total_m3",
   "run": "base",
-  "value": 383263.08654951805
+  "value": 369091.0380287587
+ },
+ "base.volumes.walk_step_m": {
+  "derived": "the station step of each walk of the totals: the section spacing x the walks",
+  "value": 24.98540845977057
  },
  "base.volumes.widening_m3": {
   "pointer": "/stages/volumes/results/widening_m3",
   "run": "base",
-  "value": 62208.02003075217
+  "value": 47237.97859304662
  },
  "base.weir1.chainage_m": {
   "pointer": "/stages/optimise/results/cascade/weirs/0/chainage_m",
@@ -1349,6 +1575,86 @@
   "run": "flood-20000",
   "value": true
  },
+ "flood-20000.lock1.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/line_m",
+  "run": "flood-20000",
+  "value": 1125.000000000014
+ },
+ "flood-20000.lock1.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/offset_m",
+  "run": "flood-20000",
+  "value": 0.5338521880927307
+ },
+ "flood-20000.lock1.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/on_straight",
+  "run": "flood-20000",
+  "value": true
+ },
+ "flood-20000.lock1.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/weir/river_m",
+  "run": "flood-20000",
+  "value": 1125.0000000000346
+ },
+ "flood-20000.lock2.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/line_m",
+  "run": "flood-20000",
+  "value": 1874.9999999999688
+ },
+ "flood-20000.lock2.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/offset_m",
+  "run": "flood-20000",
+  "value": 0.536433200811008
+ },
+ "flood-20000.lock2.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/on_straight",
+  "run": "flood-20000",
+  "value": true
+ },
+ "flood-20000.lock2.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/weir/river_m",
+  "run": "flood-20000",
+  "value": 1874.9999999999432
+ },
+ "flood-20000.lock3.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/line_m",
+  "run": "flood-20000",
+  "value": 2645.199386544908
+ },
+ "flood-20000.lock3.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/offset_m",
+  "run": "flood-20000",
+  "value": 0.5306809003619185
+ },
+ "flood-20000.lock3.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/on_straight",
+  "run": "flood-20000",
+  "value": true
+ },
+ "flood-20000.lock3.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/weir/river_m",
+  "run": "flood-20000",
+  "value": 2645.199386544904
+ },
+ "flood-20000.lock4.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/line_m",
+  "run": "flood-20000",
+  "value": 3604.932930400313
+ },
+ "flood-20000.lock4.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/offset_m",
+  "run": "flood-20000",
+  "value": 0.923241775398354
+ },
+ "flood-20000.lock4.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/on_straight",
+  "run": "flood-20000",
+  "value": true
+ },
+ "flood-20000.lock4.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/weir/river_m",
+  "run": "flood-20000",
+  "value": 4402.82381404218
+ },
  "flood-20000.pool1.baseline_cost": {
   "pointer": "/stages/optimise/results/design_line/details/pools/0/baseline_cost",
   "run": "flood-20000",
@@ -1568,26 +1874,51 @@
  "flood-20000.volumes.cut_through_m3": {
   "pointer": "/stages/volumes/results/cut_through_m3",
   "run": "flood-20000",
-  "value": 68346.69469498961
+  "value": 68733.44006304968
  },
  "flood-20000.volumes.dredge_m3": {
   "pointer": "/stages/volumes/results/dredge_m3",
   "run": "flood-20000",
-  "value": 268546.6439274951
+  "value": 264428.3348194126
  },
  "flood-20000.volumes.dry_change_pct": {
   "derived": "dry cut of the run over dry cut of the base run, less one, in percent",
-  "value": 11.598937000749165
+  "value": 13.369599937870479
  },
  "flood-20000.volumes.excav_m3": {
   "pointer": "/stages/volumes/results/excav_m3",
   "run": "flood-20000",
-  "value": 134757.91213618204
+  "value": 120275.41309087386
  },
  "flood-20000.volumes.max_face_h_m": {
   "pointer": "/stages/volumes/results/max_face_h_m",
   "run": "flood-20000",
-  "value": 3.5059304320332227
+  "value": 3.582800578594733
+ },
+ "flood-20000.volumes.sampling.band_m3": {
+  "pointer": "/stages/volumes/results/sampling/band_m3",
+  "run": "flood-20000",
+  "value": 290.1114290393889
+ },
+ "flood-20000.volumes.sampling.one_walk_max_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_max_m3",
+  "run": "flood-20000",
+  "value": 392922.9386694414
+ },
+ "flood-20000.volumes.sampling.one_walk_min_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_min_m3",
+  "run": "flood-20000",
+  "value": 378573.1981841612
+ },
+ "flood-20000.volumes.sampling.slice_m": {
+  "pointer": "/stages/volumes/results/sampling/slice_m",
+  "run": "flood-20000",
+  "value": 0.9994163383908229
+ },
+ "flood-20000.volumes.sampling.walks": {
+  "pointer": "/stages/volumes/results/sampling/walks",
+  "run": "flood-20000",
+  "value": 25
  },
  "flood-20000.volumes.stations": {
   "pointer": "/stages/volumes/results/stations",
@@ -1597,12 +1928,12 @@
  "flood-20000.volumes.total_m3": {
   "pointer": "/stages/volumes/results/total_m3",
   "run": "flood-20000",
-  "value": 403304.5560636772
+  "value": 384703.7479102865
  },
  "flood-20000.volumes.widening_m3": {
   "pointer": "/stages/volumes/results/widening_m3",
   "run": "flood-20000",
-  "value": 66411.21744119244
+  "value": 51541.97302782417
  },
  "flood-20000.weir1.chainage_m": {
   "pointer": "/stages/optimise/results/cascade/weirs/0/chainage_m",
@@ -1862,6 +2193,86 @@
   "run": "flood-3000",
   "value": true
  },
+ "flood-3000.lock1.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/line_m",
+  "run": "flood-3000",
+  "value": 1125.000000000014
+ },
+ "flood-3000.lock1.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/offset_m",
+  "run": "flood-3000",
+  "value": 0.5338521880927307
+ },
+ "flood-3000.lock1.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/on_straight",
+  "run": "flood-3000",
+  "value": true
+ },
+ "flood-3000.lock1.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/weir/river_m",
+  "run": "flood-3000",
+  "value": 1125.0000000000346
+ },
+ "flood-3000.lock2.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/line_m",
+  "run": "flood-3000",
+  "value": 1874.9999999999688
+ },
+ "flood-3000.lock2.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/offset_m",
+  "run": "flood-3000",
+  "value": 0.536433200811008
+ },
+ "flood-3000.lock2.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/on_straight",
+  "run": "flood-3000",
+  "value": true
+ },
+ "flood-3000.lock2.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/weir/river_m",
+  "run": "flood-3000",
+  "value": 1874.9999999999432
+ },
+ "flood-3000.lock3.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/line_m",
+  "run": "flood-3000",
+  "value": 2645.199386544908
+ },
+ "flood-3000.lock3.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/offset_m",
+  "run": "flood-3000",
+  "value": 0.5306809003619185
+ },
+ "flood-3000.lock3.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/on_straight",
+  "run": "flood-3000",
+  "value": true
+ },
+ "flood-3000.lock3.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/weir/river_m",
+  "run": "flood-3000",
+  "value": 2645.199386544904
+ },
+ "flood-3000.lock4.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/line_m",
+  "run": "flood-3000",
+  "value": 3604.932930400313
+ },
+ "flood-3000.lock4.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/offset_m",
+  "run": "flood-3000",
+  "value": 0.923241775398354
+ },
+ "flood-3000.lock4.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/on_straight",
+  "run": "flood-3000",
+  "value": true
+ },
+ "flood-3000.lock4.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/weir/river_m",
+  "run": "flood-3000",
+  "value": 4402.82381404218
+ },
  "flood-3000.pool1.baseline_cost": {
   "pointer": "/stages/optimise/results/design_line/details/pools/0/baseline_cost",
   "run": "flood-3000",
@@ -2081,12 +2492,12 @@
  "flood-3000.volumes.cut_through_m3": {
   "pointer": "/stages/volumes/results/cut_through_m3",
   "run": "flood-3000",
-  "value": 58543.947468075705
+  "value": 58853.43670416528
  },
  "flood-3000.volumes.dredge_m3": {
   "pointer": "/stages/volumes/results/dredge_m3",
   "run": "flood-3000",
-  "value": 262511.11905069015
+  "value": 262999.6227315468
  },
  "flood-3000.volumes.dry_change_pct": {
   "derived": "dry cut of the run over dry cut of the base run, less one, in percent",
@@ -2095,12 +2506,37 @@
  "flood-3000.volumes.excav_m3": {
   "pointer": "/stages/volumes/results/excav_m3",
   "run": "flood-3000",
-  "value": 120751.96749882789
+  "value": 106091.4152972119
  },
  "flood-3000.volumes.max_face_h_m": {
   "pointer": "/stages/volumes/results/max_face_h_m",
   "run": "flood-3000",
-  "value": 3.5059304320332227
+  "value": 3.582800578594733
+ },
+ "flood-3000.volumes.sampling.band_m3": {
+  "pointer": "/stages/volumes/results/sampling/band_m3",
+  "run": "flood-3000",
+  "value": 292.1326344497211
+ },
+ "flood-3000.volumes.sampling.one_walk_max_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_max_m3",
+  "run": "flood-3000",
+  "value": 377346.2886398483
+ },
+ "flood-3000.volumes.sampling.one_walk_min_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_min_m3",
+  "run": "flood-3000",
+  "value": 362863.05192703655
+ },
+ "flood-3000.volumes.sampling.slice_m": {
+  "pointer": "/stages/volumes/results/sampling/slice_m",
+  "run": "flood-3000",
+  "value": 0.9994163383908229
+ },
+ "flood-3000.volumes.sampling.walks": {
+  "pointer": "/stages/volumes/results/sampling/walks",
+  "run": "flood-3000",
+  "value": 25
  },
  "flood-3000.volumes.stations": {
   "pointer": "/stages/volumes/results/stations",
@@ -2110,12 +2546,12 @@
  "flood-3000.volumes.total_m3": {
   "pointer": "/stages/volumes/results/total_m3",
   "run": "flood-3000",
-  "value": 383263.08654951805
+  "value": 369091.0380287587
  },
  "flood-3000.volumes.widening_m3": {
   "pointer": "/stages/volumes/results/widening_m3",
   "run": "flood-3000",
-  "value": 62208.02003075217
+  "value": 47237.97859304662
  },
  "flood-3000.weir1.chainage_m": {
   "pointer": "/stages/optimise/results/cascade/weirs/0/chainage_m",
@@ -2389,6 +2825,86 @@
   "pointer": "/stages/optimise/results/design_line/checks/radius_ok",
   "run": "free-seams-0",
   "value": true
+ },
+ "free-seams-0.lock1.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/line_m",
+  "run": "free-seams-0",
+  "value": 1000.000000000014
+ },
+ "free-seams-0.lock1.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/offset_m",
+  "run": "free-seams-0",
+  "value": 0.0
+ },
+ "free-seams-0.lock1.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/on_straight",
+  "run": "free-seams-0",
+  "value": true
+ },
+ "free-seams-0.lock1.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/weir/river_m",
+  "run": "free-seams-0",
+  "value": 1000.000000000014
+ },
+ "free-seams-0.lock2.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/line_m",
+  "run": "free-seams-0",
+  "value": 1999.9999999999688
+ },
+ "free-seams-0.lock2.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/offset_m",
+  "run": "free-seams-0",
+  "value": 0.0
+ },
+ "free-seams-0.lock2.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/on_straight",
+  "run": "free-seams-0",
+  "value": true
+ },
+ "free-seams-0.lock2.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/weir/river_m",
+  "run": "free-seams-0",
+  "value": 1999.9999999999688
+ },
+ "free-seams-0.lock3.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/line_m",
+  "run": "free-seams-0",
+  "value": 3014.694817148852
+ },
+ "free-seams-0.lock3.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/offset_m",
+  "run": "free-seams-0",
+  "value": 0.0
+ },
+ "free-seams-0.lock3.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/on_straight",
+  "run": "free-seams-0",
+  "value": true
+ },
+ "free-seams-0.lock3.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/weir/river_m",
+  "run": "free-seams-0",
+  "value": 3012.4107197622416
+ },
+ "free-seams-0.lock4.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/line_m",
+  "run": "free-seams-0",
+  "value": 4036.740133038139
+ },
+ "free-seams-0.lock4.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/offset_m",
+  "run": "free-seams-0",
+  "value": 0.0
+ },
+ "free-seams-0.lock4.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/on_straight",
+  "run": "free-seams-0",
+  "value": true
+ },
+ "free-seams-0.lock4.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/weir/river_m",
+  "run": "free-seams-0",
+  "value": 4817.59020057854
  },
  "free-seams-0.pool1.baseline_cost": {
   "pointer": "/stages/optimise/results/design_line/details/pools/0/baseline_cost",
@@ -2685,49 +3201,78 @@
  "free-seams-0.volumes.cut_through_m3": {
   "pointer": "/stages/volumes/results/cut_through_m3",
   "run": "free-seams-0",
-  "value": 63384.01808851413
+  "value": 63329.32642839844
  },
  "free-seams-0.volumes.dredge_m3": {
   "pointer": "/stages/volumes/results/dredge_m3",
   "run": "free-seams-0",
-  "value": 266017.1769108672
+  "value": 264840.15845551784
  },
  "free-seams-0.volumes.dry_change_pct": {
   "derived": "dry cut of the run over dry cut of the base run, less one, in percent",
-  "value": -7.888109984193692
+  "value": -1.0471136150400073
  },
  "free-seams-0.volumes.excav_m3": {
   "pointer": "/stages/volumes/results/excav_m3",
   "run": "free-seams-0",
-  "value": 111226.91949444253
+  "value": 104980.51764324616
  },
  "free-seams-0.volumes.max_face_h_m": {
   "pointer": "/stages/volumes/results/max_face_h_m",
   "run": "free-seams-0",
   "value": 3.5059304752310503
  },
+ "free-seams-0.volumes.sampling.band_m3": {
+  "pointer": "/stages/volumes/results/sampling/band_m3",
+  "run": "free-seams-0",
+  "value": 367.3008495234244
+ },
+ "free-seams-0.volumes.sampling.one_walk_max_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_max_m3",
+  "run": "free-seams-0",
+  "value": 379225.6371804086
+ },
+ "free-seams-0.volumes.sampling.one_walk_min_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_min_m3",
+  "run": "free-seams-0",
+  "value": 363565.43706512265
+ },
+ "free-seams-0.volumes.sampling.slice_m": {
+  "pointer": "/stages/volumes/results/sampling/slice_m",
+  "run": "free-seams-0",
+  "value": 0.9990924416143274
+ },
+ "free-seams-0.volumes.sampling.walks": {
+  "pointer": "/stages/volumes/results/sampling/walks",
+  "run": "free-seams-0",
+  "value": 25
+ },
  "free-seams-0.volumes.stations": {
   "pointer": "/stages/volumes/results/stations",
   "run": "free-seams-0",
   "value": 269
  },
+ "free-seams-0.volumes.total_added_band_m3": {
+  "derived": "the sampling bands of the run with free seams and no weir straight and of the base run, added",
+  "value": 659.4334839731455
+ },
+ "free-seams-0.volumes.total_added_m3": {
+  "derived": "total cut of the run with free seams and no weir straight less that of the base run",
+  "value": 729.6380700052832
+ },
+ "free-seams-0.volumes.total_added_pct": {
+  "derived": "that change over the base run's total cut, in percent",
+  "value": 0.19768512232161853
+ },
  "free-seams-0.volumes.total_m3": {
   "pointer": "/stages/volumes/results/total_m3",
   "run": "free-seams-0",
-  "value": 377244.09640530974
- },
- "free-seams-0.volumes.total_saved_m3": {
-  "derived": "total cut of the base run less that of the run with free seams and no weir straight",
-  "value": 6018.990144208306
- },
- "free-seams-0.volumes.total_saved_pct": {
-  "derived": "that saving over the base run's total cut, in percent",
-  "value": 1.5704591324973964
+  "value": 369820.676098764
  },
  "free-seams-0.volumes.widening_m3": {
   "pointer": "/stages/volumes/results/widening_m3",
   "run": "free-seams-0",
-  "value": 47842.90140592839
+  "value": 41651.19121484771
  },
  "free-seams-0.weir1.chainage_m": {
   "pointer": "/stages/optimise/results/cascade/weirs/0/chainage_m",
@@ -2986,6 +3531,86 @@
   "pointer": "/stages/optimise/results/design_line/checks/radius_ok",
   "run": "free-seams",
   "value": true
+ },
+ "free-seams.lock1.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/line_m",
+  "run": "free-seams",
+  "value": 1125.000000000014
+ },
+ "free-seams.lock1.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/offset_m",
+  "run": "free-seams",
+  "value": 0.5338521880927307
+ },
+ "free-seams.lock1.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/on_straight",
+  "run": "free-seams",
+  "value": true
+ },
+ "free-seams.lock1.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/weir/river_m",
+  "run": "free-seams",
+  "value": 1125.0000000000346
+ },
+ "free-seams.lock2.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/line_m",
+  "run": "free-seams",
+  "value": 1874.9999999999688
+ },
+ "free-seams.lock2.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/offset_m",
+  "run": "free-seams",
+  "value": 0.536433200811008
+ },
+ "free-seams.lock2.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/on_straight",
+  "run": "free-seams",
+  "value": true
+ },
+ "free-seams.lock2.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/weir/river_m",
+  "run": "free-seams",
+  "value": 1874.9999999999432
+ },
+ "free-seams.lock3.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/line_m",
+  "run": "free-seams",
+  "value": 2645.199386544908
+ },
+ "free-seams.lock3.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/offset_m",
+  "run": "free-seams",
+  "value": 0.5306809003619185
+ },
+ "free-seams.lock3.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/on_straight",
+  "run": "free-seams",
+  "value": true
+ },
+ "free-seams.lock3.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/weir/river_m",
+  "run": "free-seams",
+  "value": 2645.199386544904
+ },
+ "free-seams.lock4.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/line_m",
+  "run": "free-seams",
+  "value": 3604.932930400313
+ },
+ "free-seams.lock4.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/offset_m",
+  "run": "free-seams",
+  "value": 0.923241775398354
+ },
+ "free-seams.lock4.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/on_straight",
+  "run": "free-seams",
+  "value": true
+ },
+ "free-seams.lock4.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/weir/river_m",
+  "run": "free-seams",
+  "value": 4402.82381404218
  },
  "free-seams.pool1.baseline_cost": {
   "pointer": "/stages/optimise/results/design_line/details/pools/0/baseline_cost",
@@ -3282,12 +3907,12 @@
  "free-seams.volumes.cut_through_m3": {
   "pointer": "/stages/volumes/results/cut_through_m3",
   "run": "free-seams",
-  "value": 58543.947468075705
+  "value": 58853.43670416528
  },
  "free-seams.volumes.dredge_m3": {
   "pointer": "/stages/volumes/results/dredge_m3",
   "run": "free-seams",
-  "value": 262511.11905069015
+  "value": 262999.6227315468
  },
  "free-seams.volumes.dry_change_pct": {
   "derived": "dry cut of the run over dry cut of the base run, less one, in percent",
@@ -3296,12 +3921,37 @@
  "free-seams.volumes.excav_m3": {
   "pointer": "/stages/volumes/results/excav_m3",
   "run": "free-seams",
-  "value": 120751.96749882789
+  "value": 106091.4152972119
  },
  "free-seams.volumes.max_face_h_m": {
   "pointer": "/stages/volumes/results/max_face_h_m",
   "run": "free-seams",
-  "value": 3.5059304320332227
+  "value": 3.582800578594733
+ },
+ "free-seams.volumes.sampling.band_m3": {
+  "pointer": "/stages/volumes/results/sampling/band_m3",
+  "run": "free-seams",
+  "value": 292.1326344497211
+ },
+ "free-seams.volumes.sampling.one_walk_max_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_max_m3",
+  "run": "free-seams",
+  "value": 377346.2886398483
+ },
+ "free-seams.volumes.sampling.one_walk_min_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_min_m3",
+  "run": "free-seams",
+  "value": 362863.05192703655
+ },
+ "free-seams.volumes.sampling.slice_m": {
+  "pointer": "/stages/volumes/results/sampling/slice_m",
+  "run": "free-seams",
+  "value": 0.9994163383908229
+ },
+ "free-seams.volumes.sampling.walks": {
+  "pointer": "/stages/volumes/results/sampling/walks",
+  "run": "free-seams",
+  "value": 25
  },
  "free-seams.volumes.stations": {
   "pointer": "/stages/volumes/results/stations",
@@ -3311,12 +3961,12 @@
  "free-seams.volumes.total_m3": {
   "pointer": "/stages/volumes/results/total_m3",
   "run": "free-seams",
-  "value": 383263.08654951805
+  "value": 369091.0380287587
  },
  "free-seams.volumes.widening_m3": {
   "pointer": "/stages/volumes/results/widening_m3",
   "run": "free-seams",
-  "value": 62208.02003075217
+  "value": 47237.97859304662
  },
  "free-seams.weir1.chainage_m": {
   "pointer": "/stages/optimise/results/cascade/weirs/0/chainage_m",
@@ -3580,6 +4230,86 @@
   "pointer": "/stages/optimise/results/design_line/checks/radius_ok",
   "run": "land",
   "value": true
+ },
+ "land.lock1.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/line_m",
+  "run": "land",
+  "value": 1125.000000000014
+ },
+ "land.lock1.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/offset_m",
+  "run": "land",
+  "value": 0.5338521880927307
+ },
+ "land.lock1.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/on_straight",
+  "run": "land",
+  "value": true
+ },
+ "land.lock1.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/weir/river_m",
+  "run": "land",
+  "value": 1125.0000000000346
+ },
+ "land.lock2.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/line_m",
+  "run": "land",
+  "value": 1874.9999999999688
+ },
+ "land.lock2.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/offset_m",
+  "run": "land",
+  "value": 0.536433200811008
+ },
+ "land.lock2.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/on_straight",
+  "run": "land",
+  "value": true
+ },
+ "land.lock2.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/weir/river_m",
+  "run": "land",
+  "value": 1874.9999999999432
+ },
+ "land.lock3.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/line_m",
+  "run": "land",
+  "value": 2645.199386544908
+ },
+ "land.lock3.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/offset_m",
+  "run": "land",
+  "value": 0.5306809003619185
+ },
+ "land.lock3.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/on_straight",
+  "run": "land",
+  "value": true
+ },
+ "land.lock3.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/weir/river_m",
+  "run": "land",
+  "value": 2645.199386544904
+ },
+ "land.lock4.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/line_m",
+  "run": "land",
+  "value": 3588.6013086831995
+ },
+ "land.lock4.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/offset_m",
+  "run": "land",
+  "value": 0.29108429782990003
+ },
+ "land.lock4.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/on_straight",
+  "run": "land",
+  "value": true
+ },
+ "land.lock4.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/weir/river_m",
+  "run": "land",
+  "value": 4386.154261933284
  },
  "land.pool1.baseline_cost": {
   "pointer": "/stages/optimise/results/design_line/details/pools/0/baseline_cost",
@@ -3846,26 +4576,51 @@
  "land.volumes.cut_through_m3": {
   "pointer": "/stages/volumes/results/cut_through_m3",
   "run": "land",
-  "value": 59569.09783088795
+  "value": 59237.71649784804
  },
  "land.volumes.dredge_m3": {
   "pointer": "/stages/volumes/results/dredge_m3",
   "run": "land",
-  "value": 262061.96161695546
+  "value": 262950.9751418231
  },
  "land.volumes.dry_change_pct": {
   "derived": "dry cut of the run over dry cut of the base run, less one, in percent",
-  "value": 0.8370713198733171
+  "value": 1.5994590506747342
  },
  "land.volumes.excav_m3": {
   "pointer": "/stages/volumes/results/excav_m3",
   "run": "land",
-  "value": 121762.74758694333
+  "value": 107788.30404117209
  },
  "land.volumes.max_face_h_m": {
   "pointer": "/stages/volumes/results/max_face_h_m",
   "run": "land",
-  "value": 3.5059304383614727
+  "value": 3.5827654754366467
+ },
+ "land.volumes.sampling.band_m3": {
+  "pointer": "/stages/volumes/results/sampling/band_m3",
+  "run": "land",
+  "value": 423.8306067250669
+ },
+ "land.volumes.sampling.one_walk_max_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_max_m3",
+  "run": "land",
+  "value": 380795.2200031752
+ },
+ "land.volumes.sampling.one_walk_min_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_min_m3",
+  "run": "land",
+  "value": 363554.3494968983
+ },
+ "land.volumes.sampling.slice_m": {
+  "pointer": "/stages/volumes/results/sampling/slice_m",
+  "run": "land",
+  "value": 0.9993668426121534
+ },
+ "land.volumes.sampling.walks": {
+  "pointer": "/stages/volumes/results/sampling/walks",
+  "run": "land",
+  "value": 25
  },
  "land.volumes.stations": {
   "pointer": "/stages/volumes/results/stations",
@@ -3875,12 +4630,12 @@
  "land.volumes.total_m3": {
   "pointer": "/stages/volumes/results/total_m3",
   "run": "land",
-  "value": 383824.7092038988
+  "value": 370739.2791829952
  },
  "land.volumes.widening_m3": {
   "pointer": "/stages/volumes/results/widening_m3",
   "run": "land",
-  "value": 62193.64975605539
+  "value": 48550.58754332404
  },
  "land.weir1.chainage_m": {
   "pointer": "/stages/optimise/results/cascade/weirs/0/chainage_m",
@@ -4194,6 +4949,86 @@
   "run": "length-1000",
   "value": true
  },
+ "length-1000.lock1.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/line_m",
+  "run": "length-1000",
+  "value": 1249.0338134263498
+ },
+ "length-1000.lock1.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/offset_m",
+  "run": "length-1000",
+  "value": 4.4457484425858405e-11
+ },
+ "length-1000.lock1.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/on_straight",
+  "run": "length-1000",
+  "value": true
+ },
+ "length-1000.lock1.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/weir/river_m",
+  "run": "length-1000",
+  "value": 1222.8147811104093
+ },
+ "length-1000.lock2.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/line_m",
+  "run": "length-1000",
+  "value": 1579.0338134263498
+ },
+ "length-1000.lock2.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/offset_m",
+  "run": "length-1000",
+  "value": 2.7236790110869547e-11
+ },
+ "length-1000.lock2.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/on_straight",
+  "run": "length-1000",
+  "value": true
+ },
+ "length-1000.lock2.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/weir/river_m",
+  "run": "length-1000",
+  "value": 1777.464650604596
+ },
+ "length-1000.lock3.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/line_m",
+  "run": "length-1000",
+  "value": 2494.8970931526374
+ },
+ "length-1000.lock3.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/offset_m",
+  "run": "length-1000",
+  "value": 0.0009011523574139276
+ },
+ "length-1000.lock3.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/on_straight",
+  "run": "length-1000",
+  "value": true
+ },
+ "length-1000.lock3.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/weir/river_m",
+  "run": "length-1000",
+  "value": 2671.08827143746
+ },
+ "length-1000.lock4.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/line_m",
+  "run": "length-1000",
+  "value": 3887.498961716536
+ },
+ "length-1000.lock4.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/offset_m",
+  "run": "length-1000",
+  "value": 0.8928129840421762
+ },
+ "length-1000.lock4.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/on_straight",
+  "run": "length-1000",
+  "value": true
+ },
+ "length-1000.lock4.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/weir/river_m",
+  "run": "length-1000",
+  "value": 4877.583511353243
+ },
  "length-1000.pool1.baseline_cost": {
   "pointer": "/stages/optimise/results/design_line/details/pools/0/baseline_cost",
   "run": "length-1000",
@@ -4434,26 +5269,51 @@
  "length-1000.volumes.cut_through_m3": {
   "pointer": "/stages/volumes/results/cut_through_m3",
   "run": "length-1000",
-  "value": 342080.43747576454
+  "value": 346941.96471994143
  },
  "length-1000.volumes.dredge_m3": {
   "pointer": "/stages/volumes/results/dredge_m3",
   "run": "length-1000",
-  "value": 204318.57853004834
+  "value": 204303.28997816436
  },
  "length-1000.volumes.dry_change_pct": {
   "derived": "dry cut of the run over dry cut of the base run, less one, in percent",
-  "value": 338.7926905769409
+  "value": 389.67368343508315
  },
  "length-1000.volumes.excav_m3": {
   "pointer": "/stages/volumes/results/excav_m3",
   "run": "length-1000",
-  "value": 529850.8071127001
+  "value": 519501.74109426886
  },
  "length-1000.volumes.max_face_h_m": {
   "pointer": "/stages/volumes/results/max_face_h_m",
   "run": "length-1000",
-  "value": 3.508543891700617
+  "value": 3.9131002029974518
+ },
+ "length-1000.volumes.sampling.band_m3": {
+  "pointer": "/stages/volumes/results/sampling/band_m3",
+  "run": "length-1000",
+  "value": 342.46367760258727
+ },
+ "length-1000.volumes.sampling.one_walk_max_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_max_m3",
+  "run": "length-1000",
+  "value": 728466.8804145952
+ },
+ "length-1000.volumes.sampling.one_walk_min_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_min_m3",
+  "run": "length-1000",
+  "value": 720628.7098977698
+ },
+ "length-1000.volumes.sampling.slice_m": {
+  "pointer": "/stages/volumes/results/sampling/slice_m",
+  "run": "length-1000",
+  "value": 0.9982799615086008
+ },
+ "length-1000.volumes.sampling.walks": {
+  "pointer": "/stages/volumes/results/sampling/walks",
+  "run": "length-1000",
+  "value": 25
  },
  "length-1000.volumes.stations": {
   "pointer": "/stages/volumes/results/stations",
@@ -4463,12 +5323,12 @@
  "length-1000.volumes.total_m3": {
   "pointer": "/stages/volumes/results/total_m3",
   "run": "length-1000",
-  "value": 734169.3856427484
+  "value": 723805.0310724332
  },
  "length-1000.volumes.widening_m3": {
   "pointer": "/stages/volumes/results/widening_m3",
   "run": "length-1000",
-  "value": 187770.36963693562
+  "value": 172559.7763743274
  },
  "length-1000.weir1.chainage_m": {
   "pointer": "/stages/optimise/results/cascade/weirs/0/chainage_m",
@@ -4758,6 +5618,86 @@
   "run": "length-300",
   "value": true
  },
+ "length-300.lock1.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/line_m",
+  "run": "length-300",
+  "value": 1115.5150124121092
+ },
+ "length-300.lock1.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/offset_m",
+  "run": "length-300",
+  "value": 0.5338521880927307
+ },
+ "length-300.lock1.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/lock/on_straight",
+  "run": "length-300",
+  "value": true
+ },
+ "length-300.lock1.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/0/weir/river_m",
+  "run": "length-300",
+  "value": 1125.0000000000346
+ },
+ "length-300.lock2.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/line_m",
+  "run": "length-300",
+  "value": 1865.5150124120642
+ },
+ "length-300.lock2.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/offset_m",
+  "run": "length-300",
+  "value": 0.536433200811008
+ },
+ "length-300.lock2.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/lock/on_straight",
+  "run": "length-300",
+  "value": true
+ },
+ "length-300.lock2.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/1/weir/river_m",
+  "run": "length-300",
+  "value": 1874.9999999999432
+ },
+ "length-300.lock3.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/line_m",
+  "run": "length-300",
+  "value": 2646.031563053551
+ },
+ "length-300.lock3.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/offset_m",
+  "run": "length-300",
+  "value": 6.993479259751802e-11
+ },
+ "length-300.lock3.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/lock/on_straight",
+  "run": "length-300",
+  "value": true
+ },
+ "length-300.lock3.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/2/weir/river_m",
+  "run": "length-300",
+  "value": 2665.000045125946
+ },
+ "length-300.lock4.line_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/line_m",
+  "run": "length-300",
+  "value": 3985.02718682585
+ },
+ "length-300.lock4.offset_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/offset_m",
+  "run": "length-300",
+  "value": 1.205011238423745
+ },
+ "length-300.lock4.on_straight": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/lock/on_straight",
+  "run": "length-300",
+  "value": false
+ },
+ "length-300.lock4.weir_river_m": {
+  "pointer": "/stages/optimise/results/lineup/weirs/3/weir/river_m",
+  "run": "length-300",
+  "value": 4817.590200578619
+ },
  "length-300.pool1.baseline_cost": {
   "pointer": "/stages/optimise/results/design_line/details/pools/0/baseline_cost",
   "run": "length-300",
@@ -4998,26 +5938,51 @@
  "length-300.volumes.cut_through_m3": {
   "pointer": "/stages/volumes/results/cut_through_m3",
   "run": "length-300",
-  "value": 58253.246744321485
+  "value": 59688.46819540856
  },
  "length-300.volumes.dredge_m3": {
   "pointer": "/stages/volumes/results/dredge_m3",
   "run": "length-300",
-  "value": 263215.7228795371
+  "value": 265365.5721713986
  },
  "length-300.volumes.dry_change_pct": {
   "derived": "dry cut of the run over dry cut of the base run, less one, in percent",
-  "value": 19.302746688957527
+  "value": 24.415865315352026
  },
  "length-300.volumes.excav_m3": {
   "pointer": "/stages/volumes/results/excav_m3",
   "run": "length-300",
-  "value": 144060.41390705894
+  "value": 131994.55236732995
  },
  "length-300.volumes.max_face_h_m": {
   "pointer": "/stages/volumes/results/max_face_h_m",
   "run": "length-300",
   "value": 3.505930505355135
+ },
+ "length-300.volumes.sampling.band_m3": {
+  "pointer": "/stages/volumes/results/sampling/band_m3",
+  "run": "length-300",
+  "value": 189.20346061247983
+ },
+ "length-300.volumes.sampling.one_walk_max_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_max_m3",
+  "run": "length-300",
+  "value": 402106.9574598456
+ },
+ "length-300.volumes.sampling.one_walk_min_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_min_m3",
+  "run": "length-300",
+  "value": 392746.5911269158
+ },
+ "length-300.volumes.sampling.slice_m": {
+  "pointer": "/stages/volumes/results/sampling/slice_m",
+  "run": "length-300",
+  "value": 0.9988290222687675
+ },
+ "length-300.volumes.sampling.walks": {
+  "pointer": "/stages/volumes/results/sampling/walks",
+  "run": "length-300",
+  "value": 25
  },
  "length-300.volumes.stations": {
   "pointer": "/stages/volumes/results/stations",
@@ -5027,12 +5992,12 @@
  "length-300.volumes.total_m3": {
   "pointer": "/stages/volumes/results/total_m3",
   "run": "length-300",
-  "value": 407276.13678659603
+  "value": 397360.12453872856
  },
  "length-300.volumes.widening_m3": {
   "pointer": "/stages/volumes/results/widening_m3",
   "run": "length-300",
-  "value": 85807.16716273745
+  "value": 72306.0841719214
  },
  "length-300.weir1.chainage_m": {
   "pointer": "/stages/optimise/results/cascade/weirs/0/chainage_m",
@@ -5113,6 +6078,1902 @@
   "pointer": "/stages/optimise/results/cascade/weirs/3/structure_cost",
   "run": "length-300",
   "value": 200000.0
+ },
+ "new-methods.align.measured_min_radius_m": {
+  "pointer": "/stages/alignment/results/checks/measured_min_radius_m",
+  "run": "new-methods",
+  "value": 263.3691521845817
+ },
+ "new-methods.align.r_min_m": {
+  "pointer": "/stages/alignment/results/checks/r_min_m",
+  "run": "new-methods",
+  "value": 255.0
+ },
+ "new-methods.align.radius_check_chord_m": {
+  "pointer": "/stages/alignment/results/checks/radius_check_chord_m",
+  "run": "new-methods",
+  "value": 85.0
+ },
+ "new-methods.align.radius_ok": {
+  "pointer": "/stages/alignment/results/checks/radius_ok",
+  "run": "new-methods",
+  "value": true
+ },
+ "new-methods.align.river_following_ok": {
+  "pointer": "/stages/alignment/results/checks/river_following_ok",
+  "run": "new-methods",
+  "value": true
+ },
+ "new-methods.align_vs_rc_m": {
+  "derived": "the river-following line's length less the rolling circle's",
+  "value": 70.81660476828165
+ },
+ "new-methods.opt.length_m": {
+  "derived": "the length of the optimise stage's line, the window optimiser's starting line",
+  "value": 6831.958442043668
+ },
+ "new-methods.opt.line.measured_min_radius_m": {
+  "pointer": "/stages/optimise/results/design_line/checks/measured_min_radius_m",
+  "run": "new-methods",
+  "value": 254.86740497300087
+ },
+ "new-methods.opt.line.n_replaced": {
+  "pointer": "/stages/optimise/results/design_line/details/n_replaced",
+  "run": "new-methods",
+  "value": 2
+ },
+ "new-methods.opt.line.radius_ok": {
+  "pointer": "/stages/optimise/results/design_line/checks/radius_ok",
+  "run": "new-methods",
+  "value": true
+ },
+ "new-methods.rf.bend1.from": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/0/from",
+  "run": "new-methods",
+  "value": -0.0
+ },
+ "new-methods.rf.bend1.gap_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/0/gap_m",
+  "run": "new-methods",
+  "value": 2.0553586428328003
+ },
+ "new-methods.rf.bend1.radius_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/0/radius_m",
+  "run": "new-methods",
+  "value": 407.8749533736393
+ },
+ "new-methods.rf.bend1.tight": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/0/tight",
+  "run": "new-methods",
+  "value": false
+ },
+ "new-methods.rf.bend1.to": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/0/to",
+  "run": "new-methods",
+  "value": 280.0306848370692
+ },
+ "new-methods.rf.bend10.from": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/9/from",
+  "run": "new-methods",
+  "value": 5747.386951144086
+ },
+ "new-methods.rf.bend10.gap_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/9/gap_m",
+  "run": "new-methods",
+  "value": 1.8281567435142279
+ },
+ "new-methods.rf.bend10.radius_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/9/radius_m",
+  "run": "new-methods",
+  "value": 338.9980683326444
+ },
+ "new-methods.rf.bend10.tight": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/9/tight",
+  "run": "new-methods",
+  "value": false
+ },
+ "new-methods.rf.bend10.to": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/9/to",
+  "run": "new-methods",
+  "value": 6257.774119190832
+ },
+ "new-methods.rf.bend11.from": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/10/from",
+  "run": "new-methods",
+  "value": 6477.006632376317
+ },
+ "new-methods.rf.bend11.gap_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/10/gap_m",
+  "run": "new-methods",
+  "value": 1.8773382542224895
+ },
+ "new-methods.rf.bend11.radius_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/10/radius_m",
+  "run": "new-methods",
+  "value": 398.84261644363676
+ },
+ "new-methods.rf.bend11.tight": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/10/tight",
+  "run": "new-methods",
+  "value": false
+ },
+ "new-methods.rf.bend11.to": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/10/to",
+  "run": "new-methods",
+  "value": 6751.241747744158
+ },
+ "new-methods.rf.bend2.from": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/1/from",
+  "run": "new-methods",
+  "value": 490.0880120154755
+ },
+ "new-methods.rf.bend2.gap_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/1/gap_m",
+  "run": "new-methods",
+  "value": 3.919550966581653
+ },
+ "new-methods.rf.bend2.radius_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/1/radius_m",
+  "run": "new-methods",
+  "value": 341.74951217438974
+ },
+ "new-methods.rf.bend2.tight": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/1/tight",
+  "run": "new-methods",
+  "value": false
+ },
+ "new-methods.rf.bend2.to": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/1/to",
+  "run": "new-methods",
+  "value": 1011.8753450231591
+ },
+ "new-methods.rf.bend3.from": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/2/from",
+  "run": "new-methods",
+  "value": 1228.194536568163
+ },
+ "new-methods.rf.bend3.gap_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/2/gap_m",
+  "run": "new-methods",
+  "value": 35.628944141655325
+ },
+ "new-methods.rf.bend3.radius_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/2/radius_m",
+  "run": "new-methods",
+  "value": 351.08984609036605
+ },
+ "new-methods.rf.bend3.tight": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/2/tight",
+  "run": "new-methods",
+  "value": true
+ },
+ "new-methods.rf.bend3.to": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/2/to",
+  "run": "new-methods",
+  "value": 1800.9687253472207
+ },
+ "new-methods.rf.bend4.from": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/3/from",
+  "run": "new-methods",
+  "value": 1890.2187332596893
+ },
+ "new-methods.rf.bend4.gap_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/3/gap_m",
+  "run": "new-methods",
+  "value": 54.1459760941028
+ },
+ "new-methods.rf.bend4.radius_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/3/radius_m",
+  "run": "new-methods",
+  "value": 349.4401317655336
+ },
+ "new-methods.rf.bend4.tight": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/3/tight",
+  "run": "new-methods",
+  "value": true
+ },
+ "new-methods.rf.bend4.to": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/3/to",
+  "run": "new-methods",
+  "value": 2471.7134263181174
+ },
+ "new-methods.rf.bend5.from": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/4/from",
+  "run": "new-methods",
+  "value": 2667.8545359232207
+ },
+ "new-methods.rf.bend5.gap_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/4/gap_m",
+  "run": "new-methods",
+  "value": 121.37318868050136
+ },
+ "new-methods.rf.bend5.radius_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/4/radius_m",
+  "run": "new-methods",
+  "value": 263.49150000000003
+ },
+ "new-methods.rf.bend5.tight": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/4/tight",
+  "run": "new-methods",
+  "value": true
+ },
+ "new-methods.rf.bend5.to": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/4/to",
+  "run": "new-methods",
+  "value": 3199.3286013126035
+ },
+ "new-methods.rf.bend6.from": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/5/from",
+  "run": "new-methods",
+  "value": 3288.5786073011504
+ },
+ "new-methods.rf.bend6.gap_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/5/gap_m",
+  "run": "new-methods",
+  "value": 424.2625216211132
+ },
+ "new-methods.rf.bend6.radius_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/5/radius_m",
+  "run": "new-methods",
+  "value": 263.49150000000003
+ },
+ "new-methods.rf.bend6.tight": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/5/tight",
+  "run": "new-methods",
+  "value": true
+ },
+ "new-methods.rf.bend6.to": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/5/to",
+  "run": "new-methods",
+  "value": 3631.0468362105903
+ },
+ "new-methods.rf.bend7.from": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/6/from",
+  "run": "new-methods",
+  "value": 4530.239976545327
+ },
+ "new-methods.rf.bend7.gap_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/6/gap_m",
+  "run": "new-methods",
+  "value": 424.2625216211132
+ },
+ "new-methods.rf.bend7.radius_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/6/radius_m",
+  "run": "new-methods",
+  "value": 346.11009693858716
+ },
+ "new-methods.rf.bend7.tight": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/6/tight",
+  "run": "new-methods",
+  "value": false
+ },
+ "new-methods.rf.bend7.to": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/6/to",
+  "run": "new-methods",
+  "value": 4762.230630516396
+ },
+ "new-methods.rf.bend8.from": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/7/from",
+  "run": "new-methods",
+  "value": 4810.252766900932
+ },
+ "new-methods.rf.bend8.gap_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/7/gap_m",
+  "run": "new-methods",
+  "value": 15.450527501360131
+ },
+ "new-methods.rf.bend8.radius_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/7/radius_m",
+  "run": "new-methods",
+  "value": 722.4780061365886
+ },
+ "new-methods.rf.bend8.tight": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/7/tight",
+  "run": "new-methods",
+  "value": false
+ },
+ "new-methods.rf.bend8.to": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/7/to",
+  "run": "new-methods",
+  "value": 4815.98000520227
+ },
+ "new-methods.rf.bend9.from": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/8/from",
+  "run": "new-methods",
+  "value": 4993.2297785939545
+ },
+ "new-methods.rf.bend9.gap_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/8/gap_m",
+  "run": "new-methods",
+  "value": 1.9018239486198922
+ },
+ "new-methods.rf.bend9.radius_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/8/radius_m",
+  "run": "new-methods",
+  "value": 339.8378957733359
+ },
+ "new-methods.rf.bend9.tight": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/8/tight",
+  "run": "new-methods",
+  "value": false
+ },
+ "new-methods.rf.bend9.to": {
+  "pointer": "/stages/alignment/results/river_following/seed/bends/8/to",
+  "run": "new-methods",
+  "value": 5506.451796658292
+ },
+ "new-methods.rf.checks.largest_from_centreline_m": {
+  "pointer": "/stages/alignment/results/river_following/checks/largest_from_centreline_m",
+  "run": "new-methods",
+  "value": 300.2724090435972
+ },
+ "new-methods.rf.checks.mean_from_centreline_m": {
+  "pointer": "/stages/alignment/results/river_following/checks/mean_from_centreline_m",
+  "run": "new-methods",
+  "value": 17.733109066620038
+ },
+ "new-methods.rf.checks.ok": {
+  "pointer": "/stages/alignment/results/river_following/checks/ok",
+  "run": "new-methods",
+  "value": true
+ },
+ "new-methods.rf.checks.self_crossing": {
+  "pointer": "/stages/alignment/results/river_following/checks/self_crossing",
+  "run": "new-methods",
+  "value": false
+ },
+ "new-methods.rf.checks.share_outside": {
+  "pointer": "/stages/alignment/results/river_following/checks/share_outside",
+  "run": "new-methods",
+  "value": 0.22946760214609987
+ },
+ "new-methods.rf.checks.short_reversals": {
+  "pointer": "/stages/alignment/results/river_following/checks/short_reversals",
+  "run": "new-methods",
+  "value": []
+ },
+ "new-methods.rf.checks.tangency_max_rad": {
+  "pointer": "/stages/alignment/results/river_following/checks/tangency_max_rad",
+  "run": "new-methods",
+  "value": 0.0
+ },
+ "new-methods.rf.costed_on": {
+  "pointer": "/stages/alignment/results/river_following/costed_on",
+  "run": "new-methods",
+  "value": "volume"
+ },
+ "new-methods.rf.cut_through_candidates": {
+  "pointer": "/stages/alignment/results/details/cut_through_candidates",
+  "run": "new-methods",
+  "value": 0
+ },
+ "new-methods.rf.cut_throughs_accepted": {
+  "pointer": "/stages/alignment/results/details/cut_throughs_accepted",
+  "run": "new-methods",
+  "value": 0
+ },
+ "new-methods.rf.derived.bottom_width_m": {
+  "pointer": "/stages/alignment/results/river_following/derived/bottom_width_m",
+  "run": "new-methods",
+  "value": 30.400000000000002
+ },
+ "new-methods.rf.derived.check_chord_m": {
+  "pointer": "/stages/alignment/results/river_following/derived/check_chord_m",
+  "run": "new-methods",
+  "value": 85.0
+ },
+ "new-methods.rf.derived.cut_min_save_m": {
+  "pointer": "/stages/alignment/results/river_following/derived/cut_min_save_m",
+  "run": "new-methods",
+  "value": 170.0
+ },
+ "new-methods.rf.derived.cut_through_room_m": {
+  "pointer": "/stages/alignment/results/river_following/derived/cut_through_room_m",
+  "run": "new-methods",
+  "value": 60.800000000000004
+ },
+ "new-methods.rf.derived.loa_m": {
+  "pointer": "/stages/alignment/results/river_following/derived/loa_m",
+  "run": "new-methods",
+  "value": 85.0
+ },
+ "new-methods.rf.derived.min_straight_m": {
+  "pointer": "/stages/alignment/results/river_following/derived/min_straight_m",
+  "run": "new-methods",
+  "value": 85.0
+ },
+ "new-methods.rf.derived.off_river_min_m": {
+  "pointer": "/stages/alignment/results/river_following/derived/off_river_min_m",
+  "run": "new-methods",
+  "value": 170.0
+ },
+ "new-methods.rf.derived.r_clip_m": {
+  "pointer": "/stages/alignment/results/river_following/derived/r_clip_m",
+  "run": "new-methods",
+  "value": 263.49150000000003
+ },
+ "new-methods.rf.derived.r_cut_m": {
+  "pointer": "/stages/alignment/results/river_following/derived/r_cut_m",
+  "run": "new-methods",
+  "value": 269.178
+ },
+ "new-methods.rf.derived.r_shift_m": {
+  "pointer": "/stages/alignment/results/river_following/derived/r_shift_m",
+  "run": "new-methods",
+  "value": 272.697
+ },
+ "new-methods.rf.derived.seed_presmooth_m": {
+  "pointer": "/stages/alignment/results/river_following/derived/seed_presmooth_m",
+  "run": "new-methods",
+  "value": 42.5
+ },
+ "new-methods.rf.derived.seed_tolerance_m": {
+  "pointer": "/stages/alignment/results/river_following/derived/seed_tolerance_m",
+  "run": "new-methods",
+  "value": 5.0
+ },
+ "new-methods.rf.derived.tight_reverse_r_m": {
+  "pointer": "/stages/alignment/results/river_following/derived/tight_reverse_r_m",
+  "run": "new-methods",
+  "value": 510.0
+ },
+ "new-methods.rf.forced.off_river": {
+  "derived": "the number of forced stretches of kind off_river",
+  "value": 1
+ },
+ "new-methods.rf.forced.straight": {
+  "derived": "the number of forced stretches of kind straight",
+  "value": 2
+ },
+ "new-methods.rf.forced.tight_bend": {
+  "derived": "the number of forced stretches of kind tight_bend",
+  "value": 2
+ },
+ "new-methods.rf.forced1.farthest_from_centreline_m": {
+  "pointer": "/stages/alignment/results/river_following/forced/0/farthest_from_centreline_m",
+  "run": "new-methods",
+  "value": 4.177696331393839
+ },
+ "new-methods.rf.forced1.from": {
+  "pointer": "/stages/alignment/results/river_following/forced/0/from",
+  "run": "new-methods",
+  "value": 1229.3606852912176
+ },
+ "new-methods.rf.forced1.id": {
+  "pointer": "/stages/alignment/results/river_following/forced/0/id",
+  "run": "new-methods",
+  "value": "forced-00015"
+ },
+ "new-methods.rf.forced1.kind": {
+  "pointer": "/stages/alignment/results/river_following/forced/0/kind",
+  "run": "new-methods",
+  "value": "straight"
+ },
+ "new-methods.rf.forced1.river_from": {
+  "pointer": "/stages/alignment/results/river_following/forced/0/river_from",
+  "run": "new-methods",
+  "value": 1228.3201336204695
+ },
+ "new-methods.rf.forced1.river_radius_m": {
+  "pointer": "/stages/alignment/results/river_following/forced/0/river_radius_m",
+  "run": "new-methods",
+  "value": 302.7859318700912
+ },
+ "new-methods.rf.forced1.river_to": {
+  "pointer": "/stages/alignment/results/river_following/forced/0/river_to",
+  "run": "new-methods",
+  "value": 1802.8792757676256
+ },
+ "new-methods.rf.forced1.to": {
+  "pointer": "/stages/alignment/results/river_following/forced/0/to",
+  "run": "new-methods",
+  "value": 1802.3332560776648
+ },
+ "new-methods.rf.forced2.farthest_from_centreline_m": {
+  "pointer": "/stages/alignment/results/river_following/forced/1/farthest_from_centreline_m",
+  "run": "new-methods",
+  "value": 54.23096708279801
+ },
+ "new-methods.rf.forced2.from": {
+  "pointer": "/stages/alignment/results/river_following/forced/1/from",
+  "run": "new-methods",
+  "value": 1891.5830911789117
+ },
+ "new-methods.rf.forced2.id": {
+  "pointer": "/stages/alignment/results/river_following/forced/1/id",
+  "run": "new-methods",
+  "value": "forced-00022"
+ },
+ "new-methods.rf.forced2.kind": {
+  "pointer": "/stages/alignment/results/river_following/forced/1/kind",
+  "run": "new-methods",
+  "value": "straight"
+ },
+ "new-methods.rf.forced2.river_from": {
+  "pointer": "/stages/alignment/results/river_following/forced/1/river_from",
+  "run": "new-methods",
+  "value": 1891.9788747290572
+ },
+ "new-methods.rf.forced2.river_radius_m": {
+  "pointer": "/stages/alignment/results/river_following/forced/1/river_radius_m",
+  "run": "new-methods",
+  "value": 301.73403537816813
+ },
+ "new-methods.rf.forced2.river_to": {
+  "pointer": "/stages/alignment/results/river_following/forced/1/river_to",
+  "run": "new-methods",
+  "value": 2835.303168724482
+ },
+ "new-methods.rf.forced2.to": {
+  "pointer": "/stages/alignment/results/river_following/forced/1/to",
+  "run": "new-methods",
+  "value": 2804.164165173763
+ },
+ "new-methods.rf.forced3.farthest_from_centreline_m": {
+  "pointer": "/stages/alignment/results/river_following/forced/2/farthest_from_centreline_m",
+  "run": "new-methods",
+  "value": 63.483682638733214
+ },
+ "new-methods.rf.forced3.from": {
+  "pointer": "/stages/alignment/results/river_following/forced/2/from",
+  "run": "new-methods",
+  "value": 2669.1982276011486
+ },
+ "new-methods.rf.forced3.id": {
+  "pointer": "/stages/alignment/results/river_following/forced/2/id",
+  "run": "new-methods",
+  "value": "forced-00030"
+ },
+ "new-methods.rf.forced3.kind": {
+  "pointer": "/stages/alignment/results/river_following/forced/2/kind",
+  "run": "new-methods",
+  "value": "tight_bend"
+ },
+ "new-methods.rf.forced3.river_from": {
+  "pointer": "/stages/alignment/results/river_following/forced/2/river_from",
+  "run": "new-methods",
+  "value": 2711.4004013743343
+ },
+ "new-methods.rf.forced3.river_radius_m": {
+  "pointer": "/stages/alignment/results/river_following/forced/2/river_radius_m",
+  "run": "new-methods",
+  "value": 195.50217590244483
+ },
+ "new-methods.rf.forced3.river_to": {
+  "pointer": "/stages/alignment/results/river_following/forced/2/river_to",
+  "run": "new-methods",
+  "value": 3387.414960223848
+ },
+ "new-methods.rf.forced3.to": {
+  "pointer": "/stages/alignment/results/river_following/forced/2/to",
+  "run": "new-methods",
+  "value": 3284.021134615263
+ },
+ "new-methods.rf.forced4.farthest_from_centreline_m": {
+  "pointer": "/stages/alignment/results/river_following/forced/3/farthest_from_centreline_m",
+  "run": "new-methods",
+  "value": 121.50997503288642
+ },
+ "new-methods.rf.forced4.from": {
+  "pointer": "/stages/alignment/results/river_following/forced/3/from",
+  "run": "new-methods",
+  "value": 3289.919890282984
+ },
+ "new-methods.rf.forced4.id": {
+  "pointer": "/stages/alignment/results/river_following/forced/3/id",
+  "run": "new-methods",
+  "value": "forced-00037"
+ },
+ "new-methods.rf.forced4.kind": {
+  "pointer": "/stages/alignment/results/river_following/forced/3/kind",
+  "run": "new-methods",
+  "value": "tight_bend"
+ },
+ "new-methods.rf.forced4.river_from": {
+  "pointer": "/stages/alignment/results/river_following/forced/3/river_from",
+  "run": "new-methods",
+  "value": 3393.158895286663
+ },
+ "new-methods.rf.forced4.river_radius_m": {
+  "pointer": "/stages/alignment/results/river_following/forced/3/river_radius_m",
+  "run": "new-methods",
+  "value": 123.59220227512998
+ },
+ "new-methods.rf.forced4.river_to": {
+  "pointer": "/stages/alignment/results/river_following/forced/3/river_to",
+  "run": "new-methods",
+  "value": 3925.6115328918513
+ },
+ "new-methods.rf.forced4.to": {
+  "pointer": "/stages/alignment/results/river_following/forced/3/to",
+  "run": "new-methods",
+  "value": 3633.9168414996893
+ },
+ "new-methods.rf.forced5.farthest_from_centreline_m": {
+  "pointer": "/stages/alignment/results/river_following/forced/4/farthest_from_centreline_m",
+  "run": "new-methods",
+  "value": 301.92472162055026
+ },
+ "new-methods.rf.forced5.from": {
+  "pointer": "/stages/alignment/results/river_following/forced/4/from",
+  "run": "new-methods",
+  "value": 3693.8989626798766
+ },
+ "new-methods.rf.forced5.id": {
+  "pointer": "/stages/alignment/results/river_following/forced/4/id",
+  "run": "new-methods",
+  "value": "forced-00045"
+ },
+ "new-methods.rf.forced5.kind": {
+  "pointer": "/stages/alignment/results/river_following/forced/4/kind",
+  "run": "new-methods",
+  "value": "off_river"
+ },
+ "new-methods.rf.forced5.river_from": {
+  "pointer": "/stages/alignment/results/river_following/forced/4/river_from",
+  "run": "new-methods",
+  "value": 3947.5153389276225
+ },
+ "new-methods.rf.forced5.river_to": {
+  "pointer": "/stages/alignment/results/river_following/forced/4/river_to",
+  "run": "new-methods",
+  "value": 5142.9422598335
+ },
+ "new-methods.rf.forced5.to": {
+  "pointer": "/stages/alignment/results/river_following/forced/4/to",
+  "run": "new-methods",
+  "value": 4388.691866350381
+ },
+ "new-methods.rf.length_m": {
+  "derived": "the length of the river-following line's polyline",
+  "value": 6752.980398413837
+ },
+ "new-methods.rf.permitted1.from": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/0/from",
+  "run": "new-methods",
+  "value": 1229.3606852912176
+ },
+ "new-methods.rf.permitted1.id": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/0/id",
+  "run": "new-methods",
+  "value": "forced-00015"
+ },
+ "new-methods.rf.permitted1.kind": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/0/kind",
+  "run": "new-methods",
+  "value": "forced"
+ },
+ "new-methods.rf.permitted1.room_m": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/0/room_m",
+  "run": "new-methods",
+  "value": 15.200000000000001
+ },
+ "new-methods.rf.permitted1.to": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/0/to",
+  "run": "new-methods",
+  "value": 1802.3332560776648
+ },
+ "new-methods.rf.permitted2.from": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/1/from",
+  "run": "new-methods",
+  "value": 1891.5830911789117
+ },
+ "new-methods.rf.permitted2.id": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/1/id",
+  "run": "new-methods",
+  "value": "forced-00022"
+ },
+ "new-methods.rf.permitted2.kind": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/1/kind",
+  "run": "new-methods",
+  "value": "forced"
+ },
+ "new-methods.rf.permitted2.room_m": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/1/room_m",
+  "run": "new-methods",
+  "value": 15.200000000000001
+ },
+ "new-methods.rf.permitted2.to": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/1/to",
+  "run": "new-methods",
+  "value": 2804.164165173763
+ },
+ "new-methods.rf.permitted3.from": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/2/from",
+  "run": "new-methods",
+  "value": 2669.1982276011486
+ },
+ "new-methods.rf.permitted3.id": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/2/id",
+  "run": "new-methods",
+  "value": "forced-00030"
+ },
+ "new-methods.rf.permitted3.kind": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/2/kind",
+  "run": "new-methods",
+  "value": "forced"
+ },
+ "new-methods.rf.permitted3.room_m": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/2/room_m",
+  "run": "new-methods",
+  "value": 15.200000000000001
+ },
+ "new-methods.rf.permitted3.to": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/2/to",
+  "run": "new-methods",
+  "value": 3284.021134615263
+ },
+ "new-methods.rf.permitted4.from": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/3/from",
+  "run": "new-methods",
+  "value": 3289.919890282984
+ },
+ "new-methods.rf.permitted4.id": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/3/id",
+  "run": "new-methods",
+  "value": "forced-00037"
+ },
+ "new-methods.rf.permitted4.kind": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/3/kind",
+  "run": "new-methods",
+  "value": "forced"
+ },
+ "new-methods.rf.permitted4.room_m": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/3/room_m",
+  "run": "new-methods",
+  "value": 15.200000000000001
+ },
+ "new-methods.rf.permitted4.to": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/3/to",
+  "run": "new-methods",
+  "value": 3633.9168414996893
+ },
+ "new-methods.rf.permitted5.from": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/4/from",
+  "run": "new-methods",
+  "value": 3693.8989626798766
+ },
+ "new-methods.rf.permitted5.id": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/4/id",
+  "run": "new-methods",
+  "value": "forced-00045"
+ },
+ "new-methods.rf.permitted5.kind": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/4/kind",
+  "run": "new-methods",
+  "value": "forced"
+ },
+ "new-methods.rf.permitted5.room_m": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/4/room_m",
+  "run": "new-methods",
+  "value": 15.200000000000001
+ },
+ "new-methods.rf.permitted5.to": {
+  "pointer": "/stages/alignment/results/details/permitted_stretches/4/to",
+  "run": "new-methods",
+  "value": 4388.691866350381
+ },
+ "new-methods.rf.seed.arc_count": {
+  "pointer": "/stages/alignment/results/river_following/seed/arc_count",
+  "run": "new-methods",
+  "value": 11
+ },
+ "new-methods.rf.seed.element_count": {
+  "pointer": "/stages/alignment/results/river_following/seed/element_count",
+  "run": "new-methods",
+  "value": 21
+ },
+ "new-methods.rf.seed.gap_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/gap_m",
+  "run": "new-methods",
+  "value": 424.2625216211132
+ },
+ "new-methods.rf.seed.least_radius_m": {
+  "pointer": "/stages/alignment/results/river_following/seed/least_radius_m",
+  "run": "new-methods",
+  "value": 263.49150000000003
+ },
+ "new-methods.rf.seed.settled": {
+  "pointer": "/stages/alignment/results/river_following/seed/settled",
+  "run": "new-methods",
+  "value": false
+ },
+ "new-methods.rf.shift.cost": {
+  "pointer": "/stages/alignment/results/river_following/shift/cost",
+  "run": "new-methods",
+  "value": 1281230.3445671916
+ },
+ "new-methods.rf.shift.cost_zero": {
+  "pointer": "/stages/alignment/results/river_following/shift/cost_zero",
+  "run": "new-methods",
+  "value": 1282113.4022196652
+ },
+ "new-methods.rf.shift.dropped": {
+  "pointer": "/stages/alignment/results/river_following/shift/dropped",
+  "run": "new-methods",
+  "value": false
+ },
+ "new-methods.rf.shift.held_stations": {
+  "pointer": "/stages/alignment/results/river_following/shift/held_stations",
+  "run": "new-methods",
+  "value": 90
+ },
+ "new-methods.rf.shift.largest_offset_m": {
+  "pointer": "/stages/alignment/results/river_following/shift/largest_offset_m",
+  "run": "new-methods",
+  "value": 2.0
+ },
+ "new-methods.rf.shift.max_slope": {
+  "pointer": "/stages/alignment/results/river_following/shift/max_slope",
+  "run": "new-methods",
+  "value": 0.3
+ },
+ "new-methods.rf.shift.offset_step_m": {
+  "pointer": "/stages/alignment/results/river_following/shift/offset_step_m",
+  "run": "new-methods",
+  "value": 1.0
+ },
+ "new-methods.rf.shift.reach_m": {
+  "pointer": "/stages/alignment/results/river_following/shift/reach_m",
+  "run": "new-methods",
+  "value": 150.0
+ },
+ "new-methods.rf.shift.rebuilt": {
+  "pointer": "/stages/alignment/results/river_following/shift/rebuilt",
+  "run": "new-methods",
+  "value": true
+ },
+ "new-methods.rf.shift.share_moved": {
+  "pointer": "/stages/alignment/results/river_following/shift/share_moved",
+  "run": "new-methods",
+  "value": 0.06875
+ },
+ "new-methods.rf.shift.station_m": {
+  "pointer": "/stages/alignment/results/river_following/shift/station_m",
+  "run": "new-methods",
+  "value": 42.5
+ },
+ "new-methods.rf.shift.tracking_gap_m": {
+  "pointer": "/stages/alignment/results/river_following/shift/tracking_gap_m",
+  "run": "new-methods",
+  "value": 0.8243352672251376
+ },
+ "new-methods.start.volumes.sampling.band_m3": {
+  "derived": "the volumes stage's sampling/band_m3 on the starting line: the run's design with `owd refine --off`",
+  "value": 67.9663884761394
+ },
+ "new-methods.start.volumes.sampling.one_walk_max_m3": {
+  "derived": "the volumes stage's sampling/one_walk_max_m3 on the starting line: the run's design with `owd refine --off`",
+  "value": 776142.7058482717
+ },
+ "new-methods.start.volumes.sampling.one_walk_min_m3": {
+  "derived": "the volumes stage's sampling/one_walk_min_m3 on the starting line: the run's design with `owd refine --off`",
+  "value": 769262.0270803247
+ },
+ "new-methods.start.volumes.total_m3": {
+  "derived": "the volumes stage's total_m3 on the starting line: the run's design with `owd refine --off`",
+  "value": 773193.9568173869
+ },
+ "new-methods.volumes.cut_through_m3": {
+  "pointer": "/stages/volumes/results/cut_through_m3",
+  "run": "new-methods",
+  "value": 263839.6293666144
+ },
+ "new-methods.volumes.dredge_m3": {
+  "pointer": "/stages/volumes/results/dredge_m3",
+  "run": "new-methods",
+  "value": 357911.9970804643
+ },
+ "new-methods.volumes.excav_m3": {
+  "pointer": "/stages/volumes/results/excav_m3",
+  "run": "new-methods",
+  "value": 408744.4853682499
+ },
+ "new-methods.volumes.max_face_h_m": {
+  "pointer": "/stages/volumes/results/max_face_h_m",
+  "run": "new-methods",
+  "value": 6.4126963441367995
+ },
+ "new-methods.volumes.sampling.band_m3": {
+  "pointer": "/stages/volumes/results/sampling/band_m3",
+  "run": "new-methods",
+  "value": 239.10035925678676
+ },
+ "new-methods.volumes.sampling.one_walk_max_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_max_m3",
+  "run": "new-methods",
+  "value": 770454.394424177
+ },
+ "new-methods.volumes.sampling.one_walk_min_m3": {
+  "pointer": "/stages/volumes/results/sampling/one_walk_min_m3",
+  "run": "new-methods",
+  "value": 762239.3920239536
+ },
+ "new-methods.volumes.sampling.slice_m": {
+  "pointer": "/stages/volumes/results/sampling/slice_m",
+  "run": "new-methods",
+  "value": 1.0001859907842403
+ },
+ "new-methods.volumes.sampling.walks": {
+  "pointer": "/stages/volumes/results/sampling/walks",
+  "run": "new-methods",
+  "value": 25
+ },
+ "new-methods.volumes.saving_band_m3": {
+  "derived": "the two lines' sampling bands added",
+  "value": 307.06674773292616
+ },
+ "new-methods.volumes.saving_m3": {
+  "derived": "the volumes stage's total cut of the starting line less that of the refined line",
+  "value": 6537.4743686727015
+ },
+ "new-methods.volumes.stations": {
+  "pointer": "/stages/volumes/results/stations",
+  "run": "new-methods",
+  "value": 274
+ },
+ "new-methods.volumes.total_m3": {
+  "pointer": "/stages/volumes/results/total_m3",
+  "run": "new-methods",
+  "value": 766656.4824487142
+ },
+ "new-methods.volumes.widening_m3": {
+  "pointer": "/stages/volumes/results/widening_m3",
+  "run": "new-methods",
+  "value": 144904.8560016355
+ },
+ "new-methods.win.best_gain_pct": {
+  "derived": "the largest gain of a found line over its starting stretch, of all windows",
+  "value": 9.718108085866595
+ },
+ "new-methods.win.length_m": {
+  "derived": "the length of the refine stage's line",
+  "value": 6826.269387102423
+ },
+ "new-methods.win.line.measured_min_radius_m": {
+  "pointer": "/stages/refine/results/design_line/checks/measured_min_radius_m",
+  "run": "new-methods",
+  "value": 254.87539558310777
+ },
+ "new-methods.win.line.min_straight_required_m": {
+  "pointer": "/stages/refine/results/design_line/checks/min_straight/required_m",
+  "run": "new-methods",
+  "value": 85.0
+ },
+ "new-methods.win.line.no_self_crossing": {
+  "pointer": "/stages/refine/results/design_line/checks/no_self_crossing/ok",
+  "run": "new-methods",
+  "value": true
+ },
+ "new-methods.win.line.r_min_m": {
+  "pointer": "/stages/refine/results/design_line/checks/r_min_m",
+  "run": "new-methods",
+  "value": 255.0
+ },
+ "new-methods.win.line.radius_ok": {
+  "pointer": "/stages/refine/results/design_line/checks/radius_ok",
+  "run": "new-methods",
+  "value": true
+ },
+ "new-methods.win.line.short_straights": {
+  "pointer": "/stages/refine/results/design_line/checks/min_straight/short",
+  "run": "new-methods",
+  "value": [
+   {
+    "at_m": 1849.6570373127618,
+    "straight_m": 40.64799861784809
+   },
+   {
+    "at_m": 1936.2263654397887,
+    "straight_m": 18.276117975824036
+   },
+   {
+    "at_m": 1960.5863183655513,
+    "straight_m": 4.357260672979464
+   },
+   {
+    "at_m": 2515.764211175436,
+    "straight_m": 7.5077511767590295
+   },
+   {
+    "at_m": 2542.5009524569214,
+    "straight_m": 3.1156644978764234
+   },
+   {
+    "at_m": 2652.065576321118,
+    "straight_m": 63.043027329024426
+   },
+   {
+    "at_m": 3830.859038722015,
+    "straight_m": 0.6779419025847346
+   }
+  ]
+ },
+ "new-methods.win.n_adopted": {
+  "pointer": "/stages/refine/results/design_line/details/n_adopted",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.n_windows": {
+  "pointer": "/stages/refine/results/design_line/details/n_windows",
+  "run": "new-methods",
+  "value": 13
+ },
+ "new-methods.win.optimised_on": {
+  "pointer": "/stages/refine/results/design_line/details/optimised_on",
+  "run": "new-methods",
+  "value": "volume"
+ },
+ "new-methods.win.reason.dearer": {
+  "derived": "the number of windows with the reason dearer",
+  "value": 2
+ },
+ "new-methods.win.reason.gain": {
+  "derived": "the number of windows with the reason gain",
+  "value": 1
+ },
+ "new-methods.win.reason.left_river": {
+  "derived": "the number of windows with the reason left_river",
+  "value": 1
+ },
+ "new-methods.win.reason.no_path": {
+  "derived": "the number of windows with the reason no_path",
+  "value": 2
+ },
+ "new-methods.win.reason.not_closed": {
+  "derived": "the number of windows with the reason not_closed",
+  "value": 4
+ },
+ "new-methods.win.reason.short_straight": {
+  "derived": "the number of windows with the reason short_straight",
+  "value": 1
+ },
+ "new-methods.win.reason.too_short": {
+  "derived": "the number of windows with the reason too_short",
+  "value": 2
+ },
+ "new-methods.win.seam1.at_m": {
+  "pointer": "/stages/refine/results/design_line/details/seams/0/at_m",
+  "run": "new-methods",
+  "value": 0.0
+ },
+ "new-methods.win.seam1.kind": {
+  "pointer": "/stages/refine/results/design_line/details/seams/0/kind",
+  "run": "new-methods",
+  "value": "end"
+ },
+ "new-methods.win.seam10.at_m": {
+  "pointer": "/stages/refine/results/design_line/details/seams/9/at_m",
+  "run": "new-methods",
+  "value": 3674.3989332495908
+ },
+ "new-methods.win.seam10.kind": {
+  "pointer": "/stages/refine/results/design_line/details/seams/9/kind",
+  "run": "new-methods",
+  "value": "cut_through_end"
+ },
+ "new-methods.win.seam11.at_m": {
+  "pointer": "/stages/refine/results/design_line/details/seams/10/at_m",
+  "run": "new-methods",
+  "value": 3734.6702567337343
+ },
+ "new-methods.win.seam11.kind": {
+  "pointer": "/stages/refine/results/design_line/details/seams/10/kind",
+  "run": "new-methods",
+  "value": "cut_through_end"
+ },
+ "new-methods.win.seam12.at_m": {
+  "pointer": "/stages/refine/results/design_line/details/seams/11/at_m",
+  "run": "new-methods",
+  "value": 4011.0
+ },
+ "new-methods.win.seam12.kind": {
+  "pointer": "/stages/refine/results/design_line/details/seams/11/kind",
+  "run": "new-methods",
+  "value": "weir"
+ },
+ "new-methods.win.seam13.at_m": {
+  "pointer": "/stages/refine/results/design_line/details/seams/12/at_m",
+  "run": "new-methods",
+  "value": 4474.5827503612345
+ },
+ "new-methods.win.seam13.kind": {
+  "pointer": "/stages/refine/results/design_line/details/seams/12/kind",
+  "run": "new-methods",
+  "value": "cut_through_end"
+ },
+ "new-methods.win.seam14.at_m": {
+  "pointer": "/stages/refine/results/design_line/details/seams/13/at_m",
+  "run": "new-methods",
+  "value": 6831.958442043674
+ },
+ "new-methods.win.seam14.kind": {
+  "pointer": "/stages/refine/results/design_line/details/seams/13/kind",
+  "run": "new-methods",
+  "value": "end"
+ },
+ "new-methods.win.seam2.at_m": {
+  "pointer": "/stages/refine/results/design_line/details/seams/1/at_m",
+  "run": "new-methods",
+  "value": 1223.6763487477986
+ },
+ "new-methods.win.seam2.kind": {
+  "pointer": "/stages/refine/results/design_line/details/seams/1/kind",
+  "run": "new-methods",
+  "value": "cut_through_end"
+ },
+ "new-methods.win.seam3.at_m": {
+  "pointer": "/stages/refine/results/design_line/details/seams/2/at_m",
+  "run": "new-methods",
+  "value": 1799.5133428523554
+ },
+ "new-methods.win.seam3.kind": {
+  "pointer": "/stages/refine/results/design_line/details/seams/2/kind",
+  "run": "new-methods",
+  "value": "cut_through_end"
+ },
+ "new-methods.win.seam4.at_m": {
+  "pointer": "/stages/refine/results/design_line/details/seams/3/at_m",
+  "run": "new-methods",
+  "value": 1890.3050359306064
+ },
+ "new-methods.win.seam4.kind": {
+  "pointer": "/stages/refine/results/design_line/details/seams/3/kind",
+  "run": "new-methods",
+  "value": "cut_through_end"
+ },
+ "new-methods.win.seam5.at_m": {
+  "pointer": "/stages/refine/results/design_line/details/seams/4/at_m",
+  "run": "new-methods",
+  "value": 2721.106632819267
+ },
+ "new-methods.win.seam5.kind": {
+  "pointer": "/stages/refine/results/design_line/details/seams/4/kind",
+  "run": "new-methods",
+  "value": "cut_through_end"
+ },
+ "new-methods.win.seam6.at_m": {
+  "pointer": "/stages/refine/results/design_line/details/seams/5/at_m",
+  "run": "new-methods",
+  "value": 2839.598879236631
+ },
+ "new-methods.win.seam6.kind": {
+  "pointer": "/stages/refine/results/design_line/details/seams/5/kind",
+  "run": "new-methods",
+  "value": "cut_through_end"
+ },
+ "new-methods.win.seam7.at_m": {
+  "pointer": "/stages/refine/results/design_line/details/seams/6/at_m",
+  "run": "new-methods",
+  "value": 3354.443514344639
+ },
+ "new-methods.win.seam7.kind": {
+  "pointer": "/stages/refine/results/design_line/details/seams/6/kind",
+  "run": "new-methods",
+  "value": "cut_through_end"
+ },
+ "new-methods.win.seam8.at_m": {
+  "pointer": "/stages/refine/results/design_line/details/seams/7/at_m",
+  "run": "new-methods",
+  "value": 3360.3310901801647
+ },
+ "new-methods.win.seam8.kind": {
+  "pointer": "/stages/refine/results/design_line/details/seams/7/kind",
+  "run": "new-methods",
+  "value": "cut_through_end"
+ },
+ "new-methods.win.seam9.at_m": {
+  "pointer": "/stages/refine/results/design_line/details/seams/8/at_m",
+  "run": "new-methods",
+  "value": 3565.0
+ },
+ "new-methods.win.seam9.kind": {
+  "pointer": "/stages/refine/results/design_line/details/seams/8/kind",
+  "run": "new-methods",
+  "value": "weir"
+ },
+ "new-methods.win.short_straight_count": {
+  "derived": "the straights between opposite curves shorter than the minimum straight, on the refined line",
+  "value": 7
+ },
+ "new-methods.win.stay_in_river": {
+  "pointer": "/stages/refine/results/design_line/details/stay_in_river",
+  "run": "new-methods",
+  "value": true
+ },
+ "new-methods.win.totals.agree": {
+  "pointer": "/stages/refine/results/design_line/details/totals/agree",
+  "run": "new-methods",
+  "value": false
+ },
+ "new-methods.win.totals.result.cost": {
+  "pointer": "/stages/refine/results/design_line/details/totals/result/cost",
+  "run": "new-methods",
+  "value": 770947.6863719384
+ },
+ "new-methods.win.totals.result.dredge_m3": {
+  "pointer": "/stages/refine/results/design_line/details/totals/result/dredge_m3",
+  "run": "new-methods",
+  "value": 361643.73007675656
+ },
+ "new-methods.win.totals.result.excav_m3": {
+  "pointer": "/stages/refine/results/design_line/details/totals/result/excav_m3",
+  "run": "new-methods",
+  "value": 409303.95629518235
+ },
+ "new-methods.win.totals.result.land_m2": {
+  "pointer": "/stages/refine/results/design_line/details/totals/result/land_m2",
+  "run": "new-methods",
+  "value": 68675.0
+ },
+ "new-methods.win.totals.result.length_m": {
+  "pointer": "/stages/refine/results/design_line/details/totals/result/length_m",
+  "run": "new-methods",
+  "value": 6826.26938710244
+ },
+ "new-methods.win.totals.result.max_face_h_m": {
+  "pointer": "/stages/refine/results/design_line/details/totals/result/max_face_h_m",
+  "run": "new-methods",
+  "value": 6.412697248741202
+ },
+ "new-methods.win.totals.saving": {
+  "pointer": "/stages/refine/results/design_line/details/totals/saving",
+  "run": "new-methods",
+  "value": 48.529621149995364
+ },
+ "new-methods.win.totals.saving_pct": {
+  "pointer": "/stages/refine/results/design_line/details/totals/saving_pct",
+  "run": "new-methods",
+  "value": 0.006294404582451336
+ },
+ "new-methods.win.totals.start.cost": {
+  "pointer": "/stages/refine/results/design_line/details/totals/start/cost",
+  "run": "new-methods",
+  "value": 770996.2159930884
+ },
+ "new-methods.win.totals.start.dredge_m3": {
+  "pointer": "/stages/refine/results/design_line/details/totals/start/dredge_m3",
+  "run": "new-methods",
+  "value": 358670.27898852614
+ },
+ "new-methods.win.totals.start.excav_m3": {
+  "pointer": "/stages/refine/results/design_line/details/totals/start/excav_m3",
+  "run": "new-methods",
+  "value": 412325.9370045618
+ },
+ "new-methods.win.totals.start.land_m2": {
+  "pointer": "/stages/refine/results/design_line/details/totals/start/land_m2",
+  "run": "new-methods",
+  "value": 70075.0
+ },
+ "new-methods.win.totals.start.length_m": {
+  "pointer": "/stages/refine/results/design_line/details/totals/start/length_m",
+  "run": "new-methods",
+  "value": 6831.958442043674
+ },
+ "new-methods.win.totals.start.max_face_h_m": {
+  "pointer": "/stages/refine/results/design_line/details/totals/start/max_face_h_m",
+  "run": "new-methods",
+  "value": 6.417702476386539
+ },
+ "new-methods.win.totals.window_saving_sum": {
+  "pointer": "/stages/refine/results/design_line/details/totals/window_saving_sum",
+  "run": "new-methods",
+  "value": 7769.173063067021
+ },
+ "new-methods.win.weir_seams": {
+  "derived": "the seams of kind weir: where the water level along the line steps",
+  "value": 2
+ },
+ "new-methods.win.window1.adopted": {
+  "pointer": "/stages/refine/results/design_line/details/windows/0/adopted",
+  "run": "new-methods",
+  "value": "none"
+ },
+ "new-methods.win.window1.end_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/0/end_m",
+  "run": "new-methods",
+  "value": 1223.6763487477986
+ },
+ "new-methods.win.window1.full_found.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/0/full_found/cost",
+  "run": "new-methods",
+  "value": 91761.09958523513
+ },
+ "new-methods.win.window1.full_start.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/0/full_start/cost",
+  "run": "new-methods",
+  "value": 101638.43229216839
+ },
+ "new-methods.win.window1.gain_pct": {
+  "pointer": "/stages/refine/results/design_line/details/windows/0/gain_pct",
+  "run": "new-methods",
+  "value": 9.718108085866595
+ },
+ "new-methods.win.window1.min_radius_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/0/min_radius_m",
+  "run": "new-methods",
+  "value": 254.8817600320053
+ },
+ "new-methods.win.window1.pass": {
+  "pointer": "/stages/refine/results/design_line/details/windows/0/pass",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.window1.reason": {
+  "pointer": "/stages/refine/results/design_line/details/windows/0/reason",
+  "run": "new-methods",
+  "value": "left_river"
+ },
+ "new-methods.win.window1.short_straights": {
+  "pointer": "/stages/refine/results/design_line/details/windows/0/short_straights",
+  "run": "new-methods",
+  "value": 0
+ },
+ "new-methods.win.window1.start_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/0/start_m",
+  "run": "new-methods",
+  "value": 0.0
+ },
+ "new-methods.win.window10.adopted": {
+  "pointer": "/stages/refine/results/design_line/details/windows/9/adopted",
+  "run": "new-methods",
+  "value": "none"
+ },
+ "new-methods.win.window10.end_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/9/end_m",
+  "run": "new-methods",
+  "value": 3734.6702567337343
+ },
+ "new-methods.win.window10.full_start.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/9/full_start/cost",
+  "run": "new-methods",
+  "value": 95319.9149840188
+ },
+ "new-methods.win.window10.gain_pct": {
+  "pointer": "/stages/refine/results/design_line/details/windows/9/gain_pct",
+  "run": "new-methods",
+  "value": null
+ },
+ "new-methods.win.window10.min_radius_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/9/min_radius_m",
+  "run": "new-methods",
+  "value": 254.90535888669908
+ },
+ "new-methods.win.window10.pass": {
+  "pointer": "/stages/refine/results/design_line/details/windows/9/pass",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.window10.reason": {
+  "pointer": "/stages/refine/results/design_line/details/windows/9/reason",
+  "run": "new-methods",
+  "value": "not_closed"
+ },
+ "new-methods.win.window10.short_straights": {
+  "pointer": "/stages/refine/results/design_line/details/windows/9/short_straights",
+  "run": "new-methods",
+  "value": 0
+ },
+ "new-methods.win.window10.start_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/9/start_m",
+  "run": "new-methods",
+  "value": 3674.3989332495908
+ },
+ "new-methods.win.window11.adopted": {
+  "pointer": "/stages/refine/results/design_line/details/windows/10/adopted",
+  "run": "new-methods",
+  "value": "none"
+ },
+ "new-methods.win.window11.end_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/10/end_m",
+  "run": "new-methods",
+  "value": 4011.0
+ },
+ "new-methods.win.window11.full_start.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/10/full_start/cost",
+  "run": "new-methods",
+  "value": 160258.69524264423
+ },
+ "new-methods.win.window11.gain_pct": {
+  "pointer": "/stages/refine/results/design_line/details/windows/10/gain_pct",
+  "run": "new-methods",
+  "value": null
+ },
+ "new-methods.win.window11.min_radius_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/10/min_radius_m",
+  "run": "new-methods",
+  "value": 254.931036302096
+ },
+ "new-methods.win.window11.pass": {
+  "pointer": "/stages/refine/results/design_line/details/windows/10/pass",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.window11.reason": {
+  "pointer": "/stages/refine/results/design_line/details/windows/10/reason",
+  "run": "new-methods",
+  "value": "not_closed"
+ },
+ "new-methods.win.window11.short_straights": {
+  "pointer": "/stages/refine/results/design_line/details/windows/10/short_straights",
+  "run": "new-methods",
+  "value": 0
+ },
+ "new-methods.win.window11.start_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/10/start_m",
+  "run": "new-methods",
+  "value": 3734.6702567337343
+ },
+ "new-methods.win.window12.adopted": {
+  "pointer": "/stages/refine/results/design_line/details/windows/11/adopted",
+  "run": "new-methods",
+  "value": "none"
+ },
+ "new-methods.win.window12.end_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/11/end_m",
+  "run": "new-methods",
+  "value": 4474.5827503612345
+ },
+ "new-methods.win.window12.full_found.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/11/full_found/cost",
+  "run": "new-methods",
+  "value": 159347.86360960867
+ },
+ "new-methods.win.window12.full_start.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/11/full_start/cost",
+  "run": "new-methods",
+  "value": 158435.15988115277
+ },
+ "new-methods.win.window12.gain_pct": {
+  "pointer": "/stages/refine/results/design_line/details/windows/11/gain_pct",
+  "run": "new-methods",
+  "value": -1.78993913862171
+ },
+ "new-methods.win.window12.min_radius_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/11/min_radius_m",
+  "run": "new-methods",
+  "value": 254.88069396776817
+ },
+ "new-methods.win.window12.pass": {
+  "pointer": "/stages/refine/results/design_line/details/windows/11/pass",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.window12.reason": {
+  "pointer": "/stages/refine/results/design_line/details/windows/11/reason",
+  "run": "new-methods",
+  "value": "dearer"
+ },
+ "new-methods.win.window12.short_straights": {
+  "pointer": "/stages/refine/results/design_line/details/windows/11/short_straights",
+  "run": "new-methods",
+  "value": 0
+ },
+ "new-methods.win.window12.start_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/11/start_m",
+  "run": "new-methods",
+  "value": 4011.0
+ },
+ "new-methods.win.window13.adopted": {
+  "pointer": "/stages/refine/results/design_line/details/windows/12/adopted",
+  "run": "new-methods",
+  "value": "none"
+ },
+ "new-methods.win.window13.end_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/12/end_m",
+  "run": "new-methods",
+  "value": 6831.958442043674
+ },
+ "new-methods.win.window13.full_found.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/12/full_found/cost",
+  "run": "new-methods",
+  "value": 163927.78619358712
+ },
+ "new-methods.win.window13.full_start.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/12/full_start/cost",
+  "run": "new-methods",
+  "value": 168314.66845850553
+ },
+ "new-methods.win.window13.gain_pct": {
+  "pointer": "/stages/refine/results/design_line/details/windows/12/gain_pct",
+  "run": "new-methods",
+  "value": -3.1585338995901546
+ },
+ "new-methods.win.window13.min_radius_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/12/min_radius_m",
+  "run": "new-methods",
+  "value": 251.89705735489025
+ },
+ "new-methods.win.window13.pass": {
+  "pointer": "/stages/refine/results/design_line/details/windows/12/pass",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.window13.reason": {
+  "pointer": "/stages/refine/results/design_line/details/windows/12/reason",
+  "run": "new-methods",
+  "value": "short_straight"
+ },
+ "new-methods.win.window13.short_straights": {
+  "pointer": "/stages/refine/results/design_line/details/windows/12/short_straights",
+  "run": "new-methods",
+  "value": 8
+ },
+ "new-methods.win.window13.start_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/12/start_m",
+  "run": "new-methods",
+  "value": 4474.5827503612345
+ },
+ "new-methods.win.window2.adopted": {
+  "pointer": "/stages/refine/results/design_line/details/windows/1/adopted",
+  "run": "new-methods",
+  "value": "none"
+ },
+ "new-methods.win.window2.end_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/1/end_m",
+  "run": "new-methods",
+  "value": 1799.5133428523554
+ },
+ "new-methods.win.window2.full_found.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/1/full_found/cost",
+  "run": "new-methods",
+  "value": 62153.720052839875
+ },
+ "new-methods.win.window2.full_start.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/1/full_start/cost",
+  "run": "new-methods",
+  "value": 59001.13628449665
+ },
+ "new-methods.win.window2.gain_pct": {
+  "pointer": "/stages/refine/results/design_line/details/windows/1/gain_pct",
+  "run": "new-methods",
+  "value": -7.047751974794925
+ },
+ "new-methods.win.window2.min_radius_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/1/min_radius_m",
+  "run": "new-methods",
+  "value": 254.9164948413876
+ },
+ "new-methods.win.window2.pass": {
+  "pointer": "/stages/refine/results/design_line/details/windows/1/pass",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.window2.reason": {
+  "pointer": "/stages/refine/results/design_line/details/windows/1/reason",
+  "run": "new-methods",
+  "value": "dearer"
+ },
+ "new-methods.win.window2.short_straights": {
+  "pointer": "/stages/refine/results/design_line/details/windows/1/short_straights",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.window2.start_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/1/start_m",
+  "run": "new-methods",
+  "value": 1223.6763487477986
+ },
+ "new-methods.win.window3.adopted": {
+  "pointer": "/stages/refine/results/design_line/details/windows/2/adopted",
+  "run": "new-methods",
+  "value": "none"
+ },
+ "new-methods.win.window3.end_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/2/end_m",
+  "run": "new-methods",
+  "value": 1890.3050359306064
+ },
+ "new-methods.win.window3.full_start.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/2/full_start/cost",
+  "run": "new-methods",
+  "value": 23088.190353946393
+ },
+ "new-methods.win.window3.gain_pct": {
+  "pointer": "/stages/refine/results/design_line/details/windows/2/gain_pct",
+  "run": "new-methods",
+  "value": null
+ },
+ "new-methods.win.window3.min_radius_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/2/min_radius_m",
+  "run": "new-methods",
+  "value": 382.30408613833674
+ },
+ "new-methods.win.window3.pass": {
+  "pointer": "/stages/refine/results/design_line/details/windows/2/pass",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.window3.reason": {
+  "pointer": "/stages/refine/results/design_line/details/windows/2/reason",
+  "run": "new-methods",
+  "value": "not_closed"
+ },
+ "new-methods.win.window3.short_straights": {
+  "pointer": "/stages/refine/results/design_line/details/windows/2/short_straights",
+  "run": "new-methods",
+  "value": 0
+ },
+ "new-methods.win.window3.start_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/2/start_m",
+  "run": "new-methods",
+  "value": 1799.5133428523554
+ },
+ "new-methods.win.window4.adopted": {
+  "pointer": "/stages/refine/results/design_line/details/windows/3/adopted",
+  "run": "new-methods",
+  "value": "found"
+ },
+ "new-methods.win.window4.end_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/3/end_m",
+  "run": "new-methods",
+  "value": 2721.106632819267
+ },
+ "new-methods.win.window4.full_found.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/3/full_found/cost",
+  "run": "new-methods",
+  "value": 79658.6335366183
+ },
+ "new-methods.win.window4.full_start.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/3/full_start/cost",
+  "run": "new-methods",
+  "value": 87427.80659968533
+ },
+ "new-methods.win.window4.gain_pct": {
+  "pointer": "/stages/refine/results/design_line/details/windows/3/gain_pct",
+  "run": "new-methods",
+  "value": 6.541297632180953
+ },
+ "new-methods.win.window4.min_radius_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/3/min_radius_m",
+  "run": "new-methods",
+  "value": 254.88685149669004
+ },
+ "new-methods.win.window4.pass": {
+  "pointer": "/stages/refine/results/design_line/details/windows/3/pass",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.window4.reason": {
+  "pointer": "/stages/refine/results/design_line/details/windows/3/reason",
+  "run": "new-methods",
+  "value": "gain"
+ },
+ "new-methods.win.window4.short_straights": {
+  "pointer": "/stages/refine/results/design_line/details/windows/3/short_straights",
+  "run": "new-methods",
+  "value": 6
+ },
+ "new-methods.win.window4.start_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/3/start_m",
+  "run": "new-methods",
+  "value": 1890.3050359306064
+ },
+ "new-methods.win.window5.adopted": {
+  "pointer": "/stages/refine/results/design_line/details/windows/4/adopted",
+  "run": "new-methods",
+  "value": "none"
+ },
+ "new-methods.win.window5.end_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/4/end_m",
+  "run": "new-methods",
+  "value": 2839.598879236631
+ },
+ "new-methods.win.window5.full_start.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/4/full_start/cost",
+  "run": "new-methods",
+  "value": 40171.235575102364
+ },
+ "new-methods.win.window5.gain_pct": {
+  "pointer": "/stages/refine/results/design_line/details/windows/4/gain_pct",
+  "run": "new-methods",
+  "value": null
+ },
+ "new-methods.win.window5.min_radius_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/4/min_radius_m",
+  "run": "new-methods",
+  "value": 254.8780267599911
+ },
+ "new-methods.win.window5.pass": {
+  "pointer": "/stages/refine/results/design_line/details/windows/4/pass",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.window5.reason": {
+  "pointer": "/stages/refine/results/design_line/details/windows/4/reason",
+  "run": "new-methods",
+  "value": "no_path"
+ },
+ "new-methods.win.window5.short_straights": {
+  "pointer": "/stages/refine/results/design_line/details/windows/4/short_straights",
+  "run": "new-methods",
+  "value": 0
+ },
+ "new-methods.win.window5.start_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/4/start_m",
+  "run": "new-methods",
+  "value": 2721.106632819267
+ },
+ "new-methods.win.window6.adopted": {
+  "pointer": "/stages/refine/results/design_line/details/windows/5/adopted",
+  "run": "new-methods",
+  "value": "none"
+ },
+ "new-methods.win.window6.end_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/5/end_m",
+  "run": "new-methods",
+  "value": 3354.443514344639
+ },
+ "new-methods.win.window6.full_start.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/5/full_start/cost",
+  "run": "new-methods",
+  "value": 132885.0421746659
+ },
+ "new-methods.win.window6.gain_pct": {
+  "pointer": "/stages/refine/results/design_line/details/windows/5/gain_pct",
+  "run": "new-methods",
+  "value": null
+ },
+ "new-methods.win.window6.min_radius_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/5/min_radius_m",
+  "run": "new-methods",
+  "value": 254.8771900077869
+ },
+ "new-methods.win.window6.pass": {
+  "pointer": "/stages/refine/results/design_line/details/windows/5/pass",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.window6.reason": {
+  "pointer": "/stages/refine/results/design_line/details/windows/5/reason",
+  "run": "new-methods",
+  "value": "not_closed"
+ },
+ "new-methods.win.window6.short_straights": {
+  "pointer": "/stages/refine/results/design_line/details/windows/5/short_straights",
+  "run": "new-methods",
+  "value": 0
+ },
+ "new-methods.win.window6.start_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/5/start_m",
+  "run": "new-methods",
+  "value": 2839.598879236631
+ },
+ "new-methods.win.window7.adopted": {
+  "pointer": "/stages/refine/results/design_line/details/windows/6/adopted",
+  "run": "new-methods",
+  "value": "none"
+ },
+ "new-methods.win.window7.end_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/6/end_m",
+  "run": "new-methods",
+  "value": 3360.3310901801647
+ },
+ "new-methods.win.window7.full_start.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/6/full_start/cost",
+  "run": "new-methods",
+  "value": 61427.23337024131
+ },
+ "new-methods.win.window7.gain_pct": {
+  "pointer": "/stages/refine/results/design_line/details/windows/6/gain_pct",
+  "run": "new-methods",
+  "value": null
+ },
+ "new-methods.win.window7.min_radius_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/6/min_radius_m",
+  "run": "new-methods",
+  "value": 254.9259985974083
+ },
+ "new-methods.win.window7.pass": {
+  "pointer": "/stages/refine/results/design_line/details/windows/6/pass",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.window7.reason": {
+  "pointer": "/stages/refine/results/design_line/details/windows/6/reason",
+  "run": "new-methods",
+  "value": "too_short"
+ },
+ "new-methods.win.window7.short_straights": {
+  "pointer": "/stages/refine/results/design_line/details/windows/6/short_straights",
+  "run": "new-methods",
+  "value": 0
+ },
+ "new-methods.win.window7.start_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/6/start_m",
+  "run": "new-methods",
+  "value": 3354.443514344639
+ },
+ "new-methods.win.window8.adopted": {
+  "pointer": "/stages/refine/results/design_line/details/windows/7/adopted",
+  "run": "new-methods",
+  "value": "none"
+ },
+ "new-methods.win.window8.end_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/7/end_m",
+  "run": "new-methods",
+  "value": 3565.0
+ },
+ "new-methods.win.window8.full_start.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/7/full_start/cost",
+  "run": "new-methods",
+  "value": 145129.76972483736
+ },
+ "new-methods.win.window8.gain_pct": {
+  "pointer": "/stages/refine/results/design_line/details/windows/7/gain_pct",
+  "run": "new-methods",
+  "value": null
+ },
+ "new-methods.win.window8.min_radius_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/7/min_radius_m",
+  "run": "new-methods",
+  "value": 254.8885224509177
+ },
+ "new-methods.win.window8.pass": {
+  "pointer": "/stages/refine/results/design_line/details/windows/7/pass",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.window8.reason": {
+  "pointer": "/stages/refine/results/design_line/details/windows/7/reason",
+  "run": "new-methods",
+  "value": "no_path"
+ },
+ "new-methods.win.window8.short_straights": {
+  "pointer": "/stages/refine/results/design_line/details/windows/7/short_straights",
+  "run": "new-methods",
+  "value": 0
+ },
+ "new-methods.win.window8.start_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/7/start_m",
+  "run": "new-methods",
+  "value": 3360.3310901801647
+ },
+ "new-methods.win.window9.adopted": {
+  "pointer": "/stages/refine/results/design_line/details/windows/8/adopted",
+  "run": "new-methods",
+  "value": "none"
+ },
+ "new-methods.win.window9.end_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/8/end_m",
+  "run": "new-methods",
+  "value": 3674.3989332495908
+ },
+ "new-methods.win.window9.full_start.cost": {
+  "pointer": "/stages/refine/results/design_line/details/windows/8/full_start/cost",
+  "run": "new-methods",
+  "value": 132600.35306657924
+ },
+ "new-methods.win.window9.gain_pct": {
+  "pointer": "/stages/refine/results/design_line/details/windows/8/gain_pct",
+  "run": "new-methods",
+  "value": null
+ },
+ "new-methods.win.window9.min_radius_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/8/min_radius_m",
+  "run": "new-methods",
+  "value": 254.8878230749811
+ },
+ "new-methods.win.window9.pass": {
+  "pointer": "/stages/refine/results/design_line/details/windows/8/pass",
+  "run": "new-methods",
+  "value": 1
+ },
+ "new-methods.win.window9.reason": {
+  "pointer": "/stages/refine/results/design_line/details/windows/8/reason",
+  "run": "new-methods",
+  "value": "too_short"
+ },
+ "new-methods.win.window9.short_straights": {
+  "pointer": "/stages/refine/results/design_line/details/windows/8/short_straights",
+  "run": "new-methods",
+  "value": 0
+ },
+ "new-methods.win.window9.start_m": {
+  "pointer": "/stages/refine/results/design_line/details/windows/8/start_m",
+  "run": "new-methods",
+  "value": 3565.0
  },
  "river.length_m": {
   "derived": "the length of the river centreline's polyline",
@@ -5205,7 +8066,7 @@
  },
  "station.by_hand.stations_checked": {
   "derived": "the stations of the base run that keep their section, each worked by the formulas of section 3",
-  "value": 21
+  "value": 20
  },
  "station.chainage_m": {
   "pointer": "/stages/volumes/results/sections/stations/140/chainage_m",
