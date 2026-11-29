@@ -1,0 +1,1 @@
+- **Tests: a longer nightly limit for the run of section 8 of the optimisation document.** Since the volume totals take 25 walks, the run takes about 4,400 s on a CI runner, past its 3,600 s limit. The limit is now 7,200 s, and the nightly job's limit 150 min. No assertion changes.
