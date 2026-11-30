@@ -612,7 +612,7 @@ impl Session {
 
     /// The place of the option named by `option`, its id or its name. An unknown one is refused
     /// with the names listed.
-    fn option_at(&self, option: &str) -> Result<usize, DesignError> {
+    pub(super) fn option_at(&self, option: &str) -> Result<usize, DesignError> {
         self.options
             .iter()
             .position(|o| o.id == option)

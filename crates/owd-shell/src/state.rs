@@ -616,6 +616,64 @@ impl AppState {
         }
     }
 
+    /// Call `f` on the session and the document's DEM, when it is the file whose hash was recorded.
+    fn on_terrain<R>(
+        &mut self,
+        f: impl FnOnce(&mut Session, Option<owd_format::types::TerrainSampler>) -> R,
+    ) -> Result<R, String> {
+        let dem = self.usable_dem();
+        let sampler = match dem.as_deref() {
+            Some(d) => Some(
+                owd_format::design::terrain::dem_sampler(d, self.project_epsg())
+                    .map_err(message)?,
+            ),
+            None => None,
+        };
+        let terrain: Option<owd_format::types::TerrainSampler> = sampler
+            .as_ref()
+            .map(|s| s as owd_format::types::TerrainSampler);
+        Ok(f(&mut self.session, terrain))
+    }
+
+    /// Run the due stages of one option, by its id (or name), as `owd run --option` does. The
+    /// active option does not change. A failure names the option and leaves the design as it was.
+    /// Returns the names of the stages that ran.
+    pub fn run_option(&mut self, option: &str) -> Result<Vec<&'static str>, String> {
+        self.refuse_while_running()?;
+        self.confirm_rule_sets()?;
+        let r = self
+            .on_terrain(|s, t| s.run_option_with(option, t))?
+            .map_err(|f| f.to_string())?;
+        if !r.ran.is_empty() {
+            self.dirty = true;
+        }
+        Ok(r.ran.into_iter().map(Stage::name).collect())
+    }
+
+    /// Run all options: every option with a stage due, one after another, in file order, as `owd
+    /// run` does. A failing option stops the run: the options before it keep what ran, and the
+    /// error names it. Returns `[{id, name, ran}]`, one for each option that ran.
+    pub fn run_all_options(&mut self) -> Result<Value, String> {
+        self.refuse_while_running()?;
+        self.confirm_rule_sets()?;
+        let run = self.on_terrain(|s, t| s.run_options_with(t))?;
+        if !run.ran.is_empty() {
+            self.dirty = true;
+        }
+        if let Some(f) = run.failed {
+            return Err(f.to_string());
+        }
+        Ok(Value::Array(
+            run.ran
+                .iter()
+                .map(|r| {
+                    let ran: Vec<&str> = r.ran.iter().map(|s| s.name()).collect();
+                    json!({"id": r.id, "name": r.name, "ran": ran})
+                })
+                .collect(),
+        ))
+    }
+
     /// The option comparison table and the checks list, from the session.
     pub fn option_table(&self) -> Value {
         self.session.option_table(self.dem_src.as_ref())

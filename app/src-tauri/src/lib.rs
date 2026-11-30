@@ -824,6 +824,23 @@ fn run_stale(window: Window, state: State<Shared>) -> Reply {
     finish(&window, &guard)
 }
 
+/// Run the due stages of one option, by its id (spec 0033, B4). The active option stays.
+#[tauri::command]
+fn run_option(window: Window, state: State<Shared>, option: String) -> Reply {
+    let mut guard = lock(&state)?;
+    guard.run_option(&option)?;
+    finish(&window, &guard)
+}
+
+/// Run all options: every option with a stage due, in file order. A failing option stops the run
+/// and is named; what ran before it is kept.
+#[tauri::command]
+fn run_all_options(window: Window, state: State<Shared>) -> Reply {
+    let mut guard = lock(&state)?;
+    guard.run_all_options()?;
+    finish(&window, &guard)
+}
+
 // --- Start from a river (spec 0012, T10) -------------------------------------------------------
 
 /// Where the reach sources are. A debug build reads `reach-endpoints.json` from the test folder,
@@ -1274,6 +1291,8 @@ pub fn run() {
             check_custom_vessel,
             stretches_geojson,
             run_stale,
+            run_option,
+            run_all_options,
             map_geometry,
             map_structures,
             option_table,

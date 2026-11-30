@@ -137,6 +137,90 @@ enum WaterwaySub {
 }
 
 #[derive(Subcommand)]
+enum OptionSub {
+    /// List the options in file order, with the active and the preferred one and their status.
+    List {
+        /// The channel design. `-` is stdin.
+        #[arg(value_parser = crate::project::design_arg)]
+        doc: String,
+        /// Print a machine-readable result as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Make a new option, a copy of the active one (or of `--from`), and as fresh.
+    New {
+        /// The channel design. `-` is stdin.
+        #[arg(value_parser = crate::project::design_arg)]
+        doc: String,
+        /// The new option's name, used by no other option.
+        name: String,
+        /// The option to copy, by id or name (default: the active one).
+        #[arg(long)]
+        from: Option<String>,
+        #[command(flatten)]
+        out: Out,
+    },
+    /// Make a new option, a copy of the option FROM.
+    Copy {
+        /// The channel design. `-` is stdin.
+        #[arg(value_parser = crate::project::design_arg)]
+        doc: String,
+        /// The option to copy, by id or name.
+        from: String,
+        /// The new option's name, used by no other option.
+        name: String,
+        #[command(flatten)]
+        out: Out,
+    },
+    /// Rename an option. Its id does not change; nothing goes stale.
+    Rename {
+        /// The channel design. `-` is stdin.
+        #[arg(value_parser = crate::project::design_arg)]
+        doc: String,
+        /// The option, by id or name.
+        option: String,
+        /// Its new name.
+        name: String,
+        #[command(flatten)]
+        out: Out,
+    },
+    /// Delete an option. The last one cannot be deleted.
+    Delete {
+        /// The channel design. `-` is stdin.
+        #[arg(value_parser = crate::project::design_arg)]
+        doc: String,
+        /// The option, by id or name.
+        option: String,
+        #[command(flatten)]
+        out: Out,
+    },
+    /// Make an option the active one: the one the app shows and its Run runs.
+    Activate {
+        /// The channel design. `-` is stdin.
+        #[arg(value_parser = crate::project::design_arg)]
+        doc: String,
+        /// The option, by id or name.
+        option: String,
+        #[command(flatten)]
+        out: Out,
+    },
+    /// Mark an option as preferred, the one the drawings and the report show in full; or none.
+    Prefer {
+        /// The channel design. `-` is stdin.
+        #[arg(value_parser = crate::project::design_arg)]
+        doc: String,
+        /// The option, by id or name.
+        #[arg(required_unless_present = "none", conflicts_with = "none")]
+        option: Option<String>,
+        /// Mark no option as preferred.
+        #[arg(long)]
+        none: bool,
+        #[command(flatten)]
+        out: Out,
+    },
+}
+
+#[derive(Subcommand)]
 enum ProjectSub {
     /// Make a project folder: `owd-project.json` and the folders `design/`, `terrain/`, `inputs/`
     /// and `exports/`. A text file that is there is never overwritten. A design and a DEM already
@@ -1120,11 +1204,16 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Rerun every stale stage, in order.
+    /// Rerun every stale stage, in order. With no `--option`, every option with a stage due runs,
+    /// one after another, in file order (the app's Run runs the active option only). A failing
+    /// option stops the run: what ran before it is saved, and the error names it.
     Run {
         /// The channel design. `-` is stdin.
         #[arg(value_parser = crate::project::design_arg)]
         doc: String,
+        /// Run this option only, by its id or name.
+        #[arg(long)]
+        option: Option<String>,
         #[command(flatten)]
         out: Out,
     },
@@ -1137,14 +1226,23 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Show each stage as not run, fresh or stale.
+    /// Show each stage of each option as not run, fresh or stale.
     Status {
         /// The channel design. `-` is stdin.
         #[arg(value_parser = crate::project::design_arg)]
         doc: String,
+        /// Show this option only, by its id or name.
+        #[arg(long)]
+        option: Option<String>,
         /// Print a machine-readable result as JSON.
         #[arg(long)]
         json: bool,
+    },
+    /// The design's options (spec 0028): each a full run of steps 2 to 6 over the shared project
+    /// data. An option is named by its id or its name.
+    Option {
+        #[command(subcommand)]
+        sub: OptionSub,
     },
     /// Print the JSON Schema of the `.owd` format.
     Schema,
@@ -1810,9 +1908,41 @@ pub fn main() -> ExitCode {
             },
             json,
         ),
-        Command::Run { doc, out } => commands::run(&doc, &out.output, out.json),
+        Command::Run { doc, option, out } => {
+            commands::run(&doc, option.as_deref(), &out.output, out.json)
+        }
         Command::Validate { doc, json } => commands::validate(&doc, json),
-        Command::Status { doc, json } => commands::status(&doc, json),
+        Command::Status { doc, option, json } => commands::status(&doc, option.as_deref(), json),
+        Command::Option { sub } => match sub {
+            OptionSub::List { doc, json } => crate::option::list(&doc, json),
+            OptionSub::New {
+                doc,
+                name,
+                from,
+                out,
+            } => crate::option::new(&doc, &name, from.as_deref(), &out.output, out.json),
+            OptionSub::Copy {
+                doc,
+                from,
+                name,
+                out,
+            } => crate::option::new(&doc, &name, Some(&from), &out.output, out.json),
+            OptionSub::Rename {
+                doc,
+                option,
+                name,
+                out,
+            } => crate::option::rename(&doc, &option, &name, &out.output, out.json),
+            OptionSub::Delete { doc, option, out } => {
+                crate::option::delete(&doc, &option, &out.output, out.json)
+            }
+            OptionSub::Activate { doc, option, out } => {
+                crate::option::activate(&doc, &option, &out.output, out.json)
+            }
+            OptionSub::Prefer {
+                doc, option, out, ..
+            } => crate::option::prefer(&doc, option.as_deref(), &out.output, out.json),
+        },
         Command::Schema => commands::schema(),
         Command::Project { sub } => match sub {
             ProjectSub::Init {

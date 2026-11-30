@@ -80,7 +80,7 @@ fn the_shell_and_the_command_line_give_equal_documents() {
         custom: None,
     };
     assert!(size(&d_str, flags, &None, true).is_ok(), "owd size failed");
-    let _ = run(&d_str, &None, true);
+    let _ = run(&d_str, None, &None, true);
     let from_cli: Value = common::read_view(&doc);
 
     let s = &from_cli["stages"]["sizing"]["results"];

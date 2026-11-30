@@ -59,7 +59,7 @@ fn both(tag: &str, text: &str) -> (Value, Value, Vec<&'static str>) {
     let from_shell: Value = common::view_of(&shell.save_text_for(&doc));
 
     // The command line, on the file.
-    if owd_cli::commands::run(&doc.to_string_lossy(), &None, true).is_err() {
+    if owd_cli::commands::run(&doc.to_string_lossy(), None, &None, true).is_err() {
         panic!("`owd run` failed on {tag}");
     }
     let from_cli: Value = common::read_view(&doc);
