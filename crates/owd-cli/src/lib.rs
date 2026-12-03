@@ -13,6 +13,7 @@ pub mod envelope;
 pub mod fetch;
 pub mod fits;
 pub mod level;
+pub mod option;
 pub mod plan_cut;
 pub mod project;
 pub mod qa_overlay;

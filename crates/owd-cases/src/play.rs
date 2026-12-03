@@ -226,7 +226,7 @@ fn command_line_steps(case: &Case, failed: &mut Vec<Value>) -> Result<Value, Str
                 done.map_err(|f| fail(n, f))?;
             }
             Step::Run => {
-                commands::run(&doc, &None, false).map_err(|f| fail(n, f))?;
+                commands::run(&doc, None, &None, false).map_err(|f| fail(n, f))?;
             }
         }
     }

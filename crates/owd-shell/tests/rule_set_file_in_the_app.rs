@@ -140,7 +140,7 @@ fn every_stage_and_the_plan_cut_give_the_command_lines_document() {
         custom: None,
     };
     assert!(size(&d_str, flags, &None, true).is_ok(), "owd size failed");
-    let _ = run(&d_str, &None, true);
+    let _ = run(&d_str, None, &None, true);
     assert!(
         plan_cut(&d_str, PlanCutFlags::default(), &None, true).is_ok(),
         "owd plan-cut failed"

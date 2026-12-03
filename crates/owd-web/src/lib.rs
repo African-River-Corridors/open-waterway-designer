@@ -363,6 +363,17 @@ impl Session {
         self.edit(|s| s.run_stale().map(|_| ()))
     }
 
+    /// Run the due stages of one option, by its id (spec 0033, B4). The active option stays.
+    pub fn run_option(&mut self, option: &str) -> Js<String> {
+        self.edit(|s| s.run_option(option).map(|_| ()))
+    }
+
+    /// Run all options: every option with a stage due, in file order. A failing option stops the
+    /// run and is named.
+    pub fn run_all_options(&mut self) -> Js<String> {
+        self.edit(|s| s.run_all_options().map(|_| ()))
+    }
+
     /// Load one vector input from the bytes of a GeoJSON or GeoPackage file.
     pub fn load_input(
         &mut self,

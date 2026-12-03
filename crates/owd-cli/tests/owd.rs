@@ -573,7 +573,7 @@ fn run_reruns_a_stale_stage_and_leaves_fresh_ones_alone() {
     assert_eq!(code(&o), 0);
     assert_eq!(
         serde_json::from_str::<Value>(&out(&o)).unwrap(),
-        json!({"ok": true, "ran": []})
+        json!({"ok": true, "ran": [], "options": []})
     );
     assert_eq!(
         std::fs::read_to_string(&doc).unwrap(),
@@ -590,7 +590,7 @@ fn run_reruns_a_stale_stage_and_leaves_fresh_ones_alone() {
     let o = run(&["run", &doc, "--json"], "");
     assert_eq!(
         serde_json::from_str::<Value>(&out(&o)).unwrap(),
-        json!({"ok": true, "ran": ["sizing"]})
+        json!({"ok": true, "ran": ["sizing"], "options": [{"id": "opt-1", "name": "Option 1", "ran": ["sizing"]}]})
     );
     let saved: Value = common::read_view(&doc);
     assert_eq!(

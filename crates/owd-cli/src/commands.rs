@@ -2514,7 +2514,10 @@ impl otd::Files for FolderFiles {
     }
 }
 
-pub fn run(doc: &str, output: &Option<String>, json_mode: bool) -> Result {
+/// `owd run`: the due stages of one option (`option`, its id or name), or with none of every due
+/// option, one after another, in file order (spec 0033 section 6). A failing option stops the run:
+/// what ran before it is saved, and the error names it.
+pub fn run(doc: &str, option: Option<&str>, output: &Option<String>, json_mode: bool) -> Result {
     let (mut session, bytes) = open_with_dem(doc)?;
     // The DEM is used only when it is the file whose hash was recorded.
     let dem = match owd_format::design::stage_terrain(&session, bytes.as_ref()) {
@@ -2528,59 +2531,104 @@ pub fn run(doc: &str, output: &Option<String>, json_mode: bool) -> Result {
         ),
         None => None,
     };
-    let refined_before = session.document()["stages"]["refine"]["depends_on"].clone();
-    let ran = session
-        .run_stale_with(sampler.as_ref().map(|s| s as TerrainSampler))
-        .map_err(from_design)?;
+    let terrain = sampler.as_ref().map(|s| s as TerrainSampler);
+    let (runs, failed) = match option {
+        Some(o) => match session.run_option_with(o, terrain) {
+            Ok(r) => (vec![r], None),
+            Err(f) => (Vec::new(), Some(f)),
+        },
+        None => {
+            let r = session.run_options_with(terrain);
+            (r.ran, r.failed)
+        }
+    };
+    let failure = failed.map(|f| {
+        let e = from_design(f.error);
+        Failure {
+            message: format!("option {:?}: {}", f.name, e.message),
+            code: e.code,
+        }
+    });
+    if runs.is_empty()
+        && let Some(f) = failure
+    {
+        return Err(f);
+    }
     let dest = destination(doc, output);
     write(&dest, &session.to_text())?;
-    let mut names: Vec<&str> = ran.iter().map(|s| s.name()).collect();
-    // The refine stage runs before the volumes when it is on and due (spec 0034).
-    if session.document()["stages"]["refine"]["depends_on"] != refined_before {
-        let at = names
-            .iter()
-            .position(|n| *n == "volumes")
-            .unwrap_or(names.len());
-        names.insert(at, "refine");
-    }
-    let mut human = if names.is_empty() {
-        "nothing to run: every stage is fresh or not set up".to_string()
-    } else {
-        format!("ran: {}", names.join(", "))
-    };
-    // The options this run made again (the alignment or the optimise stage ran), with their
-    // failed checks, as `owd align` and `owd optimise` report them.
-    let remade = ran
-        .iter()
-        .any(|s| matches!(s, Stage::Alignment | Stage::Optimise));
-    let mut options = Vec::new();
+    // Each option's lines are named by it when the design holds more than one.
+    let many = session.options().len() > 1;
+    let mut human = Vec::new();
+    let mut ran = Vec::new();
+    let mut listed = Vec::new();
     let mut fails = Vec::new();
-    if ran.contains(&Stage::Volumes) {
-        for r in owd_format::design::volume_rows_of(session.document()).iter() {
-            print_sanity(r["name"].as_str().unwrap_or("?"), r);
+    let mut design_line = None;
+    for r in &runs {
+        let mut view = session.clone();
+        view.activate_option(&r.id).map_err(from_design)?;
+        let mut names: Vec<&str> = r.ran.iter().map(|s| s.name()).collect();
+        // The refine stage runs before the volumes when it is on and due (spec 0034).
+        if r.refined {
+            let at = names
+                .iter()
+                .position(|n| *n == "volumes")
+                .unwrap_or(names.len());
+            names.insert(at, "refine");
         }
-    }
-    if remade {
-        for o in session.design_lines().iter() {
-            let failed = failed_checks(o);
-            let name = o["name"].as_str().unwrap_or("?");
-            print_sanity(name, o);
-            human.push_str(&touched_text(o));
-            if !failed.is_empty() {
-                fails.push(format!("{name} ({})", failed.join(", ")));
-                human.push_str(&format!(
-                    "\n{name}: saved, marked failed: {}",
-                    failed.join(", ")
-                ));
+        let mut text = format!("ran: {}", names.join(", "));
+        if many {
+            text = format!("{}: {text}", r.name);
+        }
+        if r.ran.contains(&Stage::Volumes) {
+            for row in owd_format::design::volume_rows_of(view.document()).iter() {
+                print_sanity(row["name"].as_str().unwrap_or("?"), row);
             }
-            options.push(json!({"id": o["id"], "name": name, "failed_checks": failed}));
         }
+        // The design line this run made again (the alignment or the optimise stage ran), with its
+        // failed checks, as `owd align` and `owd optimise` report them.
+        let remade = r
+            .ran
+            .iter()
+            .any(|s| matches!(s, Stage::Alignment | Stage::Optimise));
+        if remade {
+            for o in view.design_lines().iter() {
+                let failed = failed_checks(o);
+                let name = o["name"].as_str().unwrap_or("?");
+                print_sanity(name, o);
+                text.push_str(&touched_text(o));
+                if !failed.is_empty() {
+                    fails.push(format!("{name} ({})", failed.join(", ")));
+                    text.push_str(&format!(
+                        "\n{name}: saved, marked failed: {}",
+                        failed.join(", ")
+                    ));
+                }
+                design_line
+                    .get_or_insert(json!({"id": o["id"], "name": name, "failed_checks": failed}));
+            }
+        }
+        human.push(text);
+        ran.extend(names.iter().map(|n| n.to_string()));
+        listed.push(json!({"id": r.id, "name": r.name, "ran": names}));
     }
-    let mut res = json!({"ok": fails.is_empty(), "ran": names});
-    if remade {
-        res["design_line"] = json!(options.first());
+    if human.is_empty() {
+        human.push("nothing to run: every stage is fresh or not set up".to_string());
     }
-    say(dest == "-", json_mode, &human, res);
+    let mut res = json!({
+        "ok": fails.is_empty() && failure.is_none(),
+        "ran": ran,
+        "options": listed,
+    });
+    if let Some(d) = design_line {
+        res["design_line"] = d;
+    }
+    if let Some(f) = &failure {
+        res["error"] = json!(f.message);
+    }
+    say(dest == "-", json_mode, &human.join("\n"), res);
+    if let Some(f) = failure {
+        return Err(f);
+    }
     option_checks_outcome(&fails.join("; "))
 }
 
@@ -2615,9 +2663,67 @@ pub fn validate(doc: &str, json_mode: bool) -> Result {
     }
 }
 
-pub fn status(doc: &str, json_mode: bool) -> Result {
+/// `owd status`: each option's stages, named by option when the design holds more than one; or,
+/// with `option`, that option's only. The top-level fields are those of the active option (or the
+/// named one); `options` lists each.
+pub fn status(doc: &str, option: Option<&str>, json_mode: bool) -> Result {
     let (session, bytes) = with_dem(doc, open_unconfirmed(doc)?)?;
-    let st = session.status_with_dem(bytes.as_ref());
+    let ids: Vec<String> = match option {
+        Some(o) => {
+            let mut view = session.clone();
+            view.activate_option(o).map_err(from_design)?;
+            vec![view.active_option().to_string()]
+        }
+        None => session.options().into_iter().map(|o| o.id).collect(),
+    };
+    let mut human = Vec::new();
+    let mut top = None;
+    let mut options = Vec::new();
+    for id in &ids {
+        let mut view = session.clone();
+        view.activate_option(id).map_err(from_design)?;
+        let (lines, result) = option_status(&view, bytes.as_ref());
+        let name = view.option_name(id).unwrap_or(id).to_string();
+        let active = id == session.active_option();
+        let preferred = session.preferred_option() == Some(id.as_str());
+        if ids.len() > 1 {
+            let marks: Vec<&str> = [(active, "active"), (preferred, "preferred")]
+                .into_iter()
+                .filter_map(|(on, m)| on.then_some(m))
+                .collect();
+            human.push(if marks.is_empty() {
+                format!("option {name}:")
+            } else {
+                format!("option {name} ({}):", marks.join(", "))
+            });
+            human.extend(lines.iter().map(|l| format!("  {l}")));
+        } else {
+            human.extend(lines);
+        }
+        let due: Vec<&str> = view.due_stages().iter().map(|s| s.name()).collect();
+        options.push(json!({
+            "id": id,
+            "name": name,
+            "active": active,
+            "preferred": preferred,
+            "stages": result["stages"],
+            "stale": result["stale"],
+            "due": due,
+        }));
+        if active || option.is_some() {
+            top = Some(result);
+        }
+    }
+    let mut result = top.expect("the active option or the named one is listed");
+    result["options"] = json!(options);
+    say(false, json_mode, &human.join("\n"), result);
+    Ok(())
+}
+
+/// The status lines and fields of the active option of `session`: its stages, the design line's
+/// failed checks and notes, the DEM warning and the fits.
+fn option_status(session: &Session, bytes: Option<&DemFile>) -> (Vec<String>, Value) {
+    let st = session.status_with_dem(bytes);
     let mut human: Vec<String> = st
         .stages
         .iter()
@@ -2675,7 +2781,7 @@ pub fn status(doc: &str, json_mode: bool) -> Result {
         "stale": stale,
         "design_line": options.first(),
         "notes": line_note.into_iter().collect::<Vec<_>>(),
-        "warnings": session.dem_warning(bytes.as_ref()).into_iter().collect::<Vec<_>>(),
+        "warnings": session.dem_warning(bytes).into_iter().collect::<Vec<_>>(),
     });
     if fits != StageStatus::NotRun {
         result["fits"] = json!(if fits == StageStatus::Stale {
@@ -2684,8 +2790,7 @@ pub fn status(doc: &str, json_mode: bool) -> Result {
             "fresh"
         });
     }
-    say(false, json_mode, &human.join("\n"), result);
-    Ok(())
+    (human, result)
 }
 
 pub fn schema() -> Result {
