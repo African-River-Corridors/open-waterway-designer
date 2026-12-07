@@ -17,7 +17,7 @@
   import { layerFor, DEFAULT_IMAGERY, type ImageryLayer } from "./lib/imagery";
   import BankEditor from "./lib/BankEditor.svelte";
   import StartFromRiver from "./lib/StartFromRiver.svelte";
-  import { lineOnScreen, plainNote, plainWarning, sectionReason, STAGE_LABEL } from "./lib/words";
+  import { cancelledRun, lineOnScreen, plainNote, plainWarning, sectionReason, STAGE_LABEL } from "./lib/words";
   import SheetsView from "./lib/SheetsView.svelte";
   import type * as maplibregl from "maplibre-gl";
   import StepsPanel from "./lib/StepsPanel.svelte";
@@ -110,23 +110,38 @@
   let projectAdded = $state<string | null>(null);
   let dropTarget = $state<InputRole | null>(null);
 
+  /** Cancel was pressed and the run is stopping. On the web the design then loads again into a new
+   * engine, which takes a while with a large DEM; a second Cancel then would end that engine too, so
+   * the button waits (#584). */
+  let cancelling = $state(false);
+
   async function run(stage: StageName, method?: RunMethod): Promise<boolean> {
     await flush();
     busy = stage;
     progressLine = "";
     notice = null;
-    const next = await guard(() => api.runStage(stage, method));
-    busy = null;
+    let next: Awaited<ReturnType<typeof api.runStage>> | undefined;
+    // The new design and the end of busy land together, so no step shows its old status in between.
+    try {
+      next = await guard(() => api.runStage(stage, method));
+      if (next) snap = next;
+    } finally {
+      busy = null;
+      cancelling = false;
+    }
     if (!next) return false;
-    snap = next;
     if (next.run.outcome === "cancelled") {
-      notice = `The ${stage} run was cancelled. The design is as it was.`;
+      // A call that was waiting when Cancel ended the engine failed with the bare word; the notice says it all.
+      if (error?.startsWith("cancelled")) error = null;
+      notice = cancelledRun(stage);
       return false;
     }
     return true;
   }
 
   async function cancel() {
+    if (cancelling) return;
+    cancelling = true;
     await guard(() => api.cancelRun());
   }
 
@@ -1022,8 +1037,8 @@
               {#if step.stage && step.waits}
                 <p class="step-run">
                   {#if busy === step.stage}
-                    <button data-testid="cancel-{step.stage}" onclick={cancel}>Cancel</button>
-                    <span class="progress" role="status" data-testid="progress">Running {step.name.toLowerCase()}{progressLine ? `: ${progressLine}` : "…"}</span>
+                    <button data-testid="cancel-{step.stage}" disabled={cancelling} onclick={cancel}>Cancel</button>
+                    <span class="progress" role="status" data-testid="progress">{cancelling ? "Stopping the run and bringing the design back as it was. With a large DEM this takes a while." : `Running ${step.name.toLowerCase()}${progressLine ? `: ${progressLine}` : "…"}`}</span>
                   {:else}
                     <button class="primary" data-testid="run-{step.stage}" disabled={busy !== null || stepNeeds(step, snap) !== null || (step.stage === "refine" && !refineOn(snap))} onclick={() => run(step.stage!, step.stage === "alignment" ? alignMethod : undefined)}>Run</button>
                   {/if}
