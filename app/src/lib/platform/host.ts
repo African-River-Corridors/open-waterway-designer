@@ -1,8 +1,8 @@
 // The page's side of the design worker (#414): the requests waiting on it, and what happens when it
 // stops. A worker that throws, traps (a wasm stack overflow is a trap), cannot be read or ends must
 // never leave a call pending: every waiting call is rejected with "the web engine stopped: …", and a
-// call made afterwards is rejected at once. The design is not lost: the page saves it as it changes,
-// and a reload brings it back.
+// call made afterwards is rejected at once; so is one after Cancel ends the worker. The design is not
+// lost: the page saves it as it changes, and a reload brings it back.
 //
 // Written so that Node can run it without a build (type stripping): no parameter properties, no enums.
 
@@ -66,8 +66,10 @@ export class Host {
     for (const w of this.waiting.values()) w.fail(why);
     this.waiting.clear();
   }
-  /** End the worker on purpose (Cancel). Every waiting request fails with `why`. */
+  /** End the worker on purpose (Cancel). Every waiting request fails with `why`, and so does every later
+   * one: an ended worker never answers, and a call left waiting would keep the page busy for good (#584). */
   end(why: string) {
+    this.dead = why;
     this.worker.terminate();
     this.failAll(why);
   }
