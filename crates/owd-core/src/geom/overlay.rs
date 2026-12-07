@@ -45,34 +45,42 @@ pub fn polygon_area(p: &Polygon) -> f64 {
 fn ring_contains(ring: &[Pt], p: Pt) -> Option<bool> {
     let mut crossings = 0u32;
     for w in ring.windows(2) {
-        let (p1, p2) = (w[0], w[1]);
-        if p1[0] < p[0] && p2[0] < p[0] {
-            continue;
-        }
-        if p == p2 {
-            return None;
-        }
-        if p1[1] == p[1] && p2[1] == p[1] {
-            let (lo, hi) = (p1[0].min(p2[0]), p1[0].max(p2[0]));
-            if p[0] >= lo && p[0] <= hi {
-                return None;
-            }
-            continue;
-        }
-        if (p1[1] > p[1] && p2[1] <= p[1]) || (p2[1] > p[1] && p1[1] <= p[1]) {
-            let mut orient = orientation(p1, p2, p);
-            if orient == 0 {
-                return None;
-            }
-            if p2[1] < p1[1] {
-                orient = -orient;
-            }
-            if orient == 1 {
-                crossings += 1;
-            }
+        match segment_crosses(w[0], w[1], p) {
+            None => return None,
+            Some(true) => crossings += 1,
+            Some(false) => {}
         }
     }
     Some(crossings % 2 == 1)
+}
+
+/// One segment of [`ring_contains`]: `None` if `p` is on it (or is its end), else whether the ray
+/// from `p` counts a crossing of it.
+fn segment_crosses(p1: Pt, p2: Pt, p: Pt) -> Option<bool> {
+    if p1[0] < p[0] && p2[0] < p[0] {
+        return Some(false);
+    }
+    if p == p2 {
+        return None;
+    }
+    if p1[1] == p[1] && p2[1] == p[1] {
+        let (lo, hi) = (p1[0].min(p2[0]), p1[0].max(p2[0]));
+        if p[0] >= lo && p[0] <= hi {
+            return None;
+        }
+        return Some(false);
+    }
+    if (p1[1] > p[1] && p2[1] <= p[1]) || (p2[1] > p[1] && p1[1] <= p[1]) {
+        let mut orient = orientation(p1, p2, p);
+        if orient == 0 {
+            return None;
+        }
+        if p2[1] < p1[1] {
+            orient = -orient;
+        }
+        return Some(orient == 1);
+    }
+    Some(false)
 }
 
 /// GEOS `IndexedPointInAreaLocator::locate` for one polygon.
@@ -150,13 +158,10 @@ impl RingStrips {
             return ring_contains(&[], p);
         }
         let k = (k.floor() as usize).min(self.strips.len() - 1);
-        let mut seg: Vec<Pt> = Vec::new();
         let mut crossings = 0u32;
         for &i in &self.strips[k] {
             let i = i as usize;
-            seg.clear();
-            seg.extend_from_slice(&self.ring[i..i + 2]);
-            match ring_contains(&seg, p) {
+            match segment_crosses(self.ring[i], self.ring[i + 1], p) {
                 None => return None,
                 Some(true) => crossings += 1,
                 Some(false) => {}
