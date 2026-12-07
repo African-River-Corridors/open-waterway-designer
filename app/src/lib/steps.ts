@@ -72,6 +72,8 @@ export function stepNeeds(step: Step, snap: Snapshot | null): string | null {
   if (step.n === 3 && snap?.stages.find((s) => s.name === "sizing")?.status === "not_run") return "Needs a vessel: choose one in step 2";
   if ((step.n === 4 || step.n === 5) && !hasLine(snap)) return "Needs a design line: run step 3";
   if (step.n === "4b" && refineOn(snap) && !snap?.document.stages.optimise.results) return "Needs the weirs and pools: run step 4";
+  // The quantities run the refine stage first while it is on, and it starts from step 4's weirs (#584).
+  if (step.n === 5 && refineOn(snap) && !snap?.document.stages.optimise.results) return "Waits on step 4b, which needs the weirs and pools: run step 4, or switch 4b off";
   return null;
 }
 
