@@ -29,5 +29,8 @@
     "typescript": "^6.0.3",
     "vite": "^8.3.4",
     "webdriverio": "^10.0.2"
+  },
+  "overrides": {
+    "minimatch": "^11.0.1"
   }
 }
