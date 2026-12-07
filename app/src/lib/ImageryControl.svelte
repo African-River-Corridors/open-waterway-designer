@@ -124,7 +124,9 @@
 
 <style>
   .imagery { position: relative; display: inline-block; font-size: var(--fs-12); }
-  .panel { position: absolute; right: 0; top: 100%; z-index: 20; width: 320px; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); background: var(--surface); color: var(--ink); border: var(--lw-thin) solid var(--ink); }
+  /* The header keeps its items on one line (white-space: nowrap); the panel's text wraps (#585). It sits
+     above the map's buttons (the map's own stack stops at 4). */
+  .panel { position: absolute; right: 0; top: 100%; z-index: 20; width: 320px; max-width: calc(100vw - 2 * var(--sp-3)); box-sizing: border-box; white-space: normal; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); background: var(--surface); color: var(--ink); border: var(--lw-thin) solid var(--ink); }
   .panel label { display: flex; flex-direction: column; gap: var(--sp-1); color: var(--ink-3); }
   .panel input { width: 100%; box-sizing: border-box; }
   .row { display: flex; gap: var(--sp-2); align-items: center; }
