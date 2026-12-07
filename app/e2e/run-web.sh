@@ -41,6 +41,7 @@ web --test-timeout=120000 e2e/web-launch.test.mjs
 web --test-timeout=300000 e2e/web-smoke.test.mjs
 web --test-timeout=300000 e2e/web-project.test.mjs
 web --test-timeout=300000 e2e/web-cancel.test.mjs
+web --test-timeout=300000 e2e/web-imagery-panel.test.mjs
 web --test-timeout=600000 e2e/web-menu.test.mjs
 web --test-timeout=900000 e2e/web-steps.test.mjs
 web --test-timeout=600000 e2e/web-step7.test.mjs
