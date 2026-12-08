@@ -85,7 +85,7 @@ pub fn redact(text: &str) -> String {
     let mut rest = text;
     while !rest.is_empty() {
         let word = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        out.push_str(&redact_word(&rest[..word]));
+        out.push_str(&redact_arg(&rest[..word]));
         let space = rest[word..]
             .find(|c: char| !c.is_whitespace())
             .map_or(rest.len(), |n| word + n);
@@ -99,13 +99,14 @@ pub fn redact(text: &str) -> String {
 /// token that holds a space is hidden to its end.
 pub fn redact_args(args: impl IntoIterator<Item = String>) -> String {
     args.into_iter()
-        .map(|a| redact_word(&a))
+        .map(|a| redact_arg(&a))
         .collect::<Vec<_>>()
         .join(" ")
 }
 
-/// One word or argument: the text before its first address as it is, then the rest hidden.
-fn redact_word(word: &str) -> String {
+/// One word, argument or value taken whole: the text before its first address as it is, then the
+/// rest as [`shown`] gives it. A value that holds a space is hidden to its end.
+pub fn redact_arg(word: &str) -> String {
     let lower = word.to_ascii_lowercase();
     match [lower.find("https://"), lower.find("http://")]
         .into_iter()
@@ -211,13 +212,14 @@ impl Files {
                 let mut out = BTreeMap::new();
                 for (path, url) in m {
                     check_path(&format!("files.{path}"), path).map_err(|e| e.to_string())?;
+                    let key = format!("files.{}", redact_arg(path));
                     let Some(url) = url.as_str() else {
                         return Err(format!(
-                            "`files.{path}` must be the file's address in quotes, not {}",
+                            "`{key}` must be the file's address in quotes, not {}",
                             kind_of(url)
                         ));
                     };
-                    check_address(url).map_err(|e| format!("`files.{path}`: {e}"))?;
+                    check_address(url).map_err(|e| format!("`{key}`: {e}"))?;
                     out.insert(path.clone(), url.to_string());
                 }
                 Ok(Files(out))
@@ -245,7 +247,7 @@ impl Files {
 
 /// The type of a JSON value, in words: a message names it, never the value, which may be a
 /// pre-signed address.
-fn kind_of(v: &Value) -> &'static str {
+pub(crate) fn kind_of(v: &Value) -> &'static str {
     match v {
         Value::Null => "null",
         Value::Bool(_) => "true or false",

@@ -1178,7 +1178,7 @@ thread_local! {
 /// `url` carries the token (the page keeps it in memory only); `shown` never does. A refusal is in
 /// plain words, with no token in it.
 pub fn remote_project_json(address: &str, project_text: Option<String>) -> Result<String, String> {
-    use owd_format::remote::{Address, Files, shown};
+    use owd_format::remote::{Address, Files, redact, shown};
     let mut a = Address::project(address)?;
     let mut out = json!({
         "shown": a.shown(),
@@ -1187,8 +1187,10 @@ pub fn remote_project_json(address: &str, project_text: Option<String>) -> Resul
         "project_file": a.project_file(),
     });
     if let Some(text) = project_text {
-        let project = owd_format::project::Project::parse(&text).map_err(|e| e.to_string())?;
-        a = a.with_files(Files::of(&project)?);
+        // A refusal may name a value of the file: every address in it as shown, signature hidden.
+        let project =
+            owd_format::project::Project::parse(&text).map_err(|e| redact(&e.to_string()))?;
+        a = a.with_files(Files::of(&project).map_err(|e| redact(&e))?);
         let file = |path: Option<&str>| match path {
             Some(p) => match a.file(p) {
                 Ok(url) => json!({"path": p, "url": url, "shown": shown(&url)}),

@@ -67,13 +67,18 @@ impl std::fmt::Display for ProjectError {
 
 impl std::error::Error for ProjectError {}
 
+/// A refusal, every web address in it as [`shown`](crate::remote::shown) gives it: a value of the
+/// file may be a pre-signed address, and its signature is never shown.
 fn refuse<T>(message: String) -> Result<T, ProjectError> {
-    Err(ProjectError(message))
+    Err(ProjectError(crate::remote::redact(&message)))
 }
 
 /// Check one path of the text file. `key` names it in the message (`dem`, `inputs.centreline`).
+/// A path that is a web address is named as [`shown`](crate::remote::shown) gives it.
 pub fn check_path(key: &str, path: &str) -> Result<(), ProjectError> {
     let example = "such as `terrain/reach-a-dem.tif`";
+    let key = &crate::remote::redact_arg(key);
+    let said = &crate::remote::redact_arg(path);
     if path.trim().is_empty() {
         return refuse(format!(
             "`{key}` is empty: give a path inside the project folder, or null for none"
@@ -81,24 +86,24 @@ pub fn check_path(key: &str, path: &str) -> Result<(), ProjectError> {
     }
     if path.contains('\\') {
         return refuse(format!(
-            "`{key}` is `{path}`: write the path with forward slashes (`/`), {example}"
+            "`{key}` is `{said}`: write the path with forward slashes (`/`), {example}"
         ));
     }
     let bytes = path.as_bytes();
     let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
     if path.starts_with('/') || path.starts_with('~') || drive || path.contains("://") {
         return refuse(format!(
-            "`{key}` is `{path}`, an absolute path: give the path from the project folder, {example}"
+            "`{key}` is `{said}`, an absolute path: give the path from the project folder, {example}"
         ));
     }
     if path.split('/').any(|part| part == "..") {
         return refuse(format!(
-            "`{key}` is `{path}`: a path may not leave the project folder (`..`)"
+            "`{key}` is `{said}`: a path may not leave the project folder (`..`)"
         ));
     }
     if path.split('/').any(|part| part.is_empty() || part == ".") {
         return refuse(format!(
-            "`{key}` is `{path}`: write it as plain folder and file names with one `/` between them, {example}"
+            "`{key}` is `{said}`: write it as plain folder and file names with one `/` between them, {example}"
         ));
     }
     Ok(())
@@ -136,7 +141,8 @@ fn text_of(
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => Ok(Some(s.clone())),
         Some(other) => refuse(format!(
-            "`{shown}` must be text in quotes, or null for none, not `{other}`"
+            "`{shown}` must be text in quotes, or null for none, not {}",
+            crate::remote::kind_of(other)
         )),
     }
 }
@@ -225,7 +231,8 @@ impl Project {
             }
             Some(other) => {
                 return refuse(format!(
-                    "`inputs` must be an object, `{{ \"centreline\": \"inputs/centreline.geojson\", ... }}`, not `{other}`"
+                    "`inputs` must be an object, `{{ \"centreline\": \"inputs/centreline.geojson\", ... }}`, not {}",
+                    crate::remote::kind_of(other)
                 ));
             }
         }
