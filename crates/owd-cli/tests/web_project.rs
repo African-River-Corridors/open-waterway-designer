@@ -457,6 +457,60 @@ fn the_run_report_of_a_web_project_records_the_address_without_its_token() {
 }
 
 #[test]
+fn a_token_holding_a_quote_mark_never_shows_its_tail() {
+    let d = project("quote-token");
+    let server = Server::start(d.clone());
+    let doc = d.join("design/reach-a.owd");
+    let doc = doc.to_str().unwrap();
+    let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("web-quote-token");
+    for q in ['\'', '"', '`', '<', '>'] {
+        let tok = format!("tok=AB{q}QTAILSECRET");
+        let clean = |o: &Output, what: &str| {
+            assert!(!err(o).contains("QTAILSECRET"), "{q} {what}: {}", err(o));
+            assert!(!out(o).contains("QTAILSECRET"), "{q} {what}: {}", out(o));
+        };
+        // The run report's "Asked for by" line.
+        let _ = std::fs::remove_dir_all(&out_dir);
+        let address = format!("{}/files/?{tok}", server.origin);
+        let o = owd(&[
+            "report",
+            &address,
+            "--kind",
+            "run",
+            "--format",
+            "html",
+            "--out",
+            out_dir.to_str().unwrap(),
+            "--json",
+        ]);
+        assert_eq!(code(&o), 0, "{q}: {}", err(&o));
+        clean(&o, "report");
+        let stem = json(&o)["reports"][0]["number"]
+            .as_str()
+            .unwrap()
+            .to_lowercase();
+        let text = std::fs::read_to_string(out_dir.join(format!("{stem}.html"))).unwrap();
+        assert!(text.contains("Asked for by"), "{q}");
+        assert!(!text.contains("QTAILSECRET"), "{q}: report");
+        // clap's refusal of an unknown subcommand.
+        let o = owd(&[&address]);
+        assert_eq!(code(&o), 2, "{q}: {}", err(&o));
+        assert!(err(&o).contains("unrecognized subcommand"), "{}", err(&o));
+        clean(&o, "subcommand");
+        // A --dem that cannot be read.
+        let o = owd(&[
+            "volumes",
+            doc,
+            "--dem",
+            &format!("http://127.0.0.1:{}/p/x.tif?{tok}", dead_port()),
+        ]);
+        assert_eq!(code(&o), 2, "{q}: {}", err(&o));
+        assert!(err(&o).contains("127.0.0.1"), "{q}: {}", err(&o));
+        clean(&o, "--dem");
+    }
+}
+
+#[test]
 fn a_report_or_a_dem_fetch_beside_a_web_design_is_refused() {
     let d = project("beside");
     let server = Server::start(d.clone());

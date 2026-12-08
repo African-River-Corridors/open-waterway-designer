@@ -112,6 +112,11 @@ pub fn redact(text: &str) -> String {
     }
 }
 
+/// A command line, every address in it as [`shown`] gives it.
+pub fn redact_args(args: impl IntoIterator<Item = String>) -> String {
+    redact(&args.into_iter().collect::<Vec<_>>().join(" "))
+}
+
 /// Whether `host` is this machine: plain `http:` is allowed to it, for tests.
 fn is_local(host: &str) -> bool {
     matches!(host, "localhost" | "127.0.0.1" | "[::1]") || host.ends_with(".localhost")
@@ -441,9 +446,45 @@ mod tests {
                  'https://u:pw@cdn.example.net/x?y' done"
             ),
             "owd report https://h.example/p/ --dem=HTTP://127.0.0.1:9/a.tif \
-             'https://cdn.example.net/x' done"
+             'https://cdn.example.net/x done"
         );
         assert_eq!(redact("no address here"), "no address here");
+    }
+
+    #[test]
+    fn redact_hides_a_token_that_holds_a_quote_mark_to_its_end() {
+        for q in ['\'', '"', '`', '<', '>'] {
+            let text = format!(
+                "error: unrecognized subcommand 'https://h.example/p/?tok=AB{q}QTAILSECRET' x"
+            );
+            let r = redact(&text);
+            assert!(!r.contains("QTAILSECRET") && !r.contains("AB"), "{q}: {r}");
+            assert!(
+                r.contains("https://h.example/p/") && r.ends_with(" x"),
+                "{q}: {r}"
+            );
+            // A user name or password holding one: hidden whole, the host still shown.
+            let r = redact(&format!("see https://me:p{q}w?d@h.example/p/ now"));
+            assert_eq!(r, "see https://h.example/p/ now", "{q}");
+        }
+        // A quote mark in a path ends nothing: two addresses side by side are each shown.
+        assert_eq!(
+            redact(r#"["https://a.example/x","https://u:pw@b.example/y?tok=S"]"#),
+            r#"["https://a.example/x","https://b.example/y"#
+        );
+    }
+
+    #[test]
+    fn redact_args_hides_a_token_that_holds_a_space() {
+        let args = [
+            "owd",
+            "report",
+            "https://h.example/p/?tok=AB CDTAIL",
+            "--kind",
+            "run",
+        ];
+        let r = redact_args(args.iter().map(|a| a.to_string()));
+        assert_eq!(r, "owd report https://h.example/p/ --kind run");
     }
 
     #[test]
