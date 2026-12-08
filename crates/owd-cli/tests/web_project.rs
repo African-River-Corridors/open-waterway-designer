@@ -518,5 +518,21 @@ fn a_dem_that_cannot_be_read_over_the_web_is_said_as_the_server_answered() {
         assert!(err(&o).contains(why), "{why}: {}", err(&o));
         assert!(!err(&o).contains("Put the file back"), "{}", err(&o));
         assert!(!err(&o).contains("is missing"), "{}", err(&o));
+        // `project status` says the same: the DEM could not be read, not that it is missing.
+        let o = owd(&["project", "status", &address, "--json"]);
+        assert_eq!(code(&o), 2, "{}", err(&o));
+        let v = json(&o);
+        let item = v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["key"] == "dem")
+            .unwrap()
+            .clone();
+        assert_eq!(item["state"], "unreadable", "{v}");
+        assert_eq!(v["dem"]["hash"], "unreadable", "{v}");
+        let problems = v["problems"].to_string();
+        assert!(problems.contains(why), "{why}: {problems}");
+        assert!(!problems.contains("is missing"), "{problems}");
     }
 }
