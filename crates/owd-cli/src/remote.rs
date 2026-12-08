@@ -298,6 +298,16 @@ pub fn read_only(path: &str, fix: &str) -> Option<String> {
     ))
 }
 
+/// The refusal of a web address given as a file or folder to write: OWD never writes to one.
+pub fn refuse_output(path: &str) -> Option<String> {
+    is_address(path).then(|| {
+        format!(
+            "`{}` is a web address, and OWD never writes to one: give a file or folder on this computer",
+            shown(path)
+        )
+    })
+}
+
 /// Remove the mirrors this run made.
 pub fn clean_up() {
     let mut mirrors = MIRRORS.lock().unwrap_or_else(|e| e.into_inner());

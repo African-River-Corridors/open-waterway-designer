@@ -86,6 +86,9 @@ fn found(folder: &Path) -> project::Found {
 /// overwritten. Files already in the standard places are named in the new text file when there is
 /// no choice to make (one design, one DEM).
 pub fn init(folder: &str, title: Option<&str>, json_mode: bool) -> Result {
+    if let Some(no) = crate::remote::refuse_output(folder) {
+        return Err(input_error(no));
+    }
     let dir = Path::new(folder);
     let file = dir.join(PROJECT_FILE);
     if file.exists() {

@@ -48,6 +48,9 @@ fn formats(word: &str) -> core::result::Result<Vec<Format>, Failure> {
 pub fn report(flags: ReportFlags) -> Result {
     let kinds = kinds(&flags.kind)?;
     let formats = formats(&flags.format)?;
+    if let Some(no) = flags.out.as_deref().and_then(crate::remote::refuse_output) {
+        return Err(input_error(no));
+    }
     // A design read over the web: the reports cannot go beside it.
     if flags.out.is_none()
         && let Some(no) = crate::remote::read_only(

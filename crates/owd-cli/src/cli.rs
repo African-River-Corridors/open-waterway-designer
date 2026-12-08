@@ -1309,7 +1309,7 @@ pub fn main() -> ExitCode {
     match terrain_limit(cli.terrain_limit_gib.as_deref(), from_env) {
         Ok(limit) => owd_format::geotiff::set_grid_limit(limit),
         Err(e) => {
-            eprintln!("owd: {}", e.message);
+            eprintln!("owd: {}", owd_format::remote::redact(&e.message));
             return ExitCode::from(e.code);
         }
     }
@@ -1980,7 +1980,8 @@ pub fn main() -> ExitCode {
                     ". Raise the limit with `--terrain-limit-gib GIB`, or set OWD_TERRAIN_LIMIT_GIB",
                 );
             }
-            eprintln!("owd: {message}");
+            // Every address in it as shown: a token given in any argument never reaches stderr.
+            eprintln!("owd: {}", owd_format::remote::redact(&message));
             ExitCode::from(e.code)
         }
     }

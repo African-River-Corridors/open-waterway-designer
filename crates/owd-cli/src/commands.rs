@@ -181,7 +181,9 @@ pub(crate) fn write(path: &str, text: &str) -> Result {
         std::io::stdout()
             .write_all(text.as_bytes())
             .map_err(|e| input_error(format!("cannot write stdout: {e}")))
-    } else if let Some(no) = crate::remote::refuse_write(path) {
+    } else if let Some(no) =
+        crate::remote::refuse_output(path).or_else(|| crate::remote::refuse_write(path))
+    {
         Err(input_error(no))
     } else {
         std::fs::write(path, text).map_err(|e| input_error(format!("cannot write {path}: {e}")))
