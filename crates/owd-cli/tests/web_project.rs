@@ -536,3 +536,53 @@ fn a_dem_that_cannot_be_read_over_the_web_is_said_as_the_server_answered() {
         assert!(!problems.contains("is missing"), "{problems}");
     }
 }
+
+#[test]
+fn an_address_given_to_any_other_argument_never_shows_its_token_and_is_never_written_to() {
+    let d = project("arguments");
+    let doc = d.join("design/reach-a.owd");
+    let doc = doc.to_str().unwrap();
+    let address = "http://127.0.0.1:9/p/x.tif?tok=ARG-T0KEN";
+    // A refusal of a value: said with the address as shown (one case of each kind the sweep found).
+    for args in [
+        vec!["volumes", doc, "--terrain-limit-gib", address],
+        vec!["option", "list", doc, "--rule-set-file", address],
+        vec!["volumes", doc, "--dem", address],
+        vec!["report", doc, "--kind", address],
+        vec!["option", "delete", doc, address],
+    ] {
+        let o = owd(&args);
+        assert_eq!(code(&o), 2, "{args:?}: {}", err(&o));
+        assert!(
+            err(&o).contains("http://127.0.0.1:9/p/x.tif"),
+            "{args:?}: {}",
+            err(&o)
+        );
+        assert!(!err(&o).contains("ARG-T0KEN"), "{args:?}: {}", err(&o));
+    }
+    // An address as an output: refused, as OWD never writes to one; nothing is made here.
+    let here = Path::new(env!("CARGO_TARGET_TMPDIR")).join("web-arguments-cwd");
+    let _ = std::fs::remove_dir_all(&here);
+    std::fs::create_dir_all(&here).unwrap();
+    for args in [
+        vec!["volumes", doc, "-o", address],
+        vec![
+            "report", doc, "--kind", "run", "--format", "html", "--out", address,
+        ],
+        vec!["project", "init", address],
+    ] {
+        let o = Command::new(env!("CARGO_BIN_EXE_owd"))
+            .args(&args)
+            .current_dir(&here)
+            .output()
+            .unwrap();
+        assert_eq!(code(&o), 2, "{args:?}: {}", err(&o));
+        assert!(
+            err(&o).contains("never writes to one"),
+            "{args:?}: {}",
+            err(&o)
+        );
+        assert!(!err(&o).contains("ARG-T0KEN") && !out(&o).contains("ARG-T0KEN"));
+        assert_eq!(std::fs::read_dir(&here).unwrap().count(), 0, "{args:?}");
+    }
+}
