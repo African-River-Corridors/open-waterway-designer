@@ -465,14 +465,17 @@ export async function createWebPlatform(): Promise<Platform> {
     return readBody(r, say);
   }
 
-  /** Whether a file of a web project is there: one request for its first byte. */
+  /** Whether a file of a web project is there: one request for its first byte. Only a 404 (or 410)
+   * says it is not. Any other refusal (a host that is down, a server error, no CORS rule) is left to
+   * the reading of the file itself, which says why: the DEM is then opened and refused in plain
+   * words, never taken as missing. */
   async function there(f: WebFile): Promise<boolean> {
     try {
       const r = await fetch(f.url, { credentials: "same-origin", cache: "no-cache", headers: { Range: "bytes=0-0" } });
       await r.body?.cancel().catch(() => {});
-      return r.ok;
+      return r.status !== 404 && r.status !== 410;
     } catch {
-      return false;
+      return true;
     }
   }
 
