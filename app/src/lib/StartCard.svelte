@@ -19,7 +19,7 @@
     /** The browser can open a folder (Chrome, Edge). */
     canProject: boolean;
     /** The project folder this browser remembers, if any. */
-    lastProject?: { title: string; folder: string } | null;
+    lastProject?: { title: string; folder: string; web?: boolean } | null;
     busy?: boolean;
     onProject: () => void;
     onRiver: () => void;
@@ -54,10 +54,10 @@
     {#if lastProject}
       <li data-choice="reopen" data-testid="reopen-row">
         <span class="pair">
-          <button data-testid="reopen-project" disabled={busy || !canProject} onclick={onReopen}>Reopen {lastProject.title}</button>
+          <button data-testid="reopen-project" disabled={busy || (!canProject && !lastProject.web)} onclick={onReopen}>Reopen {lastProject.title}</button>
           <button class="link" data-testid="reopen-forget" title="OWD will not offer this folder again" onclick={onForget}>Forget it</button>
         </span>
-        <p>Your last project folder: {lastProject.folder}/. Your browser will ask you to allow it again.</p>
+        <p>{lastProject.web ? `Your last project: ${lastProject.folder}, read over the web.` : `Your last project folder: ${lastProject.folder}/. Your browser will ask you to allow it again.`}</p>
       </li>
     {/if}
   </ul>

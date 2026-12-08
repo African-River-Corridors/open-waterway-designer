@@ -181,6 +181,10 @@ pub(crate) fn write(path: &str, text: &str) -> Result {
         std::io::stdout()
             .write_all(text.as_bytes())
             .map_err(|e| input_error(format!("cannot write stdout: {e}")))
+    } else if let Some(no) =
+        crate::remote::refuse_output(path).or_else(|| crate::remote::refuse_write(path))
+    {
+        Err(input_error(no))
     } else {
         std::fs::write(path, text).map_err(|e| input_error(format!("cannot write {path}: {e}")))
     }
@@ -304,7 +308,8 @@ fn attach_multiplier(doc: &str, session: &mut Session) {
             eprintln!("owd: warning: {w}");
         }
     };
-    match std::fs::read(doc_dir(doc).join(&p)) {
+    let at = doc_dir(doc).join(&p);
+    match crate::remote::file_for(&at).unwrap_or_else(|| std::fs::read(&at)) {
         Ok(bytes) => {
             if let Err(e) = session.attach_multiplier(&bytes) {
                 warn(e.to_string());
@@ -370,10 +375,16 @@ fn with_dem(
     doc: &str,
     session: Session,
 ) -> core::result::Result<(Session, Option<DemFile>), Failure> {
-    let bytes = session
-        .dem_path()
-        .and_then(|p| dem_file(&doc_dir(doc).join(p)).ok());
-    if let Some(w) = session.dem_warning(bytes.as_ref()) {
+    let at = session.dem_path().map(|p| doc_dir(doc).join(p));
+    let bytes = at.as_ref().and_then(|p| dem_file(p).ok());
+    // A DEM over the web that was refused is said as the server answered, not as missing.
+    let refused = match (&bytes, &at) {
+        (None, Some(p)) => crate::remote::dem_refusal(p),
+        _ => None,
+    };
+    if let Some(why) = refused {
+        eprintln!("owd: warning: the DEM could not be read over the web: {why}");
+    } else if let Some(w) = session.dem_warning(bytes.as_ref()) {
         eprintln!("owd: warning: {w}");
     }
     Ok((session, bytes))
@@ -381,6 +392,10 @@ fn with_dem(
 
 /// A DEM file, read by range: a large tiled file is never read whole (COG-1).
 pub(crate) fn dem_file(path: &std::path::Path) -> std::io::Result<DemFile> {
+    // A DEM of a project read over the web: read by range, never downloaded whole.
+    if let Some(web) = crate::remote::dem_for(path) {
+        return web;
+    }
     owd_format::sectioned::source::FileSource::open(path)
         .map(|f| DemFile::new(std::sync::Arc::new(f)))
         .map_err(std::io::Error::other)
@@ -1527,6 +1542,13 @@ fn stage_dem(
             "the DEM `{p}` has changed since its hash was recorded, so the {stage} stage will not run on it. \
              To accept the new file run `owd {command} --dem {p}`."
         ))),
+        Err(NoTerrain::Missing(p))
+            if let Some(why) = crate::remote::dem_refusal(&doc_dir(doc).join(&p)) =>
+        {
+            Err(input_error(format!(
+                "the DEM `{p}` could not be read over the web, so the {stage} stage cannot run: {why}"
+            )))
+        }
         Err(NoTerrain::Missing(p)) => Err(input_error(format!(
             "the DEM `{p}` is missing: the {stage} stage cannot run without it. \
              Put the file back, or point to another with `owd {command} --dem FILE`."
@@ -2078,6 +2100,14 @@ pub fn fetch_dem_watched(
             "fetch-dem writes files next to the document: give a file, not `-`",
         ));
     }
+    // A design read over the web: the DEM cannot go beside it, so nothing is downloaded.
+    if let Some(no) = crate::remote::read_only(
+        doc,
+        "fetch-dem writes the DEM beside the design: copy the project folder to this computer and \
+         run it there",
+    ) {
+        return Err(input_error(no));
+    }
     if !(margin.is_finite() && margin >= 0.0) {
         return Err(input_error(
             "--margin must be a number of metres, 0 or more",
@@ -2518,6 +2548,12 @@ impl otd::Files for FolderFiles {
 /// option, one after another, in file order (spec 0033 section 6). A failing option stops the run:
 /// what ran before it is saved, and the error names it.
 pub fn run(doc: &str, option: Option<&str>, output: &Option<String>, json_mode: bool) -> Result {
+    // A project read over the web is read only: refuse before the run, not after it.
+    if output.is_none()
+        && let Some(no) = crate::remote::refuse_write(doc)
+    {
+        return Err(input_error(no));
+    }
     let (mut session, bytes) = open_with_dem(doc)?;
     // The DEM is used only when it is the file whose hash was recorded.
     let dem = match owd_format::design::stage_terrain(&session, bytes.as_ref()) {

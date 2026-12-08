@@ -16,6 +16,7 @@ use wasm_bindgen::prelude::*;
 
 #[cfg(target_arch = "wasm32")]
 pub mod blob;
+pub mod http;
 pub mod terrain;
 
 type Js<T> = Result<T, JsValue>;
@@ -361,6 +362,11 @@ impl Session {
 
     pub fn run_stale(&mut self) -> Js<String> {
         self.edit(|s| s.run_stale().map(|_| ()))
+    }
+
+    /// Make another option active, by its id or name: the run view becomes its part. Nothing runs.
+    pub fn activate_option(&mut self, option: &str) -> Js<String> {
+        self.edit(|s| s.activate_option(option))
     }
 
     /// Run the due stages of one option, by its id (spec 0033, B4). The active option stays.
@@ -1155,5 +1161,229 @@ impl Session {
         let mut snap: Value = self.state.snapshot();
         snap["project_note"] = json!(note);
         Ok(snap.to_string())
+    }
+}
+
+// --- a project read over the web ------------------------------------------------------------
+
+thread_local! {
+    /// The DEM of the web project that is open, for its numbers and its first refusal.
+    static WEB_DEM: std::cell::RefCell<Option<std::sync::Arc<owd_format::sectioned::http::HttpSource>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The project at `address` (its folder, or its `owd-project.json`), and, given the text of its
+/// `owd-project.json`, every file it names, as JSON: `{shown, host, hosts, token, project_file,
+/// title, design: {path, url, shown}, dem: {...}, items: [{key, label, path, url, shown}]}`.
+/// `url` carries the token (the page keeps it in memory only); `shown` never does. A refusal is in
+/// plain words, with no token in it.
+pub fn remote_project_json(address: &str, project_text: Option<String>) -> Result<String, String> {
+    use owd_format::remote::{Address, Files, shown};
+    let mut a = Address::project(address)?;
+    let mut out = json!({
+        "shown": a.shown(),
+        "host": a.host(),
+        "token": a.has_token(),
+        "project_file": a.project_file(),
+    });
+    if let Some(text) = project_text {
+        let project = owd_format::project::Project::parse(&text).map_err(|e| e.to_string())?;
+        a = a.with_files(Files::of(&project)?);
+        let file = |path: Option<&str>| match path {
+            Some(p) => match a.file(p) {
+                Ok(url) => json!({"path": p, "url": url, "shown": shown(&url)}),
+                Err(_) => Value::Null,
+            },
+            None => Value::Null,
+        };
+        let info = owd_shell::project::read(&text)?;
+        out["title"] = info["title"].clone();
+        out["design"] = file(project.design());
+        out["dem"] = file(project.dem());
+        out["items"] = json!(
+            project
+                .items()
+                .iter()
+                .map(|i| {
+                    let mut v = file(i.path.as_deref());
+                    if v.is_null() {
+                        v = json!({"path": null});
+                    }
+                    v["key"] = json!(i.key);
+                    v["label"] = json!(i.label);
+                    v
+                })
+                .collect::<Vec<_>>()
+        );
+    }
+    out["hosts"] = json!(a.hosts());
+    Ok(out.to_string())
+}
+
+/// The plain words for an answer the page got itself (`status` 0: none came, which in the browser
+/// is often a CORS refusal), with the address shown without its token. The same words as the DEM's
+/// reader uses.
+pub fn remote_message_text(url: &str, status: u16) -> String {
+    use owd_format::sectioned::http::say;
+    match status {
+        0 => say::unreachable(url, 1, "", true),
+        401 | 403 => say::expired(url, status),
+        404 | 410 => say::not_found(url),
+        s => say::refused(url, s),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn dem_url(url: &str, send: js_sys::Function) -> Result<owd_format::sectioned::DemFile, String> {
+    use owd_format::sectioned::http::{HttpOptions, HttpSource, Transport};
+    let t: std::sync::Arc<dyn Transport> = std::sync::Arc::new(http::JsTransport::new(send));
+    let src = std::sync::Arc::new(HttpSource::open(t, url, HttpOptions::default())?);
+    WEB_DEM.with(|w| *w.borrow_mut() = Some(src.clone()));
+    Ok(owd_format::sectioned::DemFile::new(src))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+impl Session {
+    /// [`Session::load_dem_file`] for a DEM over the web, read by range through the worker's
+    /// synchronous request `send`. It is never downloaded whole.
+    pub fn load_dem_url(&mut self, name: &str, url: &str, send: js_sys::Function) -> Js<String> {
+        let date = today();
+        let file = ok(dem_url(url, send))?;
+        self.edit(|s| s.load_dem_file(Path::new(name), file, &date))
+    }
+
+    /// [`Session::open_text_file`] with the DEM over the web.
+    pub fn open_text_url(
+        &mut self,
+        name: &str,
+        text: &str,
+        url: Option<String>,
+        send: Option<js_sys::Function>,
+    ) -> Js<String> {
+        let dem = match (url, send) {
+            (Some(u), Some(f)) => Some(ok(dem_url(&u, f))?),
+            _ => None,
+        };
+        let opened = ok(AppState::open_with_file(Path::new(name), text, dem))?;
+        self.state = opened.with_machine_settings_of(&self.state);
+        Ok(self.snapshot())
+    }
+
+    /// [`Session::open_project_file`] for a project read over the web: the design's text, and its
+    /// DEM read by range.
+    pub fn open_project_url(
+        &mut self,
+        design: &str,
+        text: &str,
+        dem_path: Option<String>,
+        url: Option<String>,
+        send: Option<js_sys::Function>,
+    ) -> Js<String> {
+        let dem = match (&dem_path, url, send) {
+            (Some(p), Some(u), Some(f)) => Some((Path::new(p.as_str()), ok(dem_url(&u, f))?)),
+            _ => None,
+        };
+        let (opened, note) = ok(AppState::open_in_project(
+            Path::new(design),
+            text,
+            dem,
+            &today(),
+        ))?;
+        self.state = opened.with_machine_settings_of(&self.state);
+        let mut snap: Value = self.state.snapshot();
+        snap["project_note"] = json!(note);
+        Ok(snap.to_string())
+    }
+}
+
+#[wasm_bindgen]
+impl Session {
+    /// [`remote_project_json`], for the page.
+    pub fn remote_project(&self, address: &str, project_text: Option<String>) -> Js<String> {
+        ok(remote_project_json(address, project_text))
+    }
+
+    /// [`remote_message_text`], for the page.
+    pub fn remote_message(&self, url: &str, status: u16) -> String {
+        remote_message_text(url, status)
+    }
+
+    /// The web DEM's numbers, as JSON: `{requests, bytes, retries, etag, problem}`, or null with
+    /// none open. `problem` is the first refusal that stopped its reading (an expired share link, a
+    /// file that changed), in plain words, or null.
+    pub fn web_status(&self) -> String {
+        use owd_format::sectioned::ByteSource;
+        WEB_DEM.with(|w| match &*w.borrow() {
+            None => "null".into(),
+            Some(s) => {
+                let (requests, bytes, retries) = s.stats().get();
+                json!({
+                    "requests": requests,
+                    "bytes": bytes,
+                    "retries": retries,
+                    "length": s.len(),
+                    "etag": s.etag(),
+                    "problem": s.problem(),
+                })
+                .to_string()
+            }
+        })
+    }
+
+    /// Forget the web DEM (a design opened from elsewhere).
+    pub fn web_forget(&self) {
+        WEB_DEM.with(|w| *w.borrow_mut() = None);
+    }
+}
+
+#[cfg(test)]
+mod remote_tests {
+    use super::*;
+
+    #[test]
+    fn the_page_gets_each_file_address_with_the_token_and_every_shown_one_without() {
+        let text = r#"{"owd_project": 1, "title": "Reach A", "design": "design/a.owd",
+            "dem": "terrain/a.tif", "inputs": {"water_pools": "inputs/pools.csv"},
+            "files": {"terrain/a.tif": "https://cdn.example.net/a.tif?X-Amz-Signature=SIG"}}"#;
+        let v: Value = serde_json::from_str(
+            &remote_project_json("https://h.example/p/?tok=SECRET", Some(text.into())).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(v["shown"], "https://h.example/p/");
+        assert_eq!(v["token"], true);
+        assert_eq!(
+            v["design"]["url"],
+            "https://h.example/p/design/a.owd?tok=SECRET"
+        );
+        assert_eq!(
+            v["dem"]["url"],
+            "https://cdn.example.net/a.tif?X-Amz-Signature=SIG"
+        );
+        assert_eq!(v["hosts"], json!(["h.example", "cdn.example.net"]));
+        // Nothing shown carries a token or a signature.
+        let mut shown = vec![v["shown"].to_string(), v["title"].to_string()];
+        for f in [&v["design"], &v["dem"]] {
+            shown.push(f["shown"].to_string());
+        }
+        for i in v["items"].as_array().unwrap() {
+            shown.push(i["shown"].to_string());
+        }
+        assert!(
+            shown
+                .iter()
+                .all(|s| !s.contains("SECRET") && !s.contains("SIG")),
+            "{shown:?}"
+        );
+        // Each refusal's words show no token.
+        for status in [0, 403, 404, 500] {
+            let m = remote_message_text("https://h.example/p/a.tif?tok=SECRET", status);
+            assert!(!m.contains("SECRET"), "{m}");
+        }
+        assert!(
+            remote_message_text("https://h.example/a?x", 403)
+                .starts_with("this share link has expired: ask for a new one")
+        );
+        assert!(remote_project_json("http://h.example/p/", None).is_err());
     }
 }

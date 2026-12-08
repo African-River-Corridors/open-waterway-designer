@@ -562,14 +562,111 @@ impl SectionedDem {
         }
     }
 
-    /// Read cells through a short list of the blocks used last, holding the cache once.
+    /// Fetch ahead, then decode into the cache, the blocks of `level` in `blocks` not yet decoded,
+    /// when the source reads better in few large requests than many small ones (a file over the
+    /// web): their stored bytes are fetched a group at a time within the source's prefetch budget
+    /// (adjacent blocks in one request), and each group is decoded before the next is fetched. At
+    /// most as many blocks as the cache holds are warmed; the rest are read as they are asked
+    /// for. Nothing happens for a source that reads as well one block at a time.
+    fn warm(&self, cache: &mut Lru<Slot, Item>, level: usize, blocks: &[usize]) {
+        let budget = self.source.prefetch_budget();
+        if budget == 0 || blocks.is_empty() {
+            return;
+        }
+        let img = self.image(level);
+        let mut todo: Vec<usize> = blocks
+            .iter()
+            .copied()
+            .filter(|&i| {
+                i < img.offsets.len()
+                    && !cache.contains(&Slot::Block {
+                        dem: self.id,
+                        level: level as u8,
+                        i: i as u32,
+                    })
+            })
+            .collect();
+        todo.sort_unstable();
+        todo.dedup();
+        let decoded = (img.block_w * img.block_h * 4) as u64;
+        todo.truncate((cache.budget() / decoded.max(1)).max(1) as usize);
+        let mut group: Vec<usize> = Vec::new();
+        let mut bytes = 0u64;
+        let flush = |group: &mut Vec<usize>, cache: &mut Lru<Slot, Item>| {
+            let ranges: Vec<(u64, u64)> = group
+                .iter()
+                .filter(|&&i| img.counts[i] > 0)
+                .map(|&i| (img.offsets[i], img.counts[i]))
+                .collect();
+            // A failed fetch is not said here: each block's own read then fails and says why.
+            if self.source.prefetch(&ranges).is_ok() {
+                for &i in group.iter() {
+                    self.block(cache, level, i);
+                }
+            }
+            group.clear();
+        };
+        for i in todo {
+            let n = img.counts[i];
+            if bytes + n > budget && !group.is_empty() {
+                flush(&mut group, cache);
+                bytes = 0;
+            }
+            group.push(i);
+            bytes += n;
+        }
+        if !group.is_empty() {
+            flush(&mut group, cache);
+        }
+    }
+
+    /// The block of `level` that holds cell (`row`, `col`).
+    fn block_of(&self, level: usize, row: usize, col: usize) -> usize {
+        let img = self.image(level);
+        (row / img.block_h) * img.across() + col / img.block_w
+    }
+
+    /// The blocks of `level` that hold rows `r0..r1` and columns `c0..c1`.
+    fn blocks_in(&self, level: usize, r0: usize, r1: usize, c0: usize, c1: usize) -> Vec<usize> {
+        if r1 <= r0 || c1 <= c0 {
+            return Vec::new();
+        }
+        let img = self.image(level);
+        let (bw, bh, across) = (img.block_w, img.block_h, img.across());
+        let mut v = Vec::new();
+        for br in r0 / bh..=(r1 - 1) / bh {
+            for bc in c0 / bw..=(c1 - 1) / bw {
+                v.push(br * across + bc);
+            }
+        }
+        v
+    }
+
+    /// The rows `r0..r1` cut into bands of one block row each: a web source fetches a band's
+    /// blocks together.
+    fn bands(&self, level: usize, r0: usize, r1: usize) -> Vec<(usize, usize)> {
+        let bh = self.image(level).block_h;
+        let mut out = Vec::new();
+        let mut r = r0;
+        while r < r1 {
+            let end = ((r / bh + 1) * bh).min(r1);
+            out.push((r, end));
+            r = end;
+        }
+        out
+    }
+
+    /// Read cells through a short list of the blocks used last, holding the cache once. The blocks
+    /// in `warm` are fetched ahead first (see [`SectionedDem::warm`]).
     fn with_reader<T>(
         &self,
         level: usize,
+        warm: &[usize],
         f: impl FnOnce(&mut dyn FnMut(usize, usize) -> f64) -> T,
     ) -> T {
         let memory = self.memory();
         let mut cache = memory.lock();
+        self.warm(&mut cache, level, warm);
         let img = self.image(level);
         let (bw, bh, across) = (img.block_w, img.block_h, img.across());
         let nodata = self.geo.nodata;
@@ -597,6 +694,32 @@ impl SectionedDem {
         };
         f(&mut read)
     }
+
+    /// The blocks the bilinear heights at these points read, in the order first read.
+    fn blocks_of_points(&self, level: usize, xs: &[f64], ys: &[f64]) -> Vec<usize> {
+        let l = self.levels[level];
+        let [a, _, c, _, e, f] = l.geotransform;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for (&x, &y) in xs.iter().zip(ys) {
+            let col = ((x - c) / a - 0.5).floor();
+            let row = ((y - f) / e - 0.5).floor();
+            if col.is_nan() || row.is_nan() || col < 0.0 || row < 0.0 {
+                continue;
+            }
+            let (c0, r0) = (col as usize, row as usize);
+            if c0 + 1 >= l.width || r0 + 1 >= l.height {
+                continue;
+            }
+            for (r, cc) in [(r0, c0), (r0, c0 + 1), (r0 + 1, c0), (r0 + 1, c0 + 1)] {
+                let b = self.block_of(level, r, cc);
+                if seen.insert(b) {
+                    out.push(b);
+                }
+            }
+        }
+        out
+    }
 }
 
 impl Drop for SectionedDem {
@@ -620,35 +743,64 @@ impl Terrain for SectionedDem {
         self.levels.clone()
     }
     fn level_value(&self, level: usize, row: usize, col: usize) -> f64 {
-        self.with_reader(level, |read| read(row, col))
+        self.with_reader(level, &[], |read| read(row, col))
     }
     fn sample_bilinear_level(&self, level: usize, x: f64, y: f64) -> f64 {
         let l = self.levels[level];
-        self.with_reader(level, |read| {
+        self.with_reader(level, &[], |read| {
             bilinear(&l.geotransform, l.width, l.height, x, y, read)
         })
     }
     fn sample_many_level(&self, level: usize, xs: &[f64], ys: &[f64]) -> Vec<f64> {
         let l = self.levels[level];
-        self.with_reader(level, |read| {
-            xs.iter()
-                .zip(ys)
-                .map(|(&x, &y)| bilinear(&l.geotransform, l.width, l.height, x, y, &mut *read))
-                .collect()
-        })
+        let n = xs.len().min(ys.len());
+        if self.source.prefetch_budget() == 0 {
+            return self.with_reader(level, &[], |read| {
+                xs.iter()
+                    .zip(ys)
+                    .map(|(&x, &y)| bilinear(&l.geotransform, l.width, l.height, x, y, &mut *read))
+                    .collect()
+            });
+        }
+        // Over the web: the points a piece at a time, each piece's blocks fetched together.
+        let mut out = Vec::with_capacity(n);
+        let mut at = 0;
+        while at < n {
+            let end = (at + 4096).min(n);
+            let blocks = self.blocks_of_points(level, &xs[at..end], &ys[at..end]);
+            self.with_reader(level, &blocks, |read| {
+                for k in at..end {
+                    out.push(bilinear(
+                        &l.geotransform,
+                        l.width,
+                        l.height,
+                        xs[k],
+                        ys[k],
+                        &mut *read,
+                    ));
+                }
+            });
+            at = end;
+        }
+        out
     }
     fn count_below(&self, r0: usize, r1: usize, c0: usize, c1: usize, level: f64) -> u32 {
-        self.with_reader(0, |read| {
-            let mut n = 0u32;
-            for r in r0..r1 {
-                for c in c0..c1 {
-                    if read(r, c) < level {
-                        n += 1;
+        let mut n = 0u32;
+        for (a, b) in self.bands(0, r0, r1) {
+            let blocks = self.blocks_in(0, a, b, c0, c1);
+            n += self.with_reader(0, &blocks, |read| {
+                let mut n = 0u32;
+                for r in a..b {
+                    for c in c0..c1 {
+                        if read(r, c) < level {
+                            n += 1;
+                        }
                     }
                 }
-            }
-            n
-        })
+                n
+            });
+        }
+        n
     }
     fn window_level(&self, level: usize, bounds: (f64, f64, f64, f64)) -> Dem {
         // As the trait's, but through one hold of the cache.
@@ -665,16 +817,18 @@ impl Terrain for SectionedDem {
         let (r0, r1) = span(bounds.1, bounds.3, f, e, l.height);
         let nodata = self.geo.nodata;
         let fill = nodata.unwrap_or(f64::NAN);
-        let data = self.with_reader(level, |read| {
-            let mut data = Vec::with_capacity((r1 - r0) * (c1 - c0));
-            for r in r0..r1 {
-                for col in c0..c1 {
-                    let v = read(r, col);
-                    data.push(if v.is_nan() { fill } else { v });
+        let mut data = Vec::with_capacity((r1 - r0) * (c1 - c0));
+        for (a, b) in self.bands(level, r0, r1) {
+            let blocks = self.blocks_in(level, a, b, c0, c1);
+            self.with_reader(level, &blocks, |read| {
+                for r in a..b {
+                    for col in c0..c1 {
+                        let v = read(r, col);
+                        data.push(if v.is_nan() { fill } else { v });
+                    }
                 }
-            }
-            data
-        });
+            });
+        }
         Dem {
             width: c1 - c0,
             height: r1 - r0,

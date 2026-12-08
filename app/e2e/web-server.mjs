@@ -1,5 +1,6 @@
 // A tiny static server that behaves like the live site: the page is at /owd/app (no slash) and its
-// files are under /owd/app-files/. Serves .wasm as application/wasm.
+// files are under /owd/app-files/. Serves .wasm as application/wasm. Every request is logged in `seen`,
+// as the live site's access log would hold it: its path and query, and its Referer.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -17,7 +18,9 @@ const TYPES = {
 };
 
 export function serve(dir, port = 0) {
+  const seen = [];
   const server = http.createServer((req, res) => {
+    seen.push({ url: req.url, referer: req.headers.referer ?? "" });
     const url = new URL(req.url, "http://localhost").pathname;
     let file = null;
     if (url === "/owd/app") file = path.join(dir, "index.html");
@@ -33,7 +36,7 @@ export function serve(dir, port = 0) {
     fs.createReadStream(file).pipe(res);
   });
   return new Promise((resolve) =>
-    server.listen(port, "127.0.0.1", () => resolve({ server, origin: `http://127.0.0.1:${server.address().port}` })),
+    server.listen(port, "127.0.0.1", () => resolve({ server, seen, origin: `http://127.0.0.1:${server.address().port}` })),
   );
 }
 

@@ -674,6 +674,21 @@ impl AppState {
         ))
     }
 
+    /// Make another option active, by its id (or name), as `owd option activate` does: the
+    /// design's run view becomes that option's part. Nothing runs and no hash moves; the file
+    /// records the active option, so the design has a change to save.
+    pub fn activate_option(&mut self, option: &str) -> Result<(), String> {
+        self.refuse_while_running()?;
+        if option == self.session.active_option() {
+            return Ok(());
+        }
+        self.session
+            .activate_option(option)
+            .map_err(|e| e.to_string())?;
+        self.dirty = true;
+        Ok(())
+    }
+
     /// The option comparison table and the checks list, from the session.
     pub fn option_table(&self) -> Value {
         self.session.option_table(self.dem_src.as_ref())
@@ -2014,6 +2029,14 @@ impl AppState {
         // app names in step 7's heading. No option preferred: null.
         snap["active_option"] = self.option_ref(Some(self.session.active_option()));
         snap["preferred_option"] = self.option_ref(self.session.preferred_option());
+        // Every option, in file order, for the app's option picker.
+        snap["options"] = json!(
+            self.session
+                .option_list()
+                .into_iter()
+                .map(|(id, name)| json!({ "id": id, "name": name }))
+                .collect::<Vec<_>>()
+        );
         snap
     }
 
