@@ -84,7 +84,7 @@ OWD adds the same query string to every file it reads from that folder:
 https://data.example.org/rivers/reach-a/terrain/reach-a-dem.tif?sv=2025-01-05&sp=r&sig=AbC123
 ```
 
-**The token stays private.** OWD keeps it in memory for as long as the page is open. It never writes it into the design, an export, a log line, an error message or the page title. Every message shows the address without its query string. A link opened with `#project=…` and a token is replaced in the address bar and the history at once, without the token. The app's page sends no `Referer`, so no request it makes names the page's own address.
+**The token stays private.** OWD keeps it in memory for as long as the page is open. It never writes it into the design, an export, a log line, an error message or the page title. Every message shows the address without its query string. A link opened with `#project=…` and a token is replaced in the address bar and the history at once, without the token. The app's page sends only its origin as the `Referer` (`https://host/`, never its path, query or fragment), so no request it makes names the page's own address, and an imagery key limited to the app's site still works.
 
 **Remember on this computer.** Tick it in the dialog, and OWD keeps the address, token and all, in this browser for **Reopen**. Without the tick, an address with a token is not remembered at all, and a reload asks for the link again.
 
