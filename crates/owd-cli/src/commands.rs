@@ -373,10 +373,16 @@ fn with_dem(
     doc: &str,
     session: Session,
 ) -> core::result::Result<(Session, Option<DemFile>), Failure> {
-    let bytes = session
-        .dem_path()
-        .and_then(|p| dem_file(&doc_dir(doc).join(p)).ok());
-    if let Some(w) = session.dem_warning(bytes.as_ref()) {
+    let at = session.dem_path().map(|p| doc_dir(doc).join(p));
+    let bytes = at.as_ref().and_then(|p| dem_file(p).ok());
+    // A DEM over the web that was refused is said as the server answered, not as missing.
+    let refused = match (&bytes, &at) {
+        (None, Some(p)) => crate::remote::dem_refusal(p),
+        _ => None,
+    };
+    if let Some(why) = refused {
+        eprintln!("owd: warning: the DEM could not be read over the web: {why}");
+    } else if let Some(w) = session.dem_warning(bytes.as_ref()) {
         eprintln!("owd: warning: {w}");
     }
     Ok((session, bytes))
@@ -1534,6 +1540,13 @@ fn stage_dem(
             "the DEM `{p}` has changed since its hash was recorded, so the {stage} stage will not run on it. \
              To accept the new file run `owd {command} --dem {p}`."
         ))),
+        Err(NoTerrain::Missing(p))
+            if let Some(why) = crate::remote::dem_refusal(&doc_dir(doc).join(&p)) =>
+        {
+            Err(input_error(format!(
+                "the DEM `{p}` could not be read over the web, so the {stage} stage cannot run: {why}"
+            )))
+        }
         Err(NoTerrain::Missing(p)) => Err(input_error(format!(
             "the DEM `{p}` is missing: the {stage} stage cannot run without it. \
              Put the file back, or point to another with `owd {command} --dem FILE`."

@@ -237,17 +237,37 @@ pub fn design_arg(given: &str) -> Result<String, String> {
     Ok(file.to_string_lossy().into_owned())
 }
 
+/// Why each web DEM this run could not open was refused, by its path in the mirror.
+static REFUSALS: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+
 /// The DEM at `path` when it is a file of a web project's mirror: the project's file over the web,
-/// read by range. `None` for any other path.
+/// read by range. `None` for any other path. A refusal is kept for [`dem_refusal`].
 pub fn dem_for(path: &Path) -> Option<std::io::Result<DemFile>> {
     let (address, rel) = in_mirror(path)?;
+    let got = address.file(&rel).and_then(|url| http_source(&url));
+    if let (Err(why), Ok(at)) = (&got, std::path::absolute(path)) {
+        REFUSALS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((tidy(&at), why.clone()));
+    }
     Some(
-        address
-            .file(&rel)
-            .and_then(|url| http_source(&url))
-            .map(|s| DemFile::new(Arc::new(s)))
+        got.map(|s| DemFile::new(Arc::new(s)))
             .map_err(std::io::Error::other),
     )
+}
+
+/// Why the web DEM at `path` could not be opened, in the reader's own plain words (a host that is
+/// down, a server error, a redirect OWD does not follow), when it was tried and refused. A message
+/// says this rather than that the file is missing.
+pub fn dem_refusal(path: &Path) -> Option<String> {
+    let at = tidy(&std::path::absolute(path).ok()?);
+    let refusals = REFUSALS.lock().unwrap_or_else(|e| e.into_inner());
+    refusals
+        .iter()
+        .rev()
+        .find(|(p, _)| *p == at)
+        .map(|(_, why)| why.clone())
 }
 
 /// A small file beside a web project's design (a multiplier raster), whole.
