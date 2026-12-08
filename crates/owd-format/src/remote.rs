@@ -74,47 +74,67 @@ pub fn origin_of(url: &str) -> String {
 /// An address as it may be shown: no query string (a token or a signature), no fragment, no user
 /// name or password. Every message names a file of a web project this way.
 pub fn shown(url: &str) -> String {
-    let base = url.split(['?', '#']).next().unwrap_or("");
-    match base.split_once("://") {
-        Some((scheme, rest)) => {
-            let (authority, path) = match rest.find('/') {
-                Some(i) => (&rest[..i], &rest[i..]),
-                None => (rest, ""),
-            };
-            let authority = authority.rsplit('@').next().unwrap_or(authority);
-            format!("{scheme}://{authority}{path}")
-        }
-        None => base.to_string(),
-    }
+    hide(url)
 }
 
-/// `text` with every web address in it as [`shown`] gives it: a command line, a message, a log
-/// line. An address runs from `http://` or `https://` to the next space or quote.
+/// `text` with every web address in it as [`shown`] gives it: a message, a log line. Each word
+/// (a run of text between spaces) is taken on its own: from the first `?` or `#` after an address
+/// starts, the rest of the word is hidden, whatever it holds (a quote mark too).
 pub fn redact(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    loop {
-        let lower = rest.to_ascii_lowercase();
-        let at = [lower.find("https://"), lower.find("http://")]
-            .into_iter()
-            .flatten()
-            .min();
-        let Some(at) = at else {
-            out.push_str(rest);
-            return out;
-        };
-        out.push_str(&rest[..at]);
-        let end = rest[at..]
-            .find(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '`' | '<' | '>'))
-            .map_or(rest.len(), |n| at + n);
-        out.push_str(&shown(&rest[at..end]));
-        rest = &rest[end..];
+    while !rest.is_empty() {
+        let word = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        out.push_str(&redact_word(&rest[..word]));
+        let space = rest[word..]
+            .find(|c: char| !c.is_whitespace())
+            .map_or(rest.len(), |n| word + n);
+        out.push_str(&rest[word..space]);
+        rest = &rest[space..];
+    }
+    out
+}
+
+/// A command line, every address in it as [`shown`] gives it. Each argument is taken whole, so a
+/// token that holds a space is hidden to its end.
+pub fn redact_args(args: impl IntoIterator<Item = String>) -> String {
+    args.into_iter()
+        .map(|a| redact_word(&a))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// One word or argument: the text before its first address as it is, then the rest hidden.
+fn redact_word(word: &str) -> String {
+    let lower = word.to_ascii_lowercase();
+    match [lower.find("https://"), lower.find("http://")]
+        .into_iter()
+        .flatten()
+        .min()
+    {
+        Some(at) => format!("{}{}", &word[..at], hide(&word[at..])),
+        None => word.to_string(),
     }
 }
 
-/// A command line, every address in it as [`shown`] gives it.
-pub fn redact_args(args: impl IntoIterator<Item = String>) -> String {
-    redact(&args.into_iter().collect::<Vec<_>>().join(" "))
+/// `text` with every user name and password (the part of an authority up to its last `@`) left
+/// out, then everything from the first `?` or `#` on. The user name goes first, as it may hold a
+/// `?` itself.
+fn hide(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (head, tail) = rest.split_at(at + 3);
+        out.push_str(head);
+        let authority = tail.find('/').unwrap_or(tail.len());
+        let host = tail[..authority].rfind('@').map_or(0, |n| n + 1);
+        rest = &tail[host..];
+    }
+    out.push_str(rest);
+    match out.find(['?', '#']) {
+        Some(n) => out[..n].to_string(),
+        None => out,
+    }
 }
 
 /// Whether `host` is this machine: plain `http:` is allowed to it, for tests.

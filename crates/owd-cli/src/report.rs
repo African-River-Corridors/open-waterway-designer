@@ -91,11 +91,8 @@ pub fn report(flags: ReportFlags) -> Result {
             option: flags.option.clone(),
             control: control.clone(),
             // The command as typed, every address in it without its token.
-            requested_by: Some(owd_format::remote::redact(
-                &std::iter::once("owd".to_string())
-                    .chain(std::env::args().skip(1))
-                    .collect::<Vec<_>>()
-                    .join(" "),
+            requested_by: Some(owd_format::remote::redact_args(
+                std::iter::once("owd".to_string()).chain(std::env::args().skip(1)),
             )),
         };
         let report = owd_report::build_with(&text, dem.as_ref(), &req, &extras)
