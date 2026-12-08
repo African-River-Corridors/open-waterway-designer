@@ -4,6 +4,7 @@
   import type { ChannelView } from "./lib/channel";
   import type { BuildingConflicts, Choices, CrossSection as CrossSectionData, CustomFields, FitsSelection, FloodSetting, Hillshade, InputRole, LongSection as LongSectionData, LonLat, MapGeometry, MapStructures, OptionTable, ProjectLook, ProjectStatus, RunMethod, Snapshot, StageName, StretchCollection, TerrainInfo } from "./lib/api";
   import ProjectDialog from "./lib/ProjectDialog.svelte";
+  import WebProjectDialog from "./lib/WebProjectDialog.svelte";
   import CrossSection from "./lib/CrossSection.svelte";
   import LongSection from "./lib/LongSection.svelte";
   import FloatPanel from "./lib/FloatPanel.svelte";
@@ -372,7 +373,7 @@
     const inProject = action === api.save ? project : null;
     const saved = await fileAction(action);
     if (saved) projectAdded = null;
-    if (saved && isWeb) notice = inProject?.design ? `Saved ${inProject.design} in the project folder "${inProject.folder}".` : canPick ? `Saved ${saved.file_name}.` : `Downloaded ${saved.file_name}: look in your browser's downloads folder.`;
+    if (saved && isWeb) notice = inProject?.web ? `Saved a copy, ${saved.file_name}, on this computer. The project at ${inProject.web.shown} is read only: nothing was sent to it.` : inProject?.design ? `Saved ${inProject.design} in the project folder "${inProject.folder}".` : canPick ? `Saved ${saved.file_name}.` : `Downloaded ${saved.file_name}: look in your browser's downloads folder.`;
   }
 
   // --- the project folder (PROJ-1): the design and its DEM from one folder, in one step ---------------
@@ -383,7 +384,12 @@
   /** What opening the project, or loading one of its items, is doing now. */
   let projectProgress = $state<string | null>(null);
   /** The project folder remembered from last time, offered once at the start. */
-  let lastProject = $state<{ title: string; folder: string } | null>(null);
+  let lastProject = $state<{ title: string; folder: string; web?: boolean } | null>(null);
+  /** The dialog of Open project from a web address. */
+  let webDialog = $state(false);
+  /** The first refusal of the web project's reading (an expired share link, a file that changed),
+   * shown once as one plain line. */
+  let webProblemShown = $state<string | null>(null);
   /** Chrome and Edge can open a folder; Firefox and Safari cannot. */
   const canProject = isWeb && typeof (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker === "function";
   const NO_PROJECT = "This browser cannot open a folder: Chrome and Edge can. Use Open for the design and Load… for the DEM.";
@@ -422,6 +428,41 @@
       }
     });
   }
+  /** Open a project from a web address, read only, with a line of progress. */
+  async function openWebProject(open: (say: (line: string) => void) => Promise<(Snapshot & { project_note?: string | null }) | null>) {
+    webDialog = false;
+    lastProject = null;
+    webProblemShown = null;
+    await openDoc(async () => {
+      projectProgress = "Opening the project…";
+      try {
+        const next = await open((line) => (projectProgress = line));
+        if (next?.project_note) notice = next.project_note;
+        return next;
+      } finally {
+        projectProgress = null;
+      }
+    });
+  }
+  /** One plain line for a refusal of the web project's reading: an expired share link says only that. */
+  const webLine = (p: string) => (p.includes("this share link has expired: ask for a new one") ? "This share link has expired: ask for a new one." : p);
+  // While a web project is open, a refusal of its reading (a map tile, a section) is said once, as one
+  // line, rather than left as holes in the map.
+  $effect(() => {
+    if (!isWeb || !project?.web) return;
+    const timer = setInterval(() => {
+      api.webStatus().then(
+        (s) => {
+          if (s?.problem && s.problem !== webProblemShown) {
+            webProblemShown = s.problem;
+            error = webLine(s.problem);
+          }
+        },
+        () => {},
+      );
+    }, 1500);
+    return () => clearInterval(timer);
+  });
   /** "Use these and write owd-project.json". */
   async function adoptProject(design: string | null, dem: string | null) {
     const written = await guard(async () => {
@@ -465,7 +506,7 @@
   // --- the one message bar (spec 0020): every error, warning and note, newest first -------------------
   let messages = $derived.by<Message[]>(() => {
     const list: Message[] = [];
-    if (error) list.push({ key: `error:${error}`, kind: "error", text: plainWarning(error), testid: "error" });
+    if (error) list.push({ key: `error:${error}`, kind: "error", text: plainWarning(webLine(error)), testid: "error" });
     if (notice) list.push({ key: `notice:${notice}`, kind: "note", text: notice, testid: "notice" });
     if (projectAdded) list.push({ key: `added:${projectAdded}`, kind: "note", text: projectAdded, testid: "project-added" });
     if (imageryNote) list.push({ key: `imagery:${imageryNote}`, kind: "warning", text: imageryNote, testid: "imagery-note" });
@@ -517,6 +558,16 @@
   function openProjectButton() {
     if (canProject) chooseProject(api.projectPick);
     else notice = NO_PROJECT;
+  }
+  /** Show another option of the design: it becomes the active one. Nothing runs. */
+  async function switchOption(id: string) {
+    const next = await guard(() => api.activateOption(id));
+    if (next) snap = next;
+  }
+  /** Reopen the project of last time: a folder (the browser asks again) or a web address. */
+  function reopenLast() {
+    if (lastProject?.web) openWebProject(api.projectReopenWeb);
+    else chooseProject(api.projectReopen);
   }
   function forgetProject() {
     api.projectForget().catch(() => {}).finally(() => (lastProject = null));
@@ -790,9 +841,14 @@
       tiles = (await api.basemapTiles()) ?? BASEMAP_TILES;
       choices = await api.sizingChoices();
       snap = await api.snapshot();
+      // A project named in the page's own address (`#project=`, a shared link) opens at once.
+      if (isWeb) {
+        const given = await api.pageProject();
+        if (given) await openWebProject((say) => api.projectOpenAddress(given, false, say));
+      }
     });
-    // The project folder of last time, if this browser kept it: offered, never opened by itself.
-    if (canProject) api.projectRemembered().then((last) => (lastProject = last)).catch(() => {});
+    // The project of last time, if this browser kept it: offered, never opened by itself.
+    if (isWeb) api.projectRemembered().then((last) => (lastProject = project ? null : last)).catch(() => {});
     return () => undo.forEach((u) => u());
   });
 
@@ -969,7 +1025,8 @@
     <Menu label="File" testid="file-menu">
       <button role="menuitem" data-testid="new" onclick={() => openDoc(api.newFile)}>New<span class="key">Ctrl+N</span></button>
       {#if isWeb}<button role="menuitem" data-testid="open-project" disabled={fileBusy} aria-disabled={!canProject} title={canProject ? "Open a project folder: OWD reads its owd-project.json, opens the design and loads the DEM in one step. Nothing is uploaded." : NO_PROJECT} onclick={openProjectButton}>{canProject ? "Open project" : "Open project (Chrome or Edge only)"}</button>{/if}
-      {#if isWeb && lastProject && !project}<button role="menuitem" data-testid="menu-reopen-project" disabled={fileBusy} onclick={() => chooseProject(api.projectReopen)}>Reopen {lastProject.title}</button>{/if}
+      {#if isWeb}<button role="menuitem" data-testid="open-web-project" disabled={fileBusy} title="Open a project from a web address (a bucket or a CDN): read only, the DEM read a part at a time. Nothing is sent to it." onclick={() => (webDialog = true)}>Open from address</button>{/if}
+      {#if isWeb && lastProject && !project}<button role="menuitem" data-testid="menu-reopen-project" disabled={fileBusy} onclick={reopenLast}>Reopen {lastProject.title}</button>{/if}
       <button role="menuitem" data-testid="open" onclick={() => openDoc(api.openFile)}>Open<span class="key">Ctrl+O</span></button>
       {#if isWeb}<button role="menuitem" data-testid="open-example" onclick={() => openDoc(api.openExample)} title="A short synthetic river with its DEM">Open the example</button>{/if}
       <button role="menuitemcheckbox" data-testid="start-from-river" aria-checked={reachView} onclick={startFromRiver} title="Make a study's inputs from open data for a river reach">Start from a river</button>
@@ -1007,7 +1064,7 @@
     </Menu>
     <Menu label="?" testid="help-menu" title="About this app" align="right">
       {#if snap}<span class="line" data-testid="engine-version">Engine {snap.engine_version}</span>{/if}
-      {#if isWeb}<span class="line" data-testid="web-label">Web version: runs in this browser, nothing is uploaded. <a href="/owd/docs#install">Get the desktop app</a></span>{/if}
+      {#if isWeb}<span class="line" data-testid="web-label">{project?.web ? `Web version: reading from ${project.web.hosts.join(", ")}; nothing is sent to it.` : "Web version: runs in this browser, nothing is uploaded."} <a href="/owd/docs#install">Get the desktop app</a></span>{/if}
     </Menu>
   </header>
   <div class="narrow" data-testid="narrow-note">OWD is made for screens 1280 px wide and up. In this window you can look at the map; nothing else is promised.</div>
@@ -1022,10 +1079,10 @@
         {#if tiles}<MapPanel {geometry} {selectedId} {stretches} {selectedStretch} {hillshade} {terrain} {channel} terrainNote={TERRAIN_NOTE} {imagery} onImageryFail={(src) => imageryControl?.fail(src)} stationPosition={profileOpen || sectionOpen ? (crossSection?.position ?? null) : null} onPick={editingBanks ? undefined : reachView && reachPicker ? reachPicker : pickPoint} onReady={(m) => (map = m)} bind:offline features={snap?.feature_inputs} structuresLayer={snap?.structures_layer ?? null} {focus} vessel={vesselOpen && vessel ? { model: vessel, at: vesselAt, from: vesselFrom, to: vesselTo } : null} />{/if}
         <BankEditor {map} {geometry} {snap} onSnap={(next) => (snap = next)} bind:active={editingBanks} />
         {#if startShowing}
-          <StartCard {canProject} lastProject={project ? null : lastProject} busy={fileBusy} onProject={() => chooseProject(api.projectPick)} onRiver={startFromRiver} onExample={() => openDoc(api.openExample)} onReopen={() => chooseProject(api.projectReopen)} onForget={forgetProject} onOpenFile={() => openDoc(api.openFile)} onClose={() => (startOpen = false)} />
+          <StartCard {canProject} lastProject={project ? null : lastProject} busy={fileBusy} onProject={() => chooseProject(api.projectPick)} onRiver={startFromRiver} onExample={() => openDoc(api.openExample)} onReopen={reopenLast} onForget={forgetProject} onOpenFile={() => openDoc(api.openFile)} onClose={() => (startOpen = false)} />
         {/if}
         {#if stepsShown}
-          <StepsPanel bind:open={stepOpen} bind:minimised={stepsMinimised} bind:inset={stepsInset} status={statusOf} summary={summaryOf} needs={needsOf} {gears} {switches} onGear={(n, button) => openSettings(n, button)} onHide={() => (stepsShown = false)} onOptionGear={(button) => openSettings("option", button)} {optionDot} option={activeOption(snap)} startOnly={startShowing}>
+          <StepsPanel bind:open={stepOpen} bind:minimised={stepsMinimised} bind:inset={stepsInset} status={statusOf} summary={summaryOf} needs={needsOf} {gears} {switches} onGear={(n, button) => openSettings(n, button)} onHide={() => (stepsShown = false)} onOptionGear={(button) => openSettings("option", button)} {optionDot} option={activeOption(snap)} options={snap?.options ?? []} onOption={switchOption} busy={busy !== null} startOnly={startShowing}>
             {#snippet body(step: Step)}
               {#if step.n === 1 && reachView}
                 <StartFromRiver {map} {snap} onSnap={(next) => openDocDone(next)} onError={(m) => (error = m)} onUseVessel={useVessel} bind:picker={reachPicker} />
@@ -1107,9 +1164,10 @@
     </section>
   </div>
 
+  {#if webDialog}<WebProjectDialog busy={fileBusy} onOpen={(address, remember) => openWebProject((say) => api.projectOpenAddress(address, remember, say))} onClose={() => (webDialog = false)} />{/if}
   {#if projectLook}<ProjectDialog look={projectLook} busy={fileBusy} onUse={adoptProject} onClose={() => (projectLook = null)} />{/if}
 
-  <footer data-testid="status-line">Screening — not for construction</footer>
+  <footer data-testid="status-line">Screening — not for construction{#if isWeb && project?.web}<span class="source" data-testid="web-source"> · Reading from {project.web.hosts.join(" and ")}; nothing is sent to it.</span>{/if}</footer>
 </div>
 
 <style>

@@ -5,6 +5,7 @@
 import { Host as WorkerHost } from "./host";
 import type { FileDropEvent, Platform, ReachProgress, StageProgress } from "./types";
 import { PROJECT_FILE, allowed, forget, handleFolder, itemState, listing, readAll, remember, remembered, type DirHandleLike, type ProjectFolder } from "../project";
+import { pageAddress, queryWithoutProject, readBody, type WebFile, type WebPlan } from "../webProject";
 
 /** The design worker, and the requests waiting on it (host.ts). */
 const newHost = (onProgress: (p: StageProgress) => void, onReach: (p: ReachProgress) => void) => new WorkerHost(() => new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }), onProgress, onReach);
@@ -87,6 +88,14 @@ interface OpenProject {
   folder: ProjectFolder;
   info: ProjectInfo;
 }
+/** A project read over the web, read only: what its text file names, each file's address (in
+ * memory only: an address may carry a token), and which of the files are there. */
+interface OpenWeb {
+  plan: WebPlan;
+  present: Record<string, boolean>;
+}
+/** A DEM the worker reads over the web, by range: kept so a restart can open it again. */
+type WebDem = { url: string };
 const NO_FOLDER_ACCESS = "The browser did not let OWD into the folder. Use Open project, choose the folder again and allow editing.";
 /** A write into the folder; a refusal by the browser is said in plain words. */
 async function writeIn(folder: ProjectFolder, path: string, data: string | Uint8Array) {
@@ -109,7 +118,7 @@ export async function createWebPlatform(): Promise<Platform> {
   /** The DEM the session holds, kept so a restart can give it back: the file itself, never its
    * bytes. The worker reads only the blocks it needs from it (COG-1), so a large sectioned DEM is
    * never loaded whole. */
-  let dem: Blob | null = null;
+  let dem: Blob | WebDem | null = null;
   /** The feature files the session holds (BLD-1: buildings, points of interest, settlements), kept so a
    * restart can attach them again: the path or name the session recorded them under, and the file. */
   let features: Record<string, { name: string; file: Blob }> = {};
@@ -137,9 +146,11 @@ export async function createWebPlatform(): Promise<Platform> {
   /** The project folder that is open (PROJ-1), and the one chosen but not opened yet. */
   let project: OpenProject | null = null;
   let chosen: { folder: ProjectFolder; info: ProjectInfo | null } | null = null;
+  /** The project read over the web that is open, read only. */
+  let web: OpenWeb | null = null;
   /** The name the design is saved under: in a project, its path from the project folder, so the
    * design names its DEM from its own folder (`../terrain/x.tif`). */
-  const docName = (snap: { file_name: string }) => project?.info.design ?? snap.file_name;
+  const docName = (snap: { file_name: string }) => project?.info.design ?? web?.plan.design?.path ?? snap.file_name;
 
   /** A snapshot: note its title and unsaved flag, and remember the design for a reload. */
   function follow<T extends { dirty: boolean; title: string; file_name: string }>(snap: T): T {
@@ -272,7 +283,7 @@ export async function createWebPlatform(): Promise<Platform> {
   /** The folder remembered from last time; the browser asks the user for leave again. */
   async function reopenProject() {
     const last = await remembered();
-    if (!last) throw "No project folder is remembered in this browser. Use Open project.";
+    if (!last?.handle) throw "No project folder is remembered in this browser. Use Open project.";
     if (!confirmDiscard()) return null;
     if (!(await allowed(last.handle, true))) throw NO_FOLDER_ACCESS;
     return look(handleFolder(last.handle));
@@ -352,6 +363,7 @@ export async function createWebPlatform(): Promise<Platform> {
       carriedDirty = false;
       chosen = null;
       if (folder.handle) await remember({ handle: folder.handle as DirHandleLike, title: info.title ?? folder.name, folder: folder.name });
+      web = null;
       return snap;
     } catch (e) {
       project = before;
@@ -361,6 +373,14 @@ export async function createWebPlatform(): Promise<Platform> {
 
   /** The open project for the panel: each item the text file names, and how it stands. */
   async function projectStatus() {
+    const w = web;
+    if (w) {
+      const snap = await json<{ document: { inputs: Record<string, unknown> } }>("snapshot");
+      const inputs = snap.document.inputs;
+      const inDesign = (key: string) => (key === "design" ? true : key === "dem" ? !!inputs.dem && dem !== null : key === "water_pools" ? !!inputs.water_level : !!inputs[key]);
+      const items = w.plan.items.map(({ key, label, path }) => ({ key, label, path, state: itemState(key, path, !!w.present[key], inDesign(key)) }));
+      return { title: w.plan.title ?? w.plan.shown, folder: w.plan.shown, design: w.plan.design?.path ?? null, items, web: { shown: w.plan.shown, hosts: w.plan.hosts } };
+    }
     const p = project;
     if (!p) return null;
     const snap = await json<{ warnings: string[]; document: { inputs: Record<string, unknown> } }>("snapshot");
@@ -380,6 +400,21 @@ export async function createWebPlatform(): Promise<Platform> {
 
   /** Load one item of the open project into the design, through the same calls as Load…. */
   async function projectLoad(key: string, say: (line: string) => void) {
+    const w = web;
+    if (w) {
+      const f = w.plan.items.find((i) => i.key === key);
+      if (!f?.url) throw "The project does not name that file.";
+      if (key === "dem") {
+        say(`Opening the DEM from ${w.plan.host}…`);
+        const snap = await change("load_dem_url", f.path, f.url);
+        dem = { url: f.url };
+        return snap;
+      }
+      const bytes = await getFile(f as WebFile);
+      if (!bytes) throw `${f.path} is not at ${f.shown}.`;
+      if (key === "water_pools") return change("set_water_pools", new TextDecoder().decode(bytes));
+      return change("load_input", key, f.path!.split("/").pop(), bytes, undefined);
+    }
     const p = project;
     const path = p?.info.items.find((i) => i.key === key)?.path;
     if (!p || !path) throw "The project does not name that file.";
@@ -402,18 +437,98 @@ export async function createWebPlatform(): Promise<Platform> {
   }
 
   /** Bring back the design as it stood before a run, in a new worker. */
-  async function restart(before: { name: string; text: string; dem: Blob | null; dirty: boolean }) {
+  async function restart(before: { name: string; text: string; dem: Blob | WebDem | null; dirty: boolean }) {
     host = newHost(onProgress, onReach);
     await host.rpc("ping");
     dem = before.dem;
     for (const text of ruleSetTexts) await host.rpc("load_rule_set_text", text);
-    await host.rpc("open_text_file", before.name, before.text, before.dem ?? undefined);
+    if (before.dem && !(before.dem instanceof Blob)) await host.rpc("open_text_url", before.name, before.text, before.dem.url);
+    else await host.rpc("open_text_file", before.name, before.text, before.dem ?? undefined);
     for (const [key, f] of Object.entries(features)) await host.rpc("attach_features", key, f.name, await readAll(f.file)).catch(() => {});
     if (structuresFile) await host.rpc("attach_structures_layer", structuresFile.name, await readAll(structuresFile.file)).catch(() => {});
     carriedDirty = before.dirty;
   }
 
+  // --- a project read over the web: read only; nothing is ever sent to it ------------------
+  /** One file of a web project, whole, with progress: null when it is not there (404). Asked by the
+   * page with an ordinary GET; the browser takes gzip and brotli as the server gives them. A refusal
+   * is the engine's plain words, the address shown without its token. */
+  async function getFile(f: WebFile, say?: (done: number, total: number | null) => void): Promise<Uint8Array | null> {
+    let r: Response;
+    try {
+      r = await fetch(f.url, { credentials: "same-origin", cache: "no-cache" });
+    } catch {
+      throw await host.rpc<string>("remote_message", f.url, 0);
+    }
+    if (r.status === 404 || r.status === 410) return null;
+    if (!r.ok) throw await host.rpc<string>("remote_message", f.url, r.status);
+    return readBody(r, say);
+  }
+
+  /** Whether a file of a web project is there: one request for its first byte. Only a 404 (or 410)
+   * says it is not. Any other refusal (a host that is down, a server error, no CORS rule) is left to
+   * the reading of the file itself, which says why: the DEM is then opened and refused in plain
+   * words, never taken as missing. */
+  async function there(f: WebFile): Promise<boolean> {
+    try {
+      const r = await fetch(f.url, { credentials: "same-origin", cache: "no-cache", headers: { Range: "bytes=0-0" } });
+      await r.body?.cancel().catch(() => {});
+      return r.status !== 404 && r.status !== 410;
+    } catch {
+      return true;
+    }
+  }
+
+  /** The words of a reading of the design: megabytes, with the total when the server says it. */
+  const designProgress = (say: (line: string) => void) => {
+    let last = -1;
+    return (done: number, total: number | null) => {
+      const mb = Math.floor(done / 1048576);
+      if (mb === last) return;
+      last = mb;
+      say(total ? `Reading the design: ${mb} of ${Math.ceil(total / 1048576)} MB` : `Reading the design: ${mb} MB`);
+    };
+  };
+
+  /** Open the project at `address` (its folder, or its owd-project.json), read only: the text file,
+   * the design (with progress), then the DEM by range (never downloaded whole). `keep` remembers the
+   * address, token and all, in this browser for Reopen; without it an address with a token is not
+   * remembered at all. */
+  async function openAddress(address: string, keep: boolean, say: (line: string) => void, ask = true) {
+    if (ask && !confirmDiscard()) return null;
+    const first = await json<WebPlan>("remote_project", address);
+    say(`Reading ${PROJECT_FILE} from ${first.host}…`);
+    const pf = await getFile({ path: PROJECT_FILE, url: first.project_file, shown: `${first.shown}${PROJECT_FILE}` });
+    if (!pf) throw `There is no ${PROJECT_FILE} at ${first.shown}: give the address of the project folder or of its ${PROJECT_FILE}.`;
+    const plan = await json<WebPlan>("remote_project", address, new TextDecoder().decode(pf));
+    if (!plan.design) throw `The ${PROJECT_FILE} at ${plan.shown} names no design: it needs "design": "design/<name>.owd".`;
+    const present: Record<string, boolean> = {};
+    await Promise.all(plan.items.filter((i) => i.url && i.key !== "design").map(async (i) => (present[i.key] = await there(i as WebFile))));
+    const designBytes = await getFile(plan.design, designProgress(say));
+    if (!designBytes) throw `The project names the design ${plan.design.path}, but it is not at ${plan.design.shown}.`;
+    present.design = true;
+    const demThere = plan.dem && present.dem !== false ? plan.dem : null;
+    say(demThere ? `Opening the DEM from ${plan.host}: only the parts the map and the stages need are read…` : "Opening the design…");
+    const snap = await change<{ dirty: boolean; title: string; file_name: string }>("open_project_url", plan.design.path, new TextDecoder().decode(designBytes), demThere?.path ?? undefined, demThere?.url ?? undefined);
+    web = { plan, present };
+    project = null;
+    chosen = null;
+    dem = demThere ? { url: demThere.url } : null;
+    handle = null;
+    carriedDirty = false;
+    // Reopen: an address with a token only when the user asked; a public one always.
+    if (keep || !plan.token) await remember({ title: plan.title ?? plan.shown, folder: plan.shown, address: keep ? address : plan.shown });
+    return snap;
+  }
+
+  /** The words Run says with a web project open: a run changes the design, and the project is read only. */
+  const readOnlyRun = (w: OpenWeb) => `This project is read from ${w.plan.hosts.join(" and ")} and is read only: OWD does not run it here. To run it, copy the project folder to this computer and open it with Open project.`;
+
+  /** The words Save says with a web project open, and asks with. */
+  const readOnlySave = (w: OpenWeb) => `This project is read from ${w.plan.hosts.join(" and ")}: it is read only, and OWD never sends anything to it. Save a copy of the design to this computer?`;
+
   async function runStage(stage: string, method: string | null) {
+    if (web) throw readOnlyRun(web);
     const mine = { stage, cancelled: false, started: false };
     running = mine;
     try {
@@ -517,6 +632,7 @@ export async function createWebPlatform(): Promise<Platform> {
     features = {};
     handle = null;
     project = null;
+    web = null;
     carriedDirty = false;
     return change("open_text_file", EXAMPLE, text, dem);
   }
@@ -538,6 +654,7 @@ export async function createWebPlatform(): Promise<Platform> {
       features = {};
       handle = null;
       project = null;
+      web = null;
       carriedDirty = false;
       return change("new_design");
     },
@@ -550,10 +667,13 @@ export async function createWebPlatform(): Promise<Platform> {
       features = {};
       handle = null;
       project = null;
+      web = null;
       carriedDirty = false;
       return change("open_text", file.name, text, undefined);
     },
     save: async () => {
+      // A web project is read only: Save offers a copy on this computer, and says why.
+      if (web) return window.confirm(readOnlySave(web)) ? saveAsChosen(fileName(await json("snapshot"))) : null;
       if (project?.info.design) return saveInProject(project);
       const name = fileName(await json("snapshot"));
       if (handle) return saveNamed(handle.name, handle);
@@ -565,7 +685,8 @@ export async function createWebPlatform(): Promise<Platform> {
     set_custom_vessel: (a) => change("set_custom_vessel", JSON.stringify(a.fields)),
     check_custom_vessel: (a) => json("check_custom_vessel", JSON.stringify(a.fields)),
     stretches_geojson: () => json("stretches_geojson"),
-    run_stale: () => change("run_stale"),
+    run_stale: () => (web ? Promise.reject(readOnlyRun(web)) : change("run_stale")),
+    activate_option: (a) => change("activate_option", a.option),
     map_geometry: () => json("map_geometry"),
     option_table: () => json("option_table"),
     hillshade: () => json("hillshade"),
@@ -669,6 +790,7 @@ export async function createWebPlatform(): Promise<Platform> {
       if (!confirmDiscard()) return null;
       carriedDirty = false;
       project = null;
+      web = null;
       return network("reach_route", a.river ?? "", JSON.stringify({ start: a.start, end: a.end, via: a.via ?? [] }), reachAt);
     },
     reach_search: (a) => json("reach_search", a.text ?? "", a.country ?? "", a.once === true, reachAt),
@@ -676,6 +798,7 @@ export async function createWebPlatform(): Promise<Platform> {
       if (!confirmDiscard()) return null;
       carriedDirty = false;
       project = null;
+      web = null;
       return network("reach_river", a.osmId, JSON.stringify(a.also ?? []), (a.search as string) ?? "", reachAt);
     },
     reach_cut: async (a) => {
@@ -710,9 +833,37 @@ export async function createWebPlatform(): Promise<Platform> {
     project_pick: pickProject,
     project_remembered: async () => {
       const last = await remembered();
-      return last ? { title: last.title, folder: last.folder } : null;
+      return last ? { title: last.title, folder: last.folder, web: !!last.address } : null;
     },
     project_reopen: reopenProject,
+    // A project read over the web.
+    project_open_address: (a) => openAddress(String(a.address ?? ""), a.remember === true, typeof a.onProgress === "function" ? (a.onProgress as (line: string) => void) : () => {}),
+    project_reopen_web: async (a) => {
+      const last = await remembered();
+      if (!last?.address) throw "No project address is remembered in this browser.";
+      return openAddress(last.address, last.address !== last.folder, typeof a.onProgress === "function" ? (a.onProgress as (line: string) => void) : () => {});
+    },
+    /** The project named in the page's own address (`#project=`, or an old link's `?project=`), read
+     * once. The history entry is replaced at once, before anything is asked, with no project in it, then
+     * with `#project=` and the address without its token: neither the address bar nor the history keeps
+     * the token, and an old link moves to the fragment, which no request holds. */
+    page_project: async () => {
+      const search = window.location.search;
+      const given = pageAddress(search, window.location.hash);
+      if (!given) return null;
+      const tidy = (shown: string) => {
+        try {
+          const h = shown ? `#project=${encodeURIComponent(shown)}` : "";
+          window.history.replaceState(window.history.state, "", `${window.location.pathname}${queryWithoutProject(search)}${h}`);
+        } catch {
+          /* no history to tidy */
+        }
+      };
+      tidy("");
+      tidy((await json<WebPlan>("remote_project", given)).shown);
+      return given;
+    },
+    web_status: () => json("web_status"),
     project_forget: async () => {
       await forget();
     },

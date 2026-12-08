@@ -54,3 +54,4 @@ web --test-timeout=400000 e2e/web-structures.test.mjs
 web --test-timeout=600000 e2e/web-3d-navigation.test.mjs
 web --test-timeout=300000 e2e/web-sea-charts.test.mjs
 web --test-timeout=600000 e2e/web-legend.test.mjs
+web --test-timeout=600000 e2e/web-remote.test.mjs

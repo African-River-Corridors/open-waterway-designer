@@ -20,7 +20,7 @@
 
 <section aria-label="Project" data-testid="project-panel">
   <h3>Project</h3>
-  <p class="title"><span data-testid="project-title">{project.title}</span> <span class="folder" data-testid="project-folder" title="The project folder's name. Save writes the design back into it; exports go into its exports/ folder.">in {project.folder}/</span></p>
+  <p class="title"><span data-testid="project-title">{project.title}</span> {#if project.web}<span class="folder" data-testid="project-folder" title="Read over the web, read only: Save makes a copy on this computer, and exports go to this computer.">read from {project.web.shown}</span>{:else}<span class="folder" data-testid="project-folder" title="The project folder's name. Save writes the design back into it; exports go into its exports/ folder.">in {project.folder}/</span>{/if}</p>
   <table>
     <tbody>
       {#each project.items as item (item.key)}
@@ -39,7 +39,7 @@
       {/each}
     </tbody>
   </table>
-  <p class="hint">Listed in owd-project.json. Nothing leaves this machine.</p>
+  <p class="hint" data-testid="project-hint">{project.web ? "Listed in owd-project.json. Read only: nothing is sent to it." : "Listed in owd-project.json. Nothing leaves this machine."}</p>
 </section>
 
 <style>

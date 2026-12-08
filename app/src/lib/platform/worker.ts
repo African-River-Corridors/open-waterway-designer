@@ -46,6 +46,38 @@ function withFile(args: unknown[]): unknown[] {
   return last instanceof Blob ? [...rest, ...fileReader(last)] : [...rest, undefined, undefined];
 }
 
+/** A file of a project read over the web: one synchronous request, which a Worker may make
+ * (never the page's own thread). `first` is -1 for the whole file, else the bytes `first..=last` are
+ * asked for with a Range header. The answer is given as it came, any status: the engine's reader
+ * (`owd_format::sectioned::http`) checks it and says plainly what is wrong. It throws when no answer
+ * came: the network, or a server that did not allow this page to read it (CORS); the browser does not
+ * say which. Cookies go only to the page's own site, as a request's default. */
+function httpSend(url: string, first: number, last: number): { status: number; headers: string; body: Uint8Array } {
+  const x = new XMLHttpRequest();
+  x.open("GET", url, false);
+  x.responseType = "arraybuffer";
+  if (first >= 0) x.setRequestHeader("Range", `bytes=${first}-${last}`);
+  try {
+    x.send();
+  } catch {
+    // The browser's own reason names the address, token and all: it is not passed on.
+    throw new Error("no answer");
+  }
+  return { status: x.status, headers: x.getAllResponseHeaders(), body: new Uint8Array((x.response as ArrayBuffer | null) ?? new ArrayBuffer(0)) };
+}
+
+/** The methods that read a DEM over the web take the request as their last argument. */
+const URL_METHODS = new Set(["load_dem_url", "open_text_url", "open_project_url"]);
+
+/** The wait before a request is tried again. A Worker cannot sleep without shared memory, which a page
+ * that is not cross-origin isolated does not have: it waits by watching the clock. */
+(self as unknown as { owdPause: (ms: number) => void }).owdPause = (ms) => {
+  const end = Date.now() + Math.min(ms, 20000);
+  while (Date.now() < end) {
+    /* wait */
+  }
+};
+
 /** The methods that reach the network take the fetch as their last argument. */
 const NETWORK = new Set(["reach_route", "reach_step", "reach_search", "reach_river", "qa_overlay", "reach_restore"]);
 
@@ -60,7 +92,7 @@ self.onmessage = async (e: MessageEvent<{ id: number; method: string; args: unkn
     const s = session as unknown as Methods;
     if (method === "ping") return self.postMessage({ id, ok: true, result: true });
     if (typeof s[method] !== "function") throw new Error(`no such session method: ${method}`);
-    const given = method === "run_stage" ? [args[0], args[1], (p: unknown) => self.postMessage({ progress: p })] : NETWORK.has(method) ? [...args, syncFetch] : FILE_METHODS.has(method) ? withFile(args) : args;
+    const given = method === "run_stage" ? [args[0], args[1], (p: unknown) => self.postMessage({ progress: p })] : NETWORK.has(method) ? [...args, syncFetch] : URL_METHODS.has(method) ? [...args, httpSend] : FILE_METHODS.has(method) ? withFile(args) : args;
     self.postMessage({ id, ok: true, result: s[method].apply(session, given) });
   } catch (err) {
     // A trap or a stack overflow leaves the wasm session unusable: say so, and the page ends this worker.

@@ -337,7 +337,7 @@ describe("OWD web: the project folder", () => {
     await folder(b, standardFiles({ "owd-project.json": JSON.stringify({ ...STANDARD, dem: "../elsewhere/dem.tif" }) }));
     await openProject(b);
     await until(b, "the refusal", async () => exists(b, "error"));
-    assert.match(await text(b, "error"), /`dem` is `\.\.\/elsewhere\/dem\.tif`: a path may not leave the project folder/);
+    assert.match(await text(b, "error"), /`dem` holds `\.\.`: a path may not leave the project folder/);
     assert.equal(await exists(b, "project-panel"), false);
     assert.match(await text(b, "file-label"), /Untitled/);
   });

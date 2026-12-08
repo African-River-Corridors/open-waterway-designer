@@ -201,9 +201,14 @@ const STORE = "last";
 const KEY = "folder";
 
 export interface Remembered {
-  handle: DirHandleLike;
+  /** A folder on this machine. */
+  handle?: DirHandleLike;
   title: string;
+  /** The folder's name, or a web project's address without its token. */
   folder: string;
+  /** A project read over the web: its address, with its token only when the user asked
+   * OWD to remember it on this computer. */
+  address?: string;
 }
 
 function store<T>(mode: "readonly" | "readwrite", work: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | null> {

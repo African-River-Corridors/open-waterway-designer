@@ -48,6 +48,18 @@ fn formats(word: &str) -> core::result::Result<Vec<Format>, Failure> {
 pub fn report(flags: ReportFlags) -> Result {
     let kinds = kinds(&flags.kind)?;
     let formats = formats(&flags.format)?;
+    if let Some(no) = flags.out.as_deref().and_then(crate::remote::refuse_output) {
+        return Err(input_error(no));
+    }
+    // A design read over the web: the reports cannot go beside it.
+    if flags.out.is_none()
+        && let Some(no) = crate::remote::read_only(
+            &flags.doc,
+            "Give --out DIR to write the reports on this computer",
+        )
+    {
+        return Err(input_error(no));
+    }
     let (session, dem) = open_with_dem(&flags.doc)?;
     let mut control = Control::draft(&flags.date.unwrap_or_else(today));
     if let Some(r) = flags.revision {
@@ -78,12 +90,10 @@ pub fn report(flags: ReportFlags) -> Result {
             kind,
             option: flags.option.clone(),
             control: control.clone(),
-            requested_by: Some(
-                std::iter::once("owd".to_string())
-                    .chain(std::env::args().skip(1))
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            ),
+            // The command as typed, every address in it without its token.
+            requested_by: Some(owd_format::remote::redact_args(
+                std::iter::once("owd".to_string()).chain(std::env::args().skip(1)),
+            )),
         };
         let report = owd_report::build_with(&text, dem.as_ref(), &req, &extras)
             .map_err(|e| input_error(e.to_string()))?;
@@ -94,7 +104,7 @@ pub fn report(flags: ReportFlags) -> Result {
                 .render(format)
                 .map_err(|e| input_error(e.to_string()))?;
             for w in &r.warnings {
-                eprintln!("owd: warning: {}: {w}", report.number);
+                say!("owd: warning: {}: {w}", report.number);
             }
             warnings.extend(r.warnings);
             let name = format!("{}.{}", report.stem(), extension(format));

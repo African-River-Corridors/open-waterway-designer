@@ -35,6 +35,10 @@ fn read_project(folder: &Path) -> core::result::Result<Project, String> {
 /// through this, so a project folder works in its place. The DEM is then found as for any design:
 /// by the path the design records, from the design file's own folder.
 pub fn design_arg(given: &str) -> core::result::Result<String, String> {
+    // A project over the web: its design, read only, and its DEM read by range.
+    if owd_format::remote::is_address(given) {
+        return crate::remote::design_arg(given);
+    }
     let folder = Path::new(given);
     if given == "-" || !folder.is_dir() {
         return Ok(given.to_string());
@@ -82,6 +86,9 @@ fn found(folder: &Path) -> project::Found {
 /// overwritten. Files already in the standard places are named in the new text file when there is
 /// no choice to make (one design, one DEM).
 pub fn init(folder: &str, title: Option<&str>, json_mode: bool) -> Result {
+    if let Some(no) = crate::remote::refuse_output(folder) {
+        return Err(input_error(no));
+    }
     let dir = Path::new(folder);
     let file = dir.join(PROJECT_FILE);
     if file.exists() {
@@ -207,23 +214,91 @@ fn point_design_at_dem(dir: &Path, design: &str, dem: &str) -> Option<String> {
 /// hash is compared with the full hash the design recorded, when it recorded one: a large
 /// sectioned DEM is recorded by its quick check, which misses a change made in place to a block it
 /// does not sample (see `owd_format::sectioned::identity`).
-pub fn status(folder: &str, json_mode: bool, full: bool) -> Result {
-    let dir = Path::new(folder);
-    if !dir.is_dir() {
-        return Err(input_error(format!("`{folder}` is not a folder")));
+/// Where a project's files are: a folder here, or an address on the web (read only).
+enum Place<'a> {
+    Folder(&'a Path),
+    Web(owd_format::remote::Address),
+}
+
+impl Place<'_> {
+    /// Whether the project has the file at `rel`. Over the web, one request for its first byte:
+    /// a 404 is a file that is not there, and any other refusal (a host that is down, a server
+    /// error) is given back in the reader's own words.
+    fn has(&self, rel: &str) -> core::result::Result<bool, String> {
+        use owd_format::sectioned::http::{HttpOptions, get_with_retries, say};
+        match self {
+            Place::Folder(dir) => Ok(dir.join(rel).is_file()),
+            Place::Web(a) => {
+                let url = a.file(rel)?;
+                let t = crate::remote::transport();
+                match get_with_retries(&*t, &HttpOptions::default(), &url, Some((0, 0)), 1, None) {
+                    Ok(r) if r.status == 206 || r.status == 200 => Ok(true),
+                    Ok(r) => Err(say::refused(&url, r.status)),
+                    Err(e) if e == say::not_found(&url) => Ok(false),
+                    Err(e) => Err(e),
+                }
+            }
+        }
     }
-    let project = read_project(dir).map_err(input_error)?;
+    fn text(&self, rel: &str) -> Option<String> {
+        match self {
+            Place::Folder(dir) => std::fs::read_to_string(dir.join(rel)).ok(),
+            Place::Web(a) => crate::remote::read_file(a, rel)
+                .ok()
+                .flatten()
+                .and_then(|b| String::from_utf8(b).ok()),
+        }
+    }
+    fn dem(&self, rel: &str) -> Option<owd_format::sectioned::DemFile> {
+        match self {
+            Place::Folder(dir) => commands::dem_file(&dir.join(rel)).ok(),
+            Place::Web(a) => a
+                .file(rel)
+                .and_then(|u| crate::remote::http_source(&u))
+                .ok()
+                .map(|s| owd_format::sectioned::DemFile::new(std::sync::Arc::new(s))),
+        }
+    }
+}
+
+pub fn status(folder: &str, json_mode: bool, full: bool) -> Result {
+    let (place, project) = if owd_format::remote::is_address(folder) {
+        let (a, p) = crate::remote::read_project(folder).map_err(input_error)?;
+        (Place::Web(a), p)
+    } else {
+        let dir = Path::new(folder);
+        if !dir.is_dir() {
+            return Err(input_error(format!("`{folder}` is not a folder")));
+        }
+        (Place::Folder(dir), read_project(dir).map_err(input_error)?)
+    };
+    // The folder as it may be shown: an address never with its token.
+    let folder = match &place {
+        Place::Web(a) => a.shown(),
+        Place::Folder(_) => folder.to_string(),
+    };
+    let folder = folder.as_str();
     let mut human = vec![format!(
         "project: {}",
         project.title().unwrap_or("(no title)")
     )];
     let mut problems: Vec<String> = Vec::new();
     let mut items: Vec<Value> = Vec::new();
+    let mut dem_unreadable = false;
     for item in project.items() {
-        let state = match &item.path {
+        let state = match item.path.as_deref().map(|p| place.has(p)) {
             None => "not named",
-            Some(p) if dir.join(p).is_file() => "there",
-            Some(_) => "missing",
+            Some(Ok(true)) => "there",
+            Some(Ok(false)) => "missing",
+            Some(Err(why)) => {
+                problems.push(format!(
+                    "{} `{}` could not be read over the web: {why}",
+                    item.label,
+                    item.path.as_deref().unwrap_or("?")
+                ));
+                dem_unreadable |= item.key == "dem";
+                "unreadable"
+            }
         };
         human.push(match &item.path {
             Some(p) => format!("{}: {p}: {state}", item.label),
@@ -242,14 +317,12 @@ pub fn status(folder: &str, json_mode: bool, full: bool) -> Result {
     // The DEM against the design: the hash the design recorded, and the path it records.
     let mut dem_check = Value::Null;
     if let Some(design) = project.design()
-        && let Ok(text) = std::fs::read_to_string(dir.join(design))
+        && let Some(text) = place.text(design)
     {
         match Session::open(&text) {
             Err(e) => problems.push(format!("the design `{design}` does not open: {e}")),
             Ok(session) => {
-                let dem_bytes = project
-                    .dem()
-                    .and_then(|d| commands::dem_file(&dir.join(d)).ok());
+                let dem_bytes = project.dem().and_then(|d| place.dem(d));
                 let recorded = session.dem_path().map(str::to_string);
                 // The terrain rule's one reader compares the file with the recorded hash.
                 let check = stage_terrain(&session, dem_bytes.as_ref()).map(|_| ());
@@ -276,6 +349,7 @@ pub fn status(folder: &str, json_mode: bool, full: bool) -> Result {
                         ));
                         ("changed", format!("DEM hash: DIFFERS from the hash the design recorded for `{}`", recorded.as_deref().unwrap_or("?")))
                     }
+                    (Some(_), Err(NoTerrain::Missing(_))) if dem_unreadable => ("unreadable", "DEM hash: not checked, the DEM could not be read over the web".to_string()),
                     (Some(_), Err(NoTerrain::Missing(_))) => ("missing", "DEM hash: not checked, the DEM is missing".to_string()),
                 };
                 human.push(line);
@@ -286,9 +360,18 @@ pub fn status(folder: &str, json_mode: bool, full: bool) -> Result {
                     let same = project::from_design(design, r).as_deref() == Some(d);
                     path_ok = json!(same);
                     if !same {
+                        let fix = match &place {
+                            Place::Folder(dir) => format!(
+                                "Open the project in the app and Save, or run `owd import {folder} --dem {}`",
+                                slashes(&dir.join(d))
+                            ),
+                            Place::Web(_) => {
+                                "The project is read only over the web: fix it where it is kept"
+                                    .to_string()
+                            }
+                        };
                         let line = format!(
-                            "the design records its DEM as `{r}`, not the project's `{d}` (`{want}` from the design): the commands look where the design says. Open the project in the app and Save, or run `owd import {folder} --dem {}`",
-                            slashes(&dir.join(d))
+                            "the design records its DEM as `{r}`, not the project's `{d}` (`{want}` from the design): the commands look where the design says. {fix}"
                         );
                         problems.push(line);
                     }

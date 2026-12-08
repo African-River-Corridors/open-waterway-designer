@@ -60,14 +60,44 @@ pub fn quick_check(src: &dyn ByteSource) -> Result<(u64, String), String> {
         h.update(off.to_le_bytes());
         h.update(src.read_vec(off, len as usize)?);
     }
-    for img in &layout.images {
-        for i in sampled_blocks(img.offsets.len()) {
-            let (off, len) = (img.offsets[i], img.counts[i]);
+    // The sampled blocks, in the order they are hashed. Over the web they are fetched ahead a
+    // group at a time within the source's budget (each group hashed before the next is fetched),
+    // so each read below costs no request of its own.
+    let blocks: Vec<(usize, u64, u64)> = layout
+        .images
+        .iter()
+        .flat_map(|img| {
+            sampled_blocks(img.offsets.len())
+                .into_iter()
+                .map(|i| (i, img.offsets[i], img.counts[i]))
+        })
+        .collect();
+    let budget = src.prefetch_budget();
+    let mut at = 0;
+    while at < blocks.len() {
+        let mut end = at;
+        let mut bytes = 0u64;
+        while end < blocks.len() && (end == at || bytes + blocks[end].2 <= budget) {
+            bytes += blocks[end].2;
+            end += 1;
+        }
+        if budget > 0 {
+            let ranges: Vec<(u64, u64)> = blocks[at..end]
+                .iter()
+                .filter(|b| b.2 > 0)
+                .map(|b| (b.1, b.2))
+                .collect();
+            src.prefetch(&ranges)?;
+        } else {
+            end = blocks.len();
+        }
+        for &(i, off, len) in &blocks[at..end] {
             h.update((i as u64).to_le_bytes());
             if len > 0 {
                 h.update(src.read_vec(off, len as usize)?);
             }
         }
+        at = end;
     }
     Ok((src.len(), hex(h.finalize())))
 }

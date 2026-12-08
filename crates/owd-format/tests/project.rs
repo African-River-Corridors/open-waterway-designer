@@ -119,7 +119,8 @@ fn an_absolute_path_is_refused_with_the_key_and_what_to_write() {
     ] {
         let m = refused(&json!({"owd_project": 1, "dem": path}).to_string());
         assert!(m.contains("`dem`"), "{m}");
-        assert!(m.contains(path), "{m}");
+        // The key, never the value: a value may be a pre-signed address.
+        assert!(!m.contains(path), "{m}");
         assert!(m.contains("absolute path"), "{m}");
         assert!(m.contains("from the project folder"), "{m}");
     }
@@ -289,4 +290,56 @@ fn an_export_goes_into_exports_and_nowhere_else() {
     for bad in ["", "..", "../a.csv", "a/b.csv", "a\\b.csv"] {
         assert!(export_path(bad).is_err(), "{bad}");
     }
+}
+
+/// A refusal names the key and the type of a value the file holds, never the value: a value may be
+/// a pre-signed address, and its signature never reaches a message.
+#[test]
+fn no_refusal_shows_a_value_of_the_file() {
+    let secret = "https://cdn.example.net/a?X-Amz-Signature=AB VALSECRET";
+    let values = [
+        serde_json::json!(secret),
+        serde_json::json!("VALSECRET"),
+        serde_json::json!([secret]),
+        serde_json::json!({"url": secret}),
+        serde_json::json!(true),
+        serde_json::json!(0.5),
+    ];
+    for v in &values {
+        let text = serde_json::json!({"owd_project": v}).to_string();
+        let m = Project::parse(&text).unwrap_err().to_string();
+        assert!(m.contains("`owd_project`"), "{v}: {m}");
+        assert!(!m.contains("VALSECRET") && !m.contains("X-Amz"), "{v}: {m}");
+    }
+    // A path the file holds, refused for its form: named by its key alone.
+    for (key, path) in [
+        ("dem", "terrain/VALSECRET.png"),
+        ("dem", "terrain\\VALSECRET.tif"),
+        ("dem", "../VALSECRET.tif"),
+        ("dem", "/data/VALSECRET.tif"),
+        ("dem", "terrain//VALSECRET.tif"),
+        ("design", "design/VALSECRET.json"),
+        ("design", "design/./VALSECRET.owd"),
+    ] {
+        let text = serde_json::json!({"owd_project": 1, key: path}).to_string();
+        let m = Project::parse(&text).unwrap_err().to_string();
+        assert!(m.contains(&format!("`{key}`")), "{path}: {m}");
+        assert!(!m.contains("VALSECRET"), "{path}: {m}");
+        let mut p = Project::new("T");
+        let m = match key {
+            "dem" => p.set_dem(Some(path)),
+            _ => p.set_design(Some(path)),
+        }
+        .unwrap_err()
+        .to_string();
+        assert!(!m.contains("VALSECRET"), "{path}: {m}");
+    }
+    let text =
+        serde_json::json!({"owd_project": 1, "inputs": {"left_bank": "../VALSECRET.geojson"}})
+            .to_string();
+    let m = Project::parse(&text).unwrap_err().to_string();
+    assert!(
+        m.contains("`inputs.left_bank`") && !m.contains("VALSECRET"),
+        "{m}"
+    );
 }

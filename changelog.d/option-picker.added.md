@@ -1,0 +1,1 @@
+- **The option picker lists every option.** In the steps panel, the option picker now lists every option of the design and makes the one you pick active: the steps, the line and the results then show that option. Nothing runs, and no stage goes stale. A design with one option keeps the picker greyed.
