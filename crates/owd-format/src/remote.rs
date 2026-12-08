@@ -88,6 +88,30 @@ pub fn shown(url: &str) -> String {
     }
 }
 
+/// `text` with every web address in it as [`shown`] gives it: a command line, a message, a log
+/// line. An address runs from `http://` or `https://` to the next space or quote.
+pub fn redact(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    loop {
+        let lower = rest.to_ascii_lowercase();
+        let at = [lower.find("https://"), lower.find("http://")]
+            .into_iter()
+            .flatten()
+            .min();
+        let Some(at) = at else {
+            out.push_str(rest);
+            return out;
+        };
+        out.push_str(&rest[..at]);
+        let end = rest[at..]
+            .find(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '`' | '<' | '>'))
+            .map_or(rest.len(), |n| at + n);
+        out.push_str(&shown(&rest[at..end]));
+        rest = &rest[end..];
+    }
+}
+
 /// Whether `host` is this machine: plain `http:` is allowed to it, for tests.
 fn is_local(host: &str) -> bool {
     matches!(host, "localhost" | "127.0.0.1" | "[::1]") || host.ends_with(".localhost")
@@ -380,6 +404,19 @@ mod tests {
             origin_of("https://H.example:8443/a?x"),
             "https://h.example:8443"
         );
+    }
+
+    #[test]
+    fn redact_shows_every_address_in_a_text_without_its_token() {
+        assert_eq!(
+            redact(
+                "owd report https://h.example/p/?sv=1&sig=S1 --dem=HTTP://127.0.0.1:9/a.tif?tok=T2 \
+                 'https://u:pw@cdn.example.net/x?y' done"
+            ),
+            "owd report https://h.example/p/ --dem=HTTP://127.0.0.1:9/a.tif \
+             'https://cdn.example.net/x' done"
+        );
+        assert_eq!(redact("no address here"), "no address here");
     }
 
     #[test]

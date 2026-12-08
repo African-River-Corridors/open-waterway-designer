@@ -403,6 +403,11 @@ fn a_design_address_that_cannot_be_read_never_shows_its_token() {
         assert!(!err(&o).contains("WRONG-T0KEN"), "{}", err(&o));
         assert!(!out(&o).contains("WRONG-T0KEN"), "{}", out(&o));
     }
+    // Any other refusal of the arguments that names an address: shown without its token.
+    let o = owd(&[&format!("{}/files/?tok=WRONG-T0KEN", server.origin)]);
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    assert!(err(&o).contains("unrecognized subcommand"), "{}", err(&o));
+    assert!(!err(&o).contains("WRONG-T0KEN"), "{}", err(&o));
 }
 
 /// The text of the Word file: its `word/document.xml`.
