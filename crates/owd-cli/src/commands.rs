@@ -181,6 +181,8 @@ pub(crate) fn write(path: &str, text: &str) -> Result {
         std::io::stdout()
             .write_all(text.as_bytes())
             .map_err(|e| input_error(format!("cannot write stdout: {e}")))
+    } else if let Some(no) = crate::remote::refuse_write(path) {
+        Err(input_error(no))
     } else {
         std::fs::write(path, text).map_err(|e| input_error(format!("cannot write {path}: {e}")))
     }
@@ -304,7 +306,8 @@ fn attach_multiplier(doc: &str, session: &mut Session) {
             eprintln!("owd: warning: {w}");
         }
     };
-    match std::fs::read(doc_dir(doc).join(&p)) {
+    let at = doc_dir(doc).join(&p);
+    match crate::remote::file_for(&at).unwrap_or_else(|| std::fs::read(&at)) {
         Ok(bytes) => {
             if let Err(e) = session.attach_multiplier(&bytes) {
                 warn(e.to_string());
@@ -381,6 +384,10 @@ fn with_dem(
 
 /// A DEM file, read by range: a large tiled file is never read whole (COG-1).
 pub(crate) fn dem_file(path: &std::path::Path) -> std::io::Result<DemFile> {
+    // A DEM of a project read over the web: read by range, never downloaded whole.
+    if let Some(web) = crate::remote::dem_for(path) {
+        return web;
+    }
     owd_format::sectioned::source::FileSource::open(path)
         .map(|f| DemFile::new(std::sync::Arc::new(f)))
         .map_err(std::io::Error::other)
@@ -2518,6 +2525,12 @@ impl otd::Files for FolderFiles {
 /// option, one after another, in file order (spec 0033 section 6). A failing option stops the run:
 /// what ran before it is saved, and the error names it.
 pub fn run(doc: &str, option: Option<&str>, output: &Option<String>, json_mode: bool) -> Result {
+    // A project read over the web is read only: refuse before the run, not after it.
+    if output.is_none()
+        && let Some(no) = crate::remote::refuse_write(doc)
+    {
+        return Err(input_error(no));
+    }
     let (mut session, bytes) = open_with_dem(doc)?;
     // The DEM is used only when it is the file whose hash was recorded.
     let dem = match owd_format::design::stage_terrain(&session, bytes.as_ref()) {

@@ -952,6 +952,9 @@ export interface ProjectStatus {
   folder: string;
   design: string | null;
   items: ProjectItem[];
+  /** A project read over the web, read only: its address without its token, and every host
+   * it reads from. Absent for a folder. */
+  web?: { shown: string; hosts: string[] };
 }
 /** What a folder with no `owd-project.json` holds in the standard places. */
 export interface ProjectFound {
@@ -972,7 +975,7 @@ export const projectSupported = () => invoke<boolean>("project_supported");
 /** Ask for a project folder. null when the user cancels. */
 export const projectPick = () => invoke<ProjectLook | null>("project_pick");
 /** The project folder remembered on this machine from last time, if any. */
-export const projectRemembered = () => invoke<{ title: string; folder: string } | null>("project_remembered");
+export const projectRemembered = () => invoke<{ title: string; folder: string; web?: boolean } | null>("project_remembered");
 /** Go back to the remembered folder; the browser asks for leave again. */
 export const projectReopen = () => invoke<ProjectLook | null>("project_reopen");
 export const projectForget = () => invoke<void>("project_forget");
@@ -984,6 +987,17 @@ export const projectOpen = (onProgress: (line: string) => void) => invoke<Snapsh
 export const projectStatus = () => invoke<ProjectStatus | null>("project_status");
 /** Load one listed item of the project into the design. */
 export const projectLoad = (key: string, onProgress: (line: string) => void) => invoke<Snapshot>("project_load", { key, onProgress });
+/** Open a project read over the web, read only: `address` is its folder's or its
+ * owd-project.json's. `remember` keeps the address, token and all, in this browser for Reopen. */
+export const projectOpenAddress = (address: string, remember: boolean, onProgress: (line: string) => void) =>
+  invoke<(Snapshot & { project_note?: string | null }) | null>("project_open_address", { address, remember, onProgress });
+/** Open the web project remembered in this browser. */
+export const projectReopenWeb = (onProgress: (line: string) => void) => invoke<(Snapshot & { project_note?: string | null }) | null>("project_reopen_web", { onProgress });
+/** The project address in the page's own address (`?project=`), read once; the history entry is
+ * replaced by one without the token. null: none. */
+export const pageProject = () => invoke<string | null>("page_project");
+/** The web DEM's numbers: requests, bytes, and the first refusal that stopped it, if any. */
+export const webStatus = () => invoke<{ requests: number; bytes: number; retries: number; length: number; etag: string | null; problem: string | null } | null>("web_status");
 
 /** Web only: open the bundled example (a short synthetic river with its DEM). null when the user cancels. */
 export const openExample = () => invoke<Snapshot | null>("open_example");

@@ -1965,6 +1965,8 @@ pub fn main() -> ExitCode {
             } => crate::dem::prepare(&input, &output, keep_type, force, json),
         },
     };
+    // A project read over the web left its design in a folder of this run's: gone now.
+    crate::remote::clean_up();
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
