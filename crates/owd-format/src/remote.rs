@@ -120,6 +120,15 @@ fn is_local(host: &str) -> bool {
 /// Check an address OWD may read: `https:`, or `http:` to this machine; a host; no user name or
 /// password in it.
 pub fn check_address(url: &str) -> Result<(), String> {
+    // A space (often a link copied across two lines) is no part of an address: say so, rather than
+    // try it and call the host out of reach.
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(format!(
+            "`{}` is not a whole web address: it holds a space or a line break. Copy the link again \
+             in one piece, or write each space as %20",
+            shown(url).split_whitespace().collect::<Vec<_>>().join("%20")
+        ));
+    }
     let (scheme, authority, _, _) = split(url)?;
     let host = host_of(url);
     if authority.contains('@') {
