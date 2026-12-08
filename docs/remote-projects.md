@@ -210,7 +210,7 @@ What this shows:
 - **The DEM is never read whole.** Open, the views and the volumes together read about 110 MB of the 710 MB file.
 - **The wait on each request sets the time.** With no wait, open takes 0.1 s; at 50 ms a request, 12 s; at 200 ms, 23 s.
 - **After open, the whole river and the 3D view at zoom 12 need no request:** open has already read the overviews they show.
-- **Merging matters at open.** OWD asks for neighbouring blocks in one request. Without that, open took 151 requests, not 72, for the same 75.4 MB. The volumes took 63, not 55.
+- **Merging matters at open.** OWD asks for neighbouring blocks in one request. Without that, open took 151 requests, not 72, and read 75.5 MB, not 75.4 MB. The volumes took 63, not 55.
 - **The memory for decoded blocks matters little here.** Running the volumes twice took 58 requests (33.2 MB) with 16 MB of memory for decoded blocks, and the same with 512 MB. With no wait, it took 2.6 s and 1.6 s.
 
 ## Things to know
