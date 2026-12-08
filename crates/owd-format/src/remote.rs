@@ -394,6 +394,21 @@ mod tests {
     }
 
     #[test]
+    fn an_address_with_a_space_is_a_bad_address_said_without_its_token() {
+        for url in [
+            "https://h.example/p/?sv=1&tok=AB CD",
+            "https://h.example/p/?tok=AB\tCD",
+            "https://h.example/my project/?tok=ABCD",
+        ] {
+            let e = check_address(url).unwrap_err();
+            assert!(e.contains("space"), "{url}: {e}");
+            assert!(e.contains("%20"), "{url}: {e}");
+            assert!(!e.contains("AB") && !e.contains("tok"), "{url}: {e}");
+            assert!(Address::project(url).is_err(), "{url}");
+        }
+    }
+
+    #[test]
     fn shown_drops_the_query_the_fragment_and_any_password() {
         assert_eq!(
             shown("https://u:p@h.example:8443/a/b.tif?X-Amz-Signature=abc#z"),
