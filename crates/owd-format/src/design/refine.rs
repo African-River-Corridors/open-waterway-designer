@@ -18,6 +18,7 @@
 //! on and due.
 
 use super::design_line::{self, DesignLine};
+use super::lineup::Lineup;
 use super::optimise::{OptimiseSettings, PLAN_AREA, PLAN_AREA_NOTE};
 use super::session::{DesignError, ENGINE_VERSION, Session, Stage, StageStatus};
 use crate::types::{Polyline, TerrainSampler};
@@ -356,6 +357,11 @@ pub struct RefineResult {
     pub weirs_m: Vec<f64>,
     /// The pools it held, as the optimise stage stored them.
     pub pools: Vec<[f64; 3]>,
+    /// The lock and the weir of each chosen site, lined up with the refined line (spec 0050) by
+    /// the optimise stage's rules. Absent when the optimise stage chose no weir, or its pools do
+    /// not match its weirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lineup: Option<Lineup>,
 }
 
 /// The start-line chainage of a record's stretches (OPT-4's cut-throughs and forced stretches),
@@ -835,13 +841,11 @@ impl Session {
             design_line: refined,
             weirs_m: input.weirs_m.clone(),
             pools: input.pools.clone(),
+            lineup,
         })
         .unwrap_or(Value::Null);
         if plan_area {
             results["optimised_on"] = json!(PLAN_AREA);
-        }
-        if let Some(l) = &lineup {
-            results["lineup"] = json!(l);
         }
         let st = &mut self.doc["stages"][STAGE];
         st["settings"] = stored;
