@@ -265,10 +265,15 @@ pub fn file_for(path: &Path) -> Option<std::io::Result<Vec<u8>>> {
 
 /// A write to a web project's design is refused: it is read only.
 pub fn refuse_write(path: &str) -> Option<String> {
+    read_only(path, "Give -o FILE to save a copy on this computer")
+}
+
+/// The refusal of a write beside a web project's design, with what to do instead (`fix`). `None`
+/// when `path` is not the design of a web project.
+pub fn read_only(path: &str, fix: &str) -> Option<String> {
     let (address, _) = in_mirror(Path::new(path))?;
     Some(format!(
-        "this project is read from {} and is read only: nothing is sent to it. Give -o FILE to \
-         save a copy on this computer",
+        "this project is read from {} and is read only: nothing is sent to it. {fix}",
         address.shown()
     ))
 }

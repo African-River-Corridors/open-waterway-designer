@@ -2085,6 +2085,14 @@ pub fn fetch_dem_watched(
             "fetch-dem writes files next to the document: give a file, not `-`",
         ));
     }
+    // A design read over the web: the DEM cannot go beside it, so nothing is downloaded.
+    if let Some(no) = crate::remote::read_only(
+        doc,
+        "fetch-dem writes the DEM beside the design: copy the project folder to this computer and \
+         run it there",
+    ) {
+        return Err(input_error(no));
+    }
     if !(margin.is_finite() && margin >= 0.0) {
         return Err(input_error(
             "--margin must be a number of metres, 0 or more",

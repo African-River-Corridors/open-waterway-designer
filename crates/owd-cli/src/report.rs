@@ -48,6 +48,15 @@ fn formats(word: &str) -> core::result::Result<Vec<Format>, Failure> {
 pub fn report(flags: ReportFlags) -> Result {
     let kinds = kinds(&flags.kind)?;
     let formats = formats(&flags.format)?;
+    // A design read over the web: the reports cannot go beside it.
+    if flags.out.is_none()
+        && let Some(no) = crate::remote::read_only(
+            &flags.doc,
+            "Give --out DIR to write the reports on this computer",
+        )
+    {
+        return Err(input_error(no));
+    }
     let (session, dem) = open_with_dem(&flags.doc)?;
     let mut control = Control::draft(&flags.date.unwrap_or_else(today));
     if let Some(r) = flags.revision {
