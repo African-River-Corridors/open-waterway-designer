@@ -520,7 +520,7 @@ fn a_dem_that_cannot_be_read_over_the_web_is_said_as_the_server_answered() {
         assert!(!err(&o).contains("is missing"), "{}", err(&o));
         // `project status` says the same: the DEM could not be read, not that it is missing.
         let o = owd(&["project", "status", &address, "--json"]);
-        assert_eq!(code(&o), 2, "{}", err(&o));
+        assert_eq!(code(&o), 1, "{}", err(&o));
         let v = json(&o);
         let item = v["items"]
             .as_array()

@@ -218,22 +218,23 @@ enum Place<'a> {
 }
 
 impl Place<'_> {
-    /// Whether the project has the file at `rel`. Over the web, one request for its first byte.
-    fn has(&self, rel: &str) -> bool {
+    /// Whether the project has the file at `rel`. Over the web, one request for its first byte:
+    /// a 404 is a file that is not there, and any other refusal (a host that is down, a server
+    /// error) is given back in the reader's own words.
+    fn has(&self, rel: &str) -> core::result::Result<bool, String> {
+        use owd_format::sectioned::http::{HttpOptions, get_with_retries, say};
         match self {
-            Place::Folder(dir) => dir.join(rel).is_file(),
-            Place::Web(a) => a.file(rel).is_ok_and(|url| {
-                let opts = owd_format::sectioned::http::HttpOptions::default();
-                owd_format::sectioned::http::get_with_retries(
-                    &*crate::remote::transport(),
-                    &opts,
-                    &url,
-                    Some((0, 0)),
-                    1,
-                    None,
-                )
-                .is_ok_and(|r| r.status == 206 || r.status == 200)
-            }),
+            Place::Folder(dir) => Ok(dir.join(rel).is_file()),
+            Place::Web(a) => {
+                let url = a.file(rel)?;
+                let t = crate::remote::transport();
+                match get_with_retries(&*t, &HttpOptions::default(), &url, Some((0, 0)), 1, None) {
+                    Ok(r) if r.status == 206 || r.status == 200 => Ok(true),
+                    Ok(r) => Err(say::refused(&url, r.status)),
+                    Err(e) if e == say::not_found(&url) => Ok(false),
+                    Err(e) => Err(e),
+                }
+            }
         }
     }
     fn text(&self, rel: &str) -> Option<String> {
@@ -280,11 +281,21 @@ pub fn status(folder: &str, json_mode: bool, full: bool) -> Result {
     )];
     let mut problems: Vec<String> = Vec::new();
     let mut items: Vec<Value> = Vec::new();
+    let mut dem_unreadable = false;
     for item in project.items() {
-        let state = match &item.path {
+        let state = match item.path.as_deref().map(|p| place.has(p)) {
             None => "not named",
-            Some(p) if place.has(p) => "there",
-            Some(_) => "missing",
+            Some(Ok(true)) => "there",
+            Some(Ok(false)) => "missing",
+            Some(Err(why)) => {
+                problems.push(format!(
+                    "{} `{}` could not be read over the web: {why}",
+                    item.label,
+                    item.path.as_deref().unwrap_or("?")
+                ));
+                dem_unreadable |= item.key == "dem";
+                "unreadable"
+            }
         };
         human.push(match &item.path {
             Some(p) => format!("{}: {p}: {state}", item.label),
@@ -335,6 +346,7 @@ pub fn status(folder: &str, json_mode: bool, full: bool) -> Result {
                         ));
                         ("changed", format!("DEM hash: DIFFERS from the hash the design recorded for `{}`", recorded.as_deref().unwrap_or("?")))
                     }
+                    (Some(_), Err(NoTerrain::Missing(_))) if dem_unreadable => ("unreadable", "DEM hash: not checked, the DEM could not be read over the web".to_string()),
                     (Some(_), Err(NoTerrain::Missing(_))) => ("missing", "DEM hash: not checked, the DEM is missing".to_string()),
                 };
                 human.push(line);
