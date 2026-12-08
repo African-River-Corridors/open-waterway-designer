@@ -336,7 +336,7 @@ pub fn report(ctx: &Context, requested_by: Option<&str>) -> (Vec<Value>, Vec<Val
         }
     }
     let opts = DrawOptions {
-        option: option.map(String::from),
+        option: Some(ctx.session.active_option().to_string()),
         ..DrawOptions::default()
     };
     match drawing::sheets_from_text(&ctx.session.to_text(), ctx.dem, &opts) {

@@ -18,15 +18,15 @@ def draw(design: PathLike, *, dem: Optional[PathLike] = None, out: Optional[Path
          revision: Optional[str] = None, date: Optional[str] = None,
          style: Optional[PathLike] = None,
          overrides: Optional[Dict[str, object]] = None) -> Dict[str, bytes]:
-    """Draw the sheets of a design line option and return the files, by name.
+    """Draw the sheets of an option and return the files, by name.
 
     The files are, for each sheet, the drawing document (``*.drawing.json``), the normalised content
     (``*.normalised.json``), ``*.svg``, ``*.pdf`` and ``*.dxf``: the bytes ``owd draw`` writes. If
     ``out`` is given they are also written into that folder.
 
     ``design`` is the ``.owd`` file, after the volumes stage. ``dem`` is the DEM file; the default is the
-    one the design names, next to it. ``option`` is a design line option by id or name (default the
-    first); ``sheets`` the kinds to draw (``"xs"`` cross sections, ``"ts"`` typical section, ``"so"`` setting-out table and CSV, ``"pl"`` plan sheets, ``"ls"`` long section; default all); ``revision`` and ``date`` are
+    one the design names, next to it. ``option`` is an option by id or name (default the preferred
+    option, else the active one); ``sheets`` the kinds to draw (``"xs"`` cross sections, ``"ts"`` typical section, ``"so"`` setting-out table and CSV, ``"pl"`` plan sheets, ``"ls"`` long section; default all); ``revision`` and ``date`` are
     for the title block (the date defaults to the day the design was created, so the same design
     always gives the same bytes).
 

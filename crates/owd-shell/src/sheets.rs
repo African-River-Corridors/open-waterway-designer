@@ -1,4 +1,5 @@
-//! The drawing sheets of a design line option for the app's Sheets view (spec 0004, ticket 8).
+//! The drawing sheets of an option for the app's Sheets view (spec 0004, ticket 8), drawn from the
+//! named option's run view (spec 0033).
 //!
 //! The sheets come from the same builder as `owd draw` (`owd_format::drawing`), with the same
 //! options, so an exported PDF has the bytes `owd draw` writes for the same design and style. The view

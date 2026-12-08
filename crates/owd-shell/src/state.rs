@@ -1413,13 +1413,15 @@ impl AppState {
         self.session.export_limits_geojson(true).map_err(message)
     }
 
-    /// The inputs of the drawing sheets of an option (spec 0004, ticket 8), to run off the lock.
+    /// The inputs of the drawing sheets of an option, by its id or name (spec 0004, ticket 8; spec
+    /// 0033), to run off the lock.
     pub fn sheets_job(&self, option: &str) -> crate::sheets::SheetsJob {
         crate::sheets::SheetsJob::new(self.session.to_text(), self.dem_src.clone(), option)
     }
 
     /// The inputs of the reports of the design (spec 0014, ticket 6), to run off the lock. `option`
-    /// is the active design line option (none: the first, as `owd report`).
+    /// is the option, by its id or name (none: the preferred one, else the active one, as `owd
+    /// report`).
     pub fn report_job(
         &self,
         option: Option<&str>,

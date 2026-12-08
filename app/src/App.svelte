@@ -25,7 +25,7 @@
   import StepBody from "./lib/StepBody.svelte";
   import SettingsWindow from "./lib/SettingsWindow.svelte";
   import SizingForm from "./lib/SizingForm.svelte";
-  import { STEPS, activeOption, refineOn, stepNeeds, stepStatus, stepSummary, type Step, type StepNumber } from "./lib/steps";
+  import { STEPS, activeOption, refineOn, sheetOption, stepNeeds, stepStatus, stepSummary, type Step, type StepNumber } from "./lib/steps";
   import * as settings from "./lib/settings";
   import { platform } from "./lib/platform";
   import markLight from "./assets/owd-mark.svg";
@@ -1073,7 +1073,7 @@
 
   <div class="body">
     <section class="main">
-      {#if sheetsView}<SheetsView option={selectedId} at={sheetAsk} onNotice={(m) => (notice = m)} onError={(m) => (error = m)} />{/if}
+      {#if sheetsView}<SheetsView option={selectedId} study={sheetOption(snap)?.id ?? null} at={sheetAsk} onNotice={(m) => (notice = m)} onError={(m) => (error = m)} />{/if}
       <div class="maparea" data-testid="map-area">
       <div class="mapbox" style:--steps-inset="{stepsShown ? stepsInset : 0}px" style:--results-inset="{below}px">
         {#if tiles}<MapPanel {geometry} {selectedId} {stretches} {selectedStretch} {hillshade} {terrain} {channel} terrainNote={TERRAIN_NOTE} {imagery} onImageryFail={(src) => imageryControl?.fail(src)} stationPosition={profileOpen || sectionOpen ? (crossSection?.position ?? null) : null} onPick={editingBanks ? undefined : reachView && reachPicker ? reachPicker : pickPoint} onReady={(m) => (map = m)} bind:offline features={snap?.feature_inputs} structuresLayer={snap?.structures_layer ?? null} {focus} vessel={vesselOpen && vessel ? { model: vessel, at: vesselAt, from: vesselFrom, to: vesselTo } : null} />{/if}

@@ -5,12 +5,15 @@
 
   let {
     option,
+    study,
     at = null,
     onNotice,
     onError,
   }: {
     /** The active design line option. */
     option: string | null;
+    /** The option the sheets and the report show, by id: the preferred one, else the active one. */
+    study: string | null;
     /** The sheet the view opens at, by its number (step 7's list asks for one); null: the first. */
     at?: { number: string } | null;
     onNotice: (message: string) => void;
@@ -33,7 +36,7 @@
     reporting = true;
     try {
       const date = new Date().toISOString().slice(0, 10);
-      const where = await api.exportReport(option, { ...ask, date });
+      const where = await api.exportReport(study, { ...ask, date });
       if (where) onNotice(`Report written: ${where}`);
     } catch (e) {
       onError(String(e));
@@ -44,12 +47,12 @@
 
   // The sheets come from the same builder as `owd draw`; this view only places and zooms them.
   $effect(() => {
-    const id = option;
+    const [id, o] = [option, study];
     const ask = ++asked;
     pages = null;
     note = id ? "Drawing the sheets…" : "Choose a design line option to see its sheets.";
-    if (!id) return;
-    api.sheets(id).then(
+    if (!id || !o) return;
+    api.sheets(o).then(
       (p) => {
         if (ask !== asked) return;
         pages = p;
@@ -66,10 +69,10 @@
   const page = $derived(pages?.[chosen] ?? null);
 
   async function exportPdfs() {
-    if (!option) return;
+    if (!option || !study) return;
     exporting = true;
     try {
-      const where = await api.exportSheets(option);
+      const where = await api.exportSheets(study);
       if (where) onNotice(`Sheets exported as PDF: ${where}`);
     } catch (e) {
       onError(String(e));

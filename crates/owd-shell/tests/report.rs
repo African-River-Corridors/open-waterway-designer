@@ -33,7 +33,7 @@ fn ask(kind: &str, format: &str) -> ReportAsk {
 fn the_reports_are_byte_identical_to_owd_report() {
     let state = opened();
     let files = state
-        .report_job(Some("rolling-circle"), ask("all", "all"))
+        .report_job(Some("opt-1"), ask("all", "all"))
         .files()
         .unwrap();
     assert_eq!(files.len(), 12);
@@ -44,7 +44,7 @@ fn the_reports_are_byte_identical_to_owd_report() {
         doc: example().to_string_lossy().into_owned(),
         kind: "all".into(),
         format: "all".into(),
-        option: Some("rolling-circle".into()),
+        option: Some("opt-1".into()),
         out: Some(dir.to_string_lossy().into_owned()),
         revision: Some("B".into()),
         date: Some(DATE.into()),
@@ -74,7 +74,7 @@ fn the_reports_are_byte_identical_to_owd_report() {
 fn the_run_report_is_the_report_crates() {
     let state = opened();
     let files = state
-        .report_job(Some("rolling-circle"), ask("run", "html"))
+        .report_job(Some("opt-1"), ask("run", "html"))
         .files()
         .unwrap();
     let text = std::fs::read_to_string(example()).unwrap();
@@ -85,7 +85,7 @@ fn the_run_report_is_the_report_crates() {
     control.prepared = Some("Engineer".into());
     let req = owd_report::Request {
         kind: owd_report::Kind::Run,
-        option: Some("rolling-circle".into()),
+        option: Some("opt-1".into()),
         control,
         requested_by: Some("test (shell)".into()),
     };

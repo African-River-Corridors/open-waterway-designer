@@ -59,7 +59,7 @@ def test_draw_and_owd_draw_give_byte_identical_files(tmp_path):
 
 
 def test_draw_refuses_what_it_cannot_draw(tmp_path):
-    with pytest.raises(ValueError, match="no design line `nope`"):
+    with pytest.raises(ValueError, match='there is no option "nope"'):
         owd.draw(EXAMPLE, option="nope")
     with pytest.raises(ValueError, match="unknown sheet kind `zz`"):
         owd.draw(EXAMPLE, sheets=["zz"])
