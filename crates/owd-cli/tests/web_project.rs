@@ -542,6 +542,8 @@ fn an_address_given_to_any_other_argument_never_shows_its_token_and_is_never_wri
     let d = project("arguments");
     let doc = d.join("design/reach-a.owd");
     let doc = doc.to_str().unwrap();
+    let tif = d.join("terrain/reach-a-dem.tif");
+    let tif = tif.to_str().unwrap();
     let address = "http://127.0.0.1:9/p/x.tif?tok=ARG-T0KEN";
     // A refusal of a value: said with the address as shown (one case of each kind the sweep found).
     for args in [
@@ -559,8 +561,10 @@ fn an_address_given_to_any_other_argument_never_shows_its_token_and_is_never_wri
             err(&o)
         );
         assert!(!err(&o).contains("ARG-T0KEN"), "{args:?}: {}", err(&o));
+        assert!(!out(&o).contains("ARG-T0KEN"), "{args:?}: {}", out(&o));
     }
-    // An address as an output: refused, as OWD never writes to one; nothing is made here.
+    // An address as an output, on every argument that writes a file or folder: refused before
+    // anything runs, as OWD never writes to one; the token is on neither stream; nothing is made.
     let here = Path::new(env!("CARGO_TARGET_TMPDIR")).join("web-arguments-cwd");
     let _ = std::fs::remove_dir_all(&here);
     std::fs::create_dir_all(&here).unwrap();
@@ -570,6 +574,44 @@ fn an_address_given_to_any_other_argument_never_shows_its_token_and_is_never_wri
             "report", doc, "--kind", "run", "--format", "html", "--out", address,
         ],
         vec!["project", "init", address],
+        vec!["new", address, "--title", "T"],
+        vec![
+            "reach",
+            address,
+            "--river",
+            "R",
+            "--start",
+            "0,0",
+            "--end",
+            "1,1",
+            "--overpass",
+            "http://127.0.0.1:9/",
+        ],
+        vec!["export", doc, "--geojson", "-o", address],
+        vec!["export", doc, "--banks", address],
+        vec!["draw", doc, "--out", address],
+        vec!["draw", doc, "--out", "sheets", "--imagery-cache", address],
+        vec!["envelope", doc, "--png", address],
+        vec![
+            "qa-overlay",
+            doc,
+            "--png",
+            address,
+            "--stac",
+            "http://127.0.0.1:9/",
+        ],
+        vec![
+            "qa-overlay",
+            doc,
+            "--png",
+            "overlay.png",
+            "--kmz",
+            address,
+            "--stac",
+            "http://127.0.0.1:9/",
+        ],
+        vec!["plan-cut", doc, "--geojson", address],
+        vec!["dem", "prepare", tif, "-o", address],
     ] {
         let o = Command::new(env!("CARGO_BIN_EXE_owd"))
             .args(&args)
@@ -582,7 +624,9 @@ fn an_address_given_to_any_other_argument_never_shows_its_token_and_is_never_wri
             "{args:?}: {}",
             err(&o)
         );
-        assert!(!err(&o).contains("ARG-T0KEN") && !out(&o).contains("ARG-T0KEN"));
-        assert_eq!(std::fs::read_dir(&here).unwrap().count(), 0, "{args:?}");
+        assert!(!err(&o).contains("ARG-T0KEN"), "{args:?}: {}", err(&o));
+        assert!(!out(&o).contains("ARG-T0KEN"), "{args:?}: {}", out(&o));
+        let made: Vec<_> = std::fs::read_dir(&here).unwrap().flatten().collect();
+        assert!(made.is_empty(), "{args:?}: made {made:?}");
     }
 }
