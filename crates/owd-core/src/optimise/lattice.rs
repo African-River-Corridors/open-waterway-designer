@@ -53,7 +53,7 @@
 
 use crate::alignment::radius_check::{default_check_chord, min_radius_on_chord, radius_ok};
 use crate::geom::offset::{Cap, buffer_line};
-use crate::geom::overlay::{Op, contains_xy, overlay};
+use crate::geom::overlay::{Op, PolygonIndex, contains_xy, overlay};
 use crate::geom::{Geometry, Polygon, Pt, linear};
 use crate::types::{Refusal, TerrainSampler};
 use crate::volumes::sections::arange;
@@ -639,6 +639,11 @@ pub fn build_terrain_grid(
     let mut wet = Vec::with_capacity(h);
     let mut valid = Vec::with_capacity(h);
     let mut inside = Vec::with_capacity(h);
+    // Indexed: the same answers as `contains_xy`, without a scan of every ring for every cell.
+    let (river_index, corridor_index) = (
+        PolygonIndex::new(river_polygon),
+        PolygonIndex::new(corridor),
+    );
     for r in 0..h {
         let row = &z[r * w..(r + 1) * w];
         let mut wet_row = Vec::with_capacity(w);
@@ -646,8 +651,8 @@ pub fn build_terrain_grid(
         let mut inside_row = Vec::with_capacity(w);
         for (c, &zc) in row.iter().enumerate() {
             let p = [px[r * w + c], py[r * w + c]];
-            wet_row.push(contains_xy(river_polygon, p));
-            let in_corridor = contains_xy(corridor, p);
+            wet_row.push(river_index.contains_xy(p));
+            let in_corridor = corridor_index.contains_xy(p);
             valid_row.push(zc.is_finite() && in_corridor);
             inside_row.push(in_corridor);
         }
