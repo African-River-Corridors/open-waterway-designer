@@ -308,6 +308,15 @@ pub fn refuse_output(path: &str) -> Option<String> {
     })
 }
 
+/// A file or folder to write, as an argument: refused when it is a web address, before anything
+/// runs, so no output names the address and nothing is made here.
+pub fn output_arg(given: &str) -> Result<String, String> {
+    match refuse_output(given) {
+        Some(no) => Err(no),
+        None => Ok(given.to_string()),
+    }
+}
+
 /// Remove the mirrors this run made.
 pub fn clean_up() {
     let mut mirrors = MIRRORS.lock().unwrap_or_else(|e| e.into_inner());

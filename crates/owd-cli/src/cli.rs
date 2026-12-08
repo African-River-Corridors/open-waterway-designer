@@ -85,7 +85,7 @@ fn terrain_limit(raw: Option<&str>, from_env: bool) -> Result<Option<u64>, comma
 #[derive(Args)]
 struct Out {
     /// Write the document here instead of back to the input file. `-` is stdout.
-    #[arg(short = 'o', long = "output", value_name = "FILE")]
+    #[arg(short = 'o', long = "output", value_name = "FILE", value_parser = crate::remote::output_arg)]
     output: Option<String>,
     /// Print a machine-readable result as JSON.
     #[arg(long)]
@@ -227,6 +227,7 @@ enum ProjectSub {
     /// in the standard places are named in the new text file.
     Init {
         /// The project folder (made if it is not there).
+        #[arg(value_parser = crate::remote::output_arg)]
         folder: String,
         /// The project's title (default: the folder's name).
         #[arg(long)]
@@ -265,6 +266,7 @@ enum Command {
     /// Start a channel design: one file for one study.
     New {
         /// The `.owd` file to create. `-` is stdout.
+        #[arg(value_parser = crate::remote::output_arg)]
         file: String,
         /// The study's title.
         #[arg(long)]
@@ -661,7 +663,7 @@ enum Command {
     /// rivers whose name starts with or matches a text, and writes nothing.
     Reach {
         /// The `.owd` file to create. `-` is stdout. Not needed with --search.
-        #[arg(required_unless_present = "search")]
+        #[arg(required_unless_present = "search", value_parser = crate::remote::output_arg)]
         file: Option<String>,
         /// List the rivers and canals whose name starts with or matches this text (at least 3
         /// letters), each with its region, country and OSM id. Writes no file. Uses the network
@@ -775,7 +777,7 @@ enum Command {
         wgs84: bool,
         /// Write the bank dataset file of the design here: both banks, the river polygon and what
         /// the source says about them, in one GeoJSON FeatureCollection.
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["csv", "stretches", "limits"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["csv", "stretches", "limits"], value_parser = crate::remote::output_arg)]
         banks: Option<String>,
         /// Export the constraint stretches (spec 0007) instead of the design line: as GeoJSON lines or
         /// as CSV, whose head holds the design basis and the verdicts.
@@ -786,7 +788,7 @@ enum Command {
         #[arg(long, requires = "geojson", conflicts_with_all = ["csv", "stretches"])]
         limits: bool,
         /// Write the export here instead of stdout.
-        #[arg(short = 'o', long = "output", value_name = "FILE")]
+        #[arg(short = 'o', long = "output", value_name = "FILE", value_parser = crate::remote::output_arg)]
         output: Option<String>,
     },
     /// Draw sheets of the design line: cross sections, the typical section, the setting-out table, plan sheets and the long section. Writes, for
@@ -800,7 +802,7 @@ enum Command {
         #[arg(value_parser = crate::project::design_arg)]
         doc: Option<String>,
         /// Write the drawings into this folder.
-        #[arg(long, value_name = "DIR", required_unless_present = "document")]
+        #[arg(long, value_name = "DIR", required_unless_present = "document", value_parser = crate::remote::output_arg)]
         out: Option<String>,
         /// Print the drawing documents only, as one JSON object keyed by drawing number.
         #[arg(long, conflicts_with = "out")]
@@ -845,7 +847,7 @@ enum Command {
         imagery: Option<String>,
         /// Where fetched imagery tiles are kept (default: `$XDG_CACHE_HOME/owd/imagery`, or
         /// `~/.cache/owd/imagery`). Tiles are never written next to the drawings.
-        #[arg(long, value_name = "DIR")]
+        #[arg(long, value_name = "DIR", value_parser = crate::remote::output_arg)]
         imagery_cache: Option<String>,
         /// Print a machine-readable result as JSON.
         #[arg(long)]
@@ -868,7 +870,7 @@ enum Command {
         #[arg(long, value_name = "NAME")]
         option: Option<String>,
         /// Write the reports into this folder (default: beside the design).
-        #[arg(short = 'o', long = "out", value_name = "DIR")]
+        #[arg(short = 'o', long = "out", value_name = "DIR", value_parser = crate::remote::output_arg)]
         out: Option<String>,
         /// The revision (default A).
         #[arg(long, value_name = "REV")]
@@ -939,10 +941,10 @@ enum Command {
         #[arg(value_parser = crate::project::design_arg)]
         doc: String,
         /// The PNG to write.
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = crate::remote::output_arg)]
         png: String,
         /// Also write a KMZ for Google Earth.
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = crate::remote::output_arg)]
         kmz: Option<String>,
         /// Start at this chainage of the centreline, in km.
         #[arg(long, value_name = "KM")]
@@ -1033,7 +1035,7 @@ enum Command {
         #[arg(long)]
         csv: bool,
         /// Also write a PNG chart: each size along the river, and the per-kilometre strip.
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = crate::remote::output_arg)]
         png: Option<String>,
         #[command(flatten)]
         out: Out,
@@ -1049,7 +1051,7 @@ enum Command {
         #[arg(long, value_name = "M2")]
         min_piece_m2: Option<f64>,
         /// Also write the cut polygons as GeoJSON to this file.
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", value_parser = crate::remote::output_arg)]
         geojson: Option<String>,
         /// With --geojson: write longitude and latitude instead of the project CRS.
         #[arg(long, requires = "geojson")]
@@ -1280,7 +1282,7 @@ enum DemSub {
         /// The GeoTIFF to copy.
         input: String,
         /// The sectioned copy to write.
-        #[arg(short = 'o', long = "output")]
+        #[arg(short = 'o', long = "output", value_parser = crate::remote::output_arg)]
         output: String,
         /// Keep the input's sample type instead of 32-bit floats.
         #[arg(long)]

@@ -44,7 +44,7 @@ owd volumes https://data.example.org/rivers/reach-a/ -o reach-a-local.owd
 owd dem info https://data.example.org/rivers/reach-a/terrain/reach-a-dem.tif
 ```
 
-A command that would write the design back is refused: give `-o FILE` to save a copy on your computer. So is a command that would write beside the design: give `owd report` an `--out DIR` folder on your computer, and copy the project folder to your computer before `owd fetch-dem`. `owd dem info` on an address shows the file's `ETag` and how many requests it took.
+A command that would write the design back is refused: give `-o FILE` to save a copy on your computer. So is a command that would write beside the design: give `owd report` an `--out DIR` folder on your computer, and copy the project folder to your computer before `owd fetch-dem`. An address given as any file or folder to write (`-o`, `--out`, `--png`, `--kmz`, `--geojson`, `--banks`, `--imagery-cache`, or the file `owd new` and `owd reach` make) is refused before the command runs: OWD never writes to an address. `owd dem info` on an address shows the file's `ETag` and how many requests it took.
 
 If a file cannot be read (an expired token, a host that is down, a server error), the command says why in one line. It shows the address without its token.
 
