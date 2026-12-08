@@ -152,7 +152,8 @@ impl Files {
                     check_path(&format!("files.{path}"), path).map_err(|e| e.to_string())?;
                     let Some(url) = url.as_str() else {
                         return Err(format!(
-                            "`files.{path}` must be the file's address in quotes, not `{url}`"
+                            "`files.{path}` must be the file's address in quotes, not {}",
+                            kind_of(url)
                         ));
                     };
                     check_address(url).map_err(|e| format!("`files.{path}`: {e}"))?;
@@ -162,7 +163,8 @@ impl Files {
             }
             other => Err(format!(
                 "`files` must be an object from each path to its address, \
-                 `{{ \"terrain/x.tif\": \"https://...\" }}`, not `{other}`"
+                 `{{ \"terrain/x.tif\": \"https://...\" }}`, not {}",
+                kind_of(other)
             )),
         }
     }
@@ -177,6 +179,19 @@ impl Files {
 
     pub fn len(&self) -> usize {
         self.0.len()
+    }
+}
+
+/// The type of a JSON value, in words: a message names it, never the value, which may be a
+/// pre-signed address.
+fn kind_of(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Bool(_) => "true or false",
+        Value::Number(_) => "a number",
+        Value::String(_) => "text",
+        Value::Array(_) => "a list",
+        Value::Object(_) => "an object",
     }
 }
 
