@@ -31,7 +31,7 @@ Both open the same project. OWD then:
 **A link to share.** Add the address to the app's own address as `project=`:
 
 ```
-https://<the OWD web app>/owd/app?project=https://data.example.org/rivers/reach-a/
+https://www.africanrivercorridors.com/owd/app?project=https://data.example.org/rivers/reach-a/
 ```
 
 Whoever opens the link gets the project, read only. Encode the address (`encodeURIComponent`) if it has its own query string. If you do not, put `project=` last.
@@ -44,7 +44,9 @@ owd volumes https://data.example.org/rivers/reach-a/ -o reach-a-local.owd
 owd dem info https://data.example.org/rivers/reach-a/terrain/reach-a-dem.tif
 ```
 
-A command that would write the design back is refused: give `-o FILE` to save a copy on your computer. `owd dem info` on an address shows the file's `ETag` and how many requests it took.
+A command that would write the design back is refused: give `-o FILE` to save a copy on your computer. So is a command that would write beside the design: give `owd report` an `--out DIR` folder on your computer, and copy the project folder to your computer before `owd fetch-dem`. `owd dem info` on an address shows the file's `ETag` and how many requests it took.
+
+If a file cannot be read (an expired token, a host that is down, a server error), the command says why in one line. It shows the address without its token.
 
 ## Addresses OWD accepts
 
@@ -115,13 +117,13 @@ OWD uses each address exactly as given. It never adds the folder's token to them
 
 The browser reads the project from the bucket's address, which is another site than the OWD web app. The bucket must allow that. Without the rule, the browser hides every answer from the page, and OWD says: *the server did not allow this page to read it: the bucket needs a CORS rule that allows GET and HEAD from this origin with the Range header, and exposes Content-Range, Content-Length, Accept-Ranges and ETag.*
 
-Copy this and apply it to the bucket. The origin in `AllowedOrigins` is the hosted OWD web app's, `https://african-river-corridors.github.io`: use it as it is to open the project in the hosted app. If you serve the web app from your own site, put that site's origin there instead, or as well.
+Copy this and apply it to the bucket. The origin in `AllowedOrigins` is the hosted OWD web app's. The app is at `https://www.africanrivercorridors.com/owd/app`, so its origin is `https://www.africanrivercorridors.com`. Use it as it is to open the project in the hosted app. If you serve the web app from your own site, put that site's origin there instead, or as well.
 
 ```json
 {
   "CORSRules": [
     {
-      "AllowedOrigins": ["https://african-river-corridors.github.io"],
+      "AllowedOrigins": ["https://www.africanrivercorridors.com"],
       "AllowedMethods": ["GET", "HEAD"],
       "AllowedHeaders": ["Range"],
       "ExposeHeaders": ["Content-Range", "Content-Length", "Accept-Ranges", "ETag"],
@@ -208,11 +210,12 @@ What this shows:
 - **The DEM is never read whole.** Open, the views and the volumes together read about 110 MB of the 710 MB file.
 - **The wait on each request sets the time.** With no wait, open takes 0.1 s; at 50 ms a request, 12 s; at 200 ms, 23 s.
 - **After open, the whole river and the 3D view at zoom 12 need no request:** open has already read the overviews they show.
-- **Merging matters at open.** OWD asks for neighbouring blocks in one request. Without that, open took 151 requests, not 72, for the same 75.5 MB. The volumes took 63, not 55.
+- **Merging matters at open.** OWD asks for neighbouring blocks in one request. Without that, open took 151 requests, not 72, for the same 75.4 MB. The volumes took 63, not 55.
 - **The memory for decoded blocks matters little here.** Running the volumes twice took 58 requests (33.2 MB) with 16 MB of memory for decoded blocks, and the same with 512 MB. With no wait, it took 2.6 s and 1.6 s.
 
 ## Things to know
 
 - **The browser's own network log and console** (the developer tools) list the addresses the browser asked for, and the address the page was opened at, token included. That is the browser, not OWD. Do not share a screenshot of them.
 - **A reload** forgets an address with a token unless you ticked *Remember on this computer*.
-- **Firefox and Safari** read a project from an address in the same way; OWD's tests run in Chrome.
+- **Feature and structure layers beside the design are not read over the web yet.** The command line reads one file the design names beside it over the web: the cut-rate multiplier raster. It does not read the feature layers (buildings, roads, points of interest, settlements) or the structures layer: a command says each is missing, and a stage that needs one refuses by name. The web app reads neither the layers nor the multiplier over the web yet.
+- **Browsers.** OWD's tests of this run in Chrome only. Edge is built on the same engine as Chrome. Firefox and Safari are not tested.
