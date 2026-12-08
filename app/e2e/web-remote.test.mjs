@@ -2,7 +2,8 @@
 // machine that answers as an object store does (range-server.mjs), from another origin than the app's,
 // so the CORS rule is exercised. Run by e2e/run-web.sh. The data is the synthetic web example, its DEM
 // made sectioned with the CLI and padded past the size OWD reads in sections, so the worker reads it
-// by range. Checked: opening from the dialog and from `?project=`, read only, the token rules, each
+// by range. Checked: opening from the dialog, from `#project=` and from an old `?project=` link, read
+// only, the token rules (no request to the app's own host holds it, nor any Referer), each
 // refusal, per-file addresses and their expiry, the design's options listed and switched for viewing,
 // Run refused, and that no request goes anywhere but the project's host and the app's own.
 //
@@ -182,13 +183,20 @@ describe("OWD web: a project read over the web", () => {
     assert.ok(data.state.seen.every((s) => s.method === "GET" || s.method === "OPTIONS"), "nothing is sent");
   });
 
-  it("opens from ?project= with a token, which reaches no history, title, DOM, console, design or export, and is not remembered unasked", async () => {
+  it("opens from #project= with a token, which reaches no request to the app's host, history, title, DOM, console, design or export, and is not remembered unasked", async () => {
     data.state.token = TOKEN;
     data.state.seen.length = 0;
+    app.seen.length = 0;
     const address = `${data.origin}/files/?sv=1&tok=${TOKEN}`;
-    const b = await start([], `/owd/app?project=${encodeURIComponent(address)}`);
+    const b = await start([], `/owd/app#project=${encodeURIComponent(address)}`);
     await opened(b);
-    assert.equal(await b.execute(() => window.location.search), `?project=${encodeURIComponent(`${data.origin}/files/`)}`, "the history entry has no token");
+    assert.equal(await b.execute(() => window.location.search), "");
+    assert.equal(await b.execute(() => window.location.hash), `#project=${encodeURIComponent(`${data.origin}/files/`)}`, "the history entry has no token");
+    // The app's own host: the page and every file of it asked, none with the token in its path, its
+    // query or its Referer (the fragment is never sent, and the page sends no Referer).
+    assert.ok(app.seen.length > 5, JSON.stringify(app.seen));
+    const leaks = app.seen.filter((s) => s.url.includes(TOKEN) || s.referer.includes(TOKEN));
+    assert.deepEqual(leaks, [], "no request to the app's host holds the token");
     assert.ok(!(await b.getUrl()).includes(TOKEN));
     assert.ok(!(await b.getTitle()).includes(TOKEN));
     assert.ok(!(await b.execute(() => document.documentElement.outerHTML)).includes(TOKEN), "the DOM holds no token");
@@ -222,6 +230,37 @@ describe("OWD web: a project read over the web", () => {
     // lines with the address the page was opened at, token and all: the docs say so.)
     const logs = (await b.getLogs("browser").catch(() => [])).filter((l) => l.source === "console-api" || l.source === "javascript");
     assert.ok(logs.every((l) => !String(l.message).includes(TOKEN)), JSON.stringify(logs));
+  });
+
+  it("opens an old ?project= link, then moves the address to the fragment at once, without its token; no later request holds it", async () => {
+    data.state.token = TOKEN;
+    app.seen.length = 0;
+    const address = `${data.origin}/files/?sv=1&tok=${TOKEN}`;
+    const b = await start([], `/owd/app?project=${encodeURIComponent(address)}`);
+    await opened(b);
+    assert.equal(await b.execute(() => window.location.search), "", "the old query is gone from the address bar");
+    assert.equal(await b.execute(() => window.location.hash), `#project=${encodeURIComponent(`${data.origin}/files/`)}`);
+    assert.ok(!(await b.getUrl()).includes(TOKEN));
+    // The old form sends the token to the app's host in the page request itself (the docs say so); no
+    // other request holds it, and no Referer does.
+    assert.equal(app.seen[0].url, `/owd/app?project=${encodeURIComponent(address)}`);
+    const leaks = app.seen.slice(1).filter((s) => s.url.includes(TOKEN) || s.referer.includes(TOKEN));
+    assert.deepEqual(leaks, [], "no later request to the app's host holds the token");
+    // Unencoded, its own query running to the end of the page's, as the old docs allowed.
+    await b.url(`${app.origin}/owd/app?project=${address}`);
+    await until(b, "the app", async () => await exists(b, "web-label"));
+    await opened(b);
+    assert.equal(await b.execute(() => window.location.hash), `#project=${encodeURIComponent(`${data.origin}/files/`)}`);
+    assert.equal(await b.execute(() => window.location.search), "");
+  });
+
+  it("opens an unencoded #project= link whose address has its own query string", async () => {
+    data.state.token = TOKEN;
+    app.seen.length = 0;
+    const b = await start([], `/owd/app#project=${data.origin}/files/owd-project.json?sv=1&tok=${TOKEN}`);
+    await opened(b);
+    assert.equal(await b.execute(() => window.location.hash), `#project=${encodeURIComponent(`${data.origin}/files/`)}`);
+    assert.deepEqual(app.seen.filter((s) => s.url.includes(TOKEN) || s.referer.includes(TOKEN)), []);
   });
 
   it("remembers the address, token and all, only when asked, and Reopen opens it", async () => {
