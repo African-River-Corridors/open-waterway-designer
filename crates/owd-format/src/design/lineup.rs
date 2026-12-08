@@ -39,6 +39,7 @@ use super::structures::river_span;
 use super::water_stage::LockStep;
 use crate::types::Chainage;
 use owd_core::geom::{Polygon, Pt, linear};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -64,12 +65,14 @@ const DISTANCE_TIE_M: f64 = 1.0;
 const RIVER_HEADING_HALF_M: f64 = 25.0;
 
 /// The settings of the line-up.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LineupSettings {
     /// The length of straight the lock needs, metres. The optimise stage's `weir_straight_m` until
     /// the lock model sets it per lock.
     pub lock_straight_m: f64,
+    /// How far from the site the lock is searched for, along the design line, metres.
     pub lock_search_m: f64,
+    /// The most a straight stretch may leave its chord, metres.
     pub straight_tol_m: f64,
 }
 
@@ -111,7 +114,7 @@ pub struct LineupIn<'a> {
 }
 
 /// A cut-through: a run of the design line outside the river that bypasses a loop.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CutThrough {
     /// Design-line chainage where the line leaves the river, metres.
     pub line_from_m: f64,
@@ -124,10 +127,11 @@ pub struct CutThrough {
 }
 
 /// Where a lock stands.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LockPlace {
     /// Design-line chainage of its middle, metres.
     pub line_m: f64,
+    /// Its middle, in the project CRS.
     pub at: Pt,
     /// The unit chord of its stretch, heading upstream.
     pub dir: Pt,
@@ -146,7 +150,7 @@ pub struct LockPlace {
 }
 
 /// Where a weir stands.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct WeirPlace {
     /// River chainage, metres.
     pub river_m: f64,
@@ -166,15 +170,19 @@ pub struct WeirPlace {
 }
 
 /// One chosen weir, its lock and its weir placed.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Placement {
+    /// Counted from the mouth, from 1.
     pub number: usize,
+    /// The engineer's site id, when the site is one of theirs.
     pub site_id: Option<String>,
     /// The site's river chainage, metres: unchanged.
     pub site_river_m: f64,
     /// The site's place on the design line: design-line chainage, metres.
     pub site_line_m: f64,
+    /// Where its lock stands.
     pub lock: LockPlace,
+    /// Where its weir stands.
     pub weir: WeirPlace,
     /// The cut-through it stands at (an index of [`Lineup::cuts`]): lock in the cut, weir on the loop.
     pub cut: Option<usize>,
@@ -207,14 +215,17 @@ impl Placement {
 }
 
 /// The locks and weirs of a design, lined up with the channel.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Lineup {
+    /// The settings it was lined up with.
     pub settings: LineupSettings,
     /// The length of the design line it was lined up on, metres.
     pub line_length_m: f64,
     /// False when there was no river polygon: no weir was checked against the banks.
     pub river_checked: bool,
+    /// The cut-throughs of the design line.
     pub cuts: Vec<CutThrough>,
+    /// The chosen weirs, from the mouth, each with its lock and its weir placed.
     pub weirs: Vec<Placement>,
 }
 

@@ -429,6 +429,17 @@
             "minItems": 3,
             "maxItems": 3
           }
+        },
+        "lineup": {
+          "description": "The lock and the weir of each chosen site, lined up with the refined line (spec 0050) by\nthe optimise stage's rules. Absent when the optimise stage chose no weir, or its pools do\nnot match its weirs.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lineup"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -1451,6 +1462,303 @@
         "river_from",
         "river_to",
         "largest_m"
+      ]
+    },
+    "Lineup": {
+      "description": "The locks and weirs of a design, lined up with the channel.",
+      "type": "object",
+      "properties": {
+        "settings": {
+          "description": "The settings it was lined up with.",
+          "$ref": "#/$defs/LineupSettings"
+        },
+        "line_length_m": {
+          "description": "The length of the design line it was lined up on, metres.",
+          "type": "number",
+          "format": "double"
+        },
+        "river_checked": {
+          "description": "False when there was no river polygon: no weir was checked against the banks.",
+          "type": "boolean"
+        },
+        "cuts": {
+          "description": "The cut-throughs of the design line.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CutThrough"
+          }
+        },
+        "weirs": {
+          "description": "The chosen weirs, from the mouth, each with its lock and its weir placed.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Placement"
+          }
+        }
+      },
+      "required": [
+        "settings",
+        "line_length_m",
+        "river_checked",
+        "cuts",
+        "weirs"
+      ]
+    },
+    "LineupSettings": {
+      "description": "The settings of the line-up.",
+      "type": "object",
+      "properties": {
+        "lock_straight_m": {
+          "description": "The length of straight the lock needs, metres. The optimise stage's `weir_straight_m` until\nthe lock model sets it per lock.",
+          "type": "number",
+          "format": "double"
+        },
+        "lock_search_m": {
+          "description": "How far from the site the lock is searched for, along the design line, metres.",
+          "type": "number",
+          "format": "double"
+        },
+        "straight_tol_m": {
+          "description": "The most a straight stretch may leave its chord, metres.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "lock_straight_m",
+        "lock_search_m",
+        "straight_tol_m"
+      ]
+    },
+    "CutThrough": {
+      "description": "A cut-through: a run of the design line outside the river that bypasses a loop.",
+      "type": "object",
+      "properties": {
+        "line_from_m": {
+          "description": "Design-line chainage where the line leaves the river, metres.",
+          "type": "number",
+          "format": "double"
+        },
+        "line_to_m": {
+          "description": "Design-line chainage where it joins the river again.",
+          "type": "number",
+          "format": "double"
+        },
+        "river_from_m": {
+          "description": "River chainage of the loop's downstream end.",
+          "type": "number",
+          "format": "double"
+        },
+        "river_to_m": {
+          "description": "River chainage of the loop's upstream end.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "line_from_m",
+        "line_to_m",
+        "river_from_m",
+        "river_to_m"
+      ]
+    },
+    "Placement": {
+      "description": "One chosen weir, its lock and its weir placed.",
+      "type": "object",
+      "properties": {
+        "number": {
+          "description": "Counted from the mouth, from 1.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "site_id": {
+          "description": "The engineer's site id, when the site is one of theirs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "site_river_m": {
+          "description": "The site's river chainage, metres: unchanged.",
+          "type": "number",
+          "format": "double"
+        },
+        "site_line_m": {
+          "description": "The site's place on the design line: design-line chainage, metres.",
+          "type": "number",
+          "format": "double"
+        },
+        "lock": {
+          "description": "Where its lock stands.",
+          "$ref": "#/$defs/LockPlace"
+        },
+        "weir": {
+          "description": "Where its weir stands.",
+          "$ref": "#/$defs/WeirPlace"
+        },
+        "cut": {
+          "description": "The cut-through it stands at (an index of [`Lineup::cuts`]): lock in the cut, weir on the loop.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "number",
+        "site_river_m",
+        "site_line_m",
+        "lock",
+        "weir"
+      ]
+    },
+    "LockPlace": {
+      "description": "Where a lock stands.",
+      "type": "object",
+      "properties": {
+        "line_m": {
+          "description": "Design-line chainage of its middle, metres.",
+          "type": "number",
+          "format": "double"
+        },
+        "at": {
+          "description": "Its middle, in the project CRS.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "dir": {
+          "description": "The unit chord of its stretch, heading upstream.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "on_straight": {
+          "description": "The stretch is within `straight_tol_m` of its chord.",
+          "type": "boolean"
+        },
+        "offset_m": {
+          "description": "How far the best stretch found leaves its chord, metres.",
+          "type": "number",
+          "format": "double"
+        },
+        "straight_m": {
+          "description": "The length of straight it needed, metres.",
+          "type": "number",
+          "format": "double"
+        },
+        "search_m": {
+          "description": "How far it was searched for, metres; `None` when it was searched along a cut.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "room_m": {
+          "description": "The length of cut left for it, metres, when that is less than its straight: the locks\nbelow it in the cut took the rest. `None` when it had room.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "required": [
+        "line_m",
+        "at",
+        "dir",
+        "on_straight",
+        "offset_m",
+        "straight_m"
+      ]
+    },
+    "WeirPlace": {
+      "description": "Where a weir stands.",
+      "type": "object",
+      "properties": {
+        "river_m": {
+          "description": "River chainage, metres.",
+          "type": "number",
+          "format": "double"
+        },
+        "at": {
+          "description": "On the river centreline.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "along": {
+          "description": "The river's unit heading there, upstream.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "across": {
+          "description": "The unit line across the river, to the left looking upstream: the weir's line.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "span": {
+          "description": "Where the weir's line meets the banks, metres along `across` from `at` (`left <= 0 <= right`).\n`None` when it does not meet both.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "prefixItems": [
+            {
+              "type": "number",
+              "format": "double"
+            },
+            {
+              "type": "number",
+              "format": "double"
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "in_river": {
+          "description": "The weir's line meets both banks of the river polygon.",
+          "type": "boolean"
+        },
+        "length_m": {
+          "description": "Bank to bank, metres; 0 when it does not meet both.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "river_m",
+        "at",
+        "along",
+        "across",
+        "in_river",
+        "length_m"
       ]
     }
   }

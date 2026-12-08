@@ -389,3 +389,84 @@ fn with_refine_on_the_locks_stand_on_the_refined_line() {
         ol.checks()["lock_on_straight"]
     );
 }
+
+/// The refine stage's errors on the design file `file` when it is opened, or why it cannot be
+/// opened.
+fn refine_errors(file: &Value) -> Vec<String> {
+    match Session::open(&serde_json::to_string(file).unwrap()) {
+        Ok(s) => s
+            .validate()
+            .into_iter()
+            .filter(|e| e.starts_with("/stages/refine/results"))
+            .collect(),
+        Err(e) => vec![e.to_string()],
+    }
+}
+
+/// The refine stage's line-up in the design file `file`, in its one option.
+fn file_lineup(file: &mut Value) -> &mut Value {
+    let options = file["options"].as_array_mut().unwrap();
+    assert_eq!(options.len(), 1, "the case has one option");
+    &mut options[0]["stages"]["refine"]["results"]["lineup"]
+}
+
+/// The refine stage's contract describes its lock line-up (`results.lineup`), as the engine
+/// writes it: a refined design with a line-up is valid, and a line-up of the wrong shape is
+/// refused.
+#[test]
+fn the_refine_schema_describes_the_lineup_and_refuses_a_malformed_one() {
+    let schema: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../schema/stages/refine.1.schema.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let defs = &schema["$defs"];
+    let lineup = &defs["RefineResult"]["properties"]["lineup"];
+    assert!(
+        lineup.to_string().contains("#/$defs/Lineup"),
+        "RefineResult describes `lineup`: {lineup}"
+    );
+    for field in [
+        "settings",
+        "line_length_m",
+        "river_checked",
+        "cuts",
+        "weirs",
+    ] {
+        assert!(
+            defs["Lineup"]["required"]
+                .as_array()
+                .is_some_and(|r| r.contains(&json!(field))),
+            "Lineup requires `{field}`: {}",
+            defs["Lineup"]
+        );
+    }
+
+    let mut file: Value = serde_json::from_str(&refined().to_text()).unwrap();
+    let at = file_lineup(&mut file);
+    assert!(at.is_object(), "the refined design has a line-up: {at}");
+    assert_eq!(refine_errors(&file), Vec::<String>::new());
+
+    let mut wrong_type = file.clone();
+    file_lineup(&mut wrong_type)["weirs"] = json!("none");
+    let mut missing = file.clone();
+    file_lineup(&mut missing)
+        .as_object_mut()
+        .unwrap()
+        .remove("line_length_m");
+    let mut not_an_object = file.clone();
+    *file_lineup(&mut not_an_object) = json!(42);
+    for (case, bad) in [
+        ("wrong type", wrong_type),
+        ("missing field", missing),
+        ("not an object", not_an_object),
+    ] {
+        assert!(
+            !refine_errors(&bad).is_empty(),
+            "a line-up with a {case} is refused"
+        );
+    }
+}
