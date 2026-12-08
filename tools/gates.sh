@@ -20,8 +20,10 @@
 # `owd-py` (the Python extension) is excluded from step 3 as well: PyO3's build script runs Python to find
 # the interpreter, which step 3 forbids. It has no Rust tests; clippy (step 2) and the Wheels workflow build it.
 #
-# The web session (`owd-web`, spec 0011) is excluded from steps 2 and 3: it is built for wasm32, which this
-# fast gate does not do. The `web-app` CI job (and `web-parity` in nightly.yml) builds, lints and tests it.
+# The web session (`owd-web`, spec 0011) is excluded from step 2: it is built for wasm32, which this fast
+# gate does not do. The `web-app` CI job (and `web-parity` in nightly.yml) builds, lints and tests it there.
+# Its native tests (crates/owd-web/tests) do run in step 3: the crate builds natively, as the nightly run
+# of every Rust test shows.
 #
 # The desktop app (`owd-app`, spec 0003) is paused: its code stays in app/src-tauri but it is not a
 # workspace member, so no step here builds or tests it.
@@ -106,11 +108,11 @@ cargo_test_without_python() {
   # so without it a failing cargo test would fall through and the step would report ok.
   local part=()
   [ -n "$PARTITION" ] && part=(--partition "hash:$PARTITION")
-  PATH="$shims:$PATH" CD_PYTHON="$shims/python3" cargo nextest run --workspace --exclude owd-py --exclude owd-web \
+  PATH="$shims:$PATH" CD_PYTHON="$shims/python3" cargo nextest run --workspace --exclude owd-py \
     --all-features --profile "${GATES_NEXTEST_PROFILE:-pr}" ${part[@]+"${part[@]}"} || return 1
   # nextest does not run doctests. They run once: with no partition, or in partition 1.
   if [ -z "$PARTITION" ] || [ "${PARTITION%%/*}" = 1 ]; then
-    PATH="$shims:$PATH" CD_PYTHON="$shims/python3" cargo test --doc --workspace --exclude owd-py --exclude owd-web \
+    PATH="$shims:$PATH" CD_PYTHON="$shims/python3" cargo test --doc --workspace --exclude owd-py \
       --all-features || return 1
   fi
   if [ -e "$marker" ]; then
