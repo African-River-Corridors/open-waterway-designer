@@ -20,6 +20,29 @@ const tid = (b, id) => b.$(`[data-testid="${id}"]`);
 const exists = async (b, id) => (await tid(b, id)).isExisting();
 const pageDoc = (b) => b.execute(async () => (await window.__owdPlatform.call("snapshot")).document);
 const stageStatus = (b) => b.execute(async () => (await window.__owdPlatform.call("snapshot")).stages.map((s) => `${s.name}:${s.status}`).join(" "));
+/** From now on, record in the page every text the step's status line shows, in window.__owdStatusLines.
+ * A MutationObserver sees each change as it happens, and the text each change replaced, so a line that
+ * lasts less than any poll is still recorded. */
+const recordStatus = (b) =>
+  b.execute(() => {
+    const lines = (window.__owdStatusLines = []);
+    const LINE = "[data-testid=progress]";
+    const note = (text) => {
+      const t = text?.trim();
+      if (t && lines.at(-1) !== t) lines.push(t);
+    };
+    const inLine = (n) => !!(n.nodeType === Node.ELEMENT_NODE ? n : n.parentElement)?.closest(LINE);
+    new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.type === "characterData" && inLine(r.target)) note(r.oldValue);
+        for (const n of r.removedNodes) {
+          if (n.nodeType === Node.TEXT_NODE && inLine(r.target)) note(n.data);
+          else if (n.nodeType === Node.ELEMENT_NODE) for (const e of n.matches(LINE) ? [n] : n.querySelectorAll(LINE)) note(e.textContent);
+        }
+      }
+      note(document.querySelector(LINE)?.textContent);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, characterDataOldValue: true });
+  });
 /** The text of every message in the message bar. */
 const messages = (b) => b.execute(() => [...document.querySelectorAll("[data-testid=message-bar] [data-testid]")].map((e) => `${e.getAttribute("data-testid")}: ${e.textContent.trim()}`));
 
@@ -50,23 +73,20 @@ describe("OWD web: Cancel (#584)", () => {
     await until(b, "4b on", async () => (await pageDoc(b)).stages.refine?.settings?.enabled === true);
     const docBefore = await pageDoc(b);
 
+    await recordStatus(b);
     await (await item(b, "run-optimise")).click();
     await (await tid(b, "cancel-optimise")).waitForExist({ timeout: 10000 });
-    // An impatient user: press Cancel every 20 ms while it can be pressed, for up to five seconds, and
-    // note what the step says meanwhile.
-    const seen = await b.execute(async () => {
-      const lines = new Set();
+    // An impatient user: press Cancel every 20 ms while it can be pressed, for up to five seconds.
+    await b.execute(async () => {
       for (const t0 = Date.now(); Date.now() - t0 < 5000; await new Promise((r) => setTimeout(r, 20))) {
         const button = document.querySelector("[data-testid=cancel-optimise]");
-        const line = document.querySelector("[data-testid=progress]");
-        if (line) lines.add(line.textContent.trim());
         if (!button) break;
         if (!button.disabled) button.click();
       }
-      return [...lines];
     });
     await until(b, "the run to end", async () => !(await exists(b, "cancel-optimise")), 120000);
     const said = await messages(b);
+    const seen = await b.execute(() => window.__owdStatusLines);
 
     // The 4b box works: untick it, and the box says so. Then the design records it.
     const box = await item(b, "step-4b-switch");
