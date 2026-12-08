@@ -126,7 +126,10 @@ pub fn check_address(url: &str) -> Result<(), String> {
         return Err(format!(
             "`{}` is not a whole web address: it holds a space or a line break. Copy the link again \
              in one piece, or write each space as %20",
-            shown(url).split_whitespace().collect::<Vec<_>>().join("%20")
+            shown(url)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join("%20")
         ));
     }
     let (scheme, authority, _, _) = split(url)?;
