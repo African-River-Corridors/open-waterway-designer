@@ -130,6 +130,9 @@ describe("OWD web: a project read over the web", () => {
     const b = await start();
     assert.match(await text(b, "web-label"), /nothing is uploaded/);
     await openFromDialog(b, `${data.origin}/files/`);
+    // The red check (a server that ignores Range) fails here on OWD's refusal, not on a timeout.
+    await until(b, "the web project or a refusal", async () => (await exists(b, "error")) || (await exists(b, "project-panel")));
+    assert.equal(await exists(b, "error"), false, (await exists(b, "error")) ? await text(b, "error") : "");
     await opened(b);
     assert.match(await text(b, "web-label"), /Web version: reading from 127\.0\.0\.1; nothing is sent to it\./);
     assert.equal(await text(b, "web-source"), "· Reading from 127.0.0.1; nothing is sent to it.");
@@ -320,6 +323,19 @@ describe("OWD web: a project read over the web", () => {
     await until(b, "the expiry line", async () => (await showMessage(b, "error").catch(() => false)) && (await text(b, "error")) === "This share link has expired: ask for a new one.", 30000);
     assert.notEqual(await call(b, "terrain_info"), null, "the DEM stays open");
     assert.equal((await call(b, "snapshot")).file_name, "reach-a.owd");
+  });
+
+  it("says why a DEM the server refuses could not be read, rather than opening without it as missing", async () => {
+    data.state.token = null;
+    const files = { "design/reach-a.owd": `${data.origin}/files/design/reach-a.owd`, "terrain/reach-a-dem.tif": `${data.origin}/fail500/terrain/reach-a-dem.tif` };
+    fs.mkdirSync(path.join(fixture.dir, "down"), { recursive: true });
+    fs.writeFileSync(path.join(fixture.dir, "down/owd-project.json"), JSON.stringify({ ...fixture.project, files }));
+    const b = await start();
+    await openFromDialog(b, `${data.origin}/files/down/`);
+    // Either answer ends the wait: the test fails on the words, not on a timeout.
+    await until(b, "an answer", async () => (await exists(b, "error")) || (await exists(b, "project-panel")), 60000);
+    assert.equal(await exists(b, "error"), true, "the project opened with no word about its DEM");
+    assert.match(await text(b, "error"), /the server at 127\.0\.0\.1 failed \(HTTP 500\)/i);
   });
 
   it("asks no host but the project's and the app's own while a web project is open", async () => {

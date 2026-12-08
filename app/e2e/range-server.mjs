@@ -8,6 +8,7 @@
 //   /noexpose/<path>  CORS that allows the page but exposes no header (no Content-Range for it)
 //   /norange/<path>   ignores Range and sends the whole file (200)
 //   /expired/<path>   403, as a store does for an expired signature
+//   /fail500/<path>   500, every time, as a server that is down does
 //
 // With OWD_RANGE_SERVER_IGNORE_RANGE=1 in the environment, every path ignores Range, as /norange/
 // does: the red check of web-remote.test.mjs.
@@ -47,6 +48,7 @@ export function rangeServer(root, options = {}) {
       if (req.method === "OPTIONS") return done(204, {}, Buffer.alloc(0));
       if (req.method !== "GET" && req.method !== "HEAD") return done(405, {}, Buffer.from("read only"));
       if (state.token && !url.searchParams.getAll("tok").includes(state.token)) return done(403, { "content-type": "application/xml" }, Buffer.from("<Error><Code>AccessDenied</Code></Error>"));
+      if (mode === "fail500") return done(500, { "content-type": "application/xml" }, Buffer.from("<Error><Code>InternalError</Code></Error>"));
       if (mode === "expired") return done(403, { "content-type": "application/xml" }, Buffer.from("<Error><Code>AccessDenied</Code><Message>Request has expired</Message></Error>"));
       const file = path.join(root, path.normalize(rel));
       if (rel.includes("..") || !fs.existsSync(file) || !fs.statSync(file).isFile()) return done(404, { "content-type": "application/xml" }, Buffer.from("<Error><Code>NoSuchKey</Code></Error>"));
