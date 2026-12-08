@@ -1056,4 +1056,52 @@ mod tests {
             "{e}"
         );
     }
+
+    #[test]
+    fn a_redirect_from_https_to_http_is_refused_whatever_the_host() {
+        // The first address answers 307 to `to`; every other address is the file.
+        struct Hop(MemoryServer, &'static str, &'static str);
+        impl Transport for Hop {
+            fn get(&self, req: &Request) -> Result<Response, String> {
+                if req.url.starts_with(self.1) {
+                    return Ok(Response {
+                        status: 307,
+                        headers: vec![("location".into(), self.2.into())],
+                        body: vec![],
+                    });
+                }
+                self.0.get(req)
+            }
+            fn pause(&self, _: u64) {}
+        }
+        let hop = |from, to| Arc::new(Hop(MemoryServer::new(file(50_000)), from, to));
+        // From https: never on to plain http, not even to this machine.
+        for to in [
+            "http://127.0.0.1:8080/a.tif",
+            "http://localhost/a.tif",
+            "http://[::1]/a.tif",
+            "http://elsewhere.example/a.tif",
+        ] {
+            let e = HttpSource::open(hop("https://h.example/", to), URL, small()).unwrap_err();
+            assert!(e.contains("does not follow"), "{to}: {e}");
+            assert!(!e.contains("SECRET"), "{to}: {e}");
+        }
+        // From plain http to this machine (a test): on to this machine, or to https.
+        for to in [
+            "http://127.0.0.1:8080/b.tif",
+            "https://cdn.example.net/b.tif",
+        ] {
+            let first = "http://localhost:9/p/a.tif?tok=T";
+            HttpSource::open(hop("http://localhost:9/", to), first, small())
+                .unwrap_or_else(|e| panic!("{to}: {e}"));
+        }
+        // From plain http to this machine, never on to plain http elsewhere.
+        let e = HttpSource::open(
+            hop("http://localhost:9/", "http://elsewhere.example/a.tif"),
+            "http://localhost:9/p/a.tif",
+            small(),
+        )
+        .unwrap_err();
+        assert!(e.contains("does not follow"), "{e}");
+    }
 }

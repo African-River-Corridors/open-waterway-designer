@@ -67,3 +67,31 @@ fn an_address_as_a_files_key_is_refused_without_its_signature() {
         assert_hidden("files.", url, &e);
     }
 }
+
+#[test]
+fn a_version_that_is_not_the_number_1_is_named_by_its_type_only() {
+    for url in ADDRESSES {
+        for v in [
+            serde_json::json!(url),
+            serde_json::json!([url]),
+            serde_json::json!({"v": url}),
+        ] {
+            let e = refusal(serde_json::json!({"owd_project": v}));
+            assert_hidden("owd_project", url, &e);
+            assert!(!e.contains("cdn.example.net"), "{v}: {e}");
+        }
+    }
+}
+
+#[test]
+fn a_path_of_the_wrong_kind_is_named_by_its_key_only() {
+    for (key, path) in [
+        ("dem", "terrain/SIGSECRET.png"),
+        ("design", "design/SIGSECRET.json"),
+        ("dem", "terrain\\SIGSECRET.tif"),
+        ("dem", "../SIGSECRET.tif"),
+    ] {
+        let e = refusal(serde_json::json!({"owd_project": 1, key: path}));
+        assert_hidden(key, path, &e);
+    }
+}

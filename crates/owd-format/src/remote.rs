@@ -95,6 +95,11 @@ pub fn redact(text: &str) -> String {
     out
 }
 
+/// `text` with every argument in `args` that holds an address hidden whole (not yet: word by word).
+pub fn redact_among(text: &str, _args: &[String]) -> String {
+    redact(text)
+}
+
 /// A command line, every address in it as [`shown`] gives it. Each argument is taken whole, so a
 /// token that holds a space is hidden to its end.
 pub fn redact_args(args: impl IntoIterator<Item = String>) -> String {
@@ -507,6 +512,44 @@ mod tests {
         ];
         let r = redact_args(args.iter().map(|a| a.to_string()));
         assert_eq!(r, "owd report https://h.example/p/ --kind run");
+    }
+
+    #[test]
+    fn an_argument_that_holds_an_address_is_hidden_whole_wherever_it_is_echoed() {
+        for ws in [' ', '\t', '\u{a0}'] {
+            let token = format!("https://h.example/p/x.tif?tok=AB{ws}WSTAILSECRET");
+            let password = format!("https://me:pa{ws}PWTAILSECRET@h.example/p/");
+            let args = [
+                token.clone(),
+                format!("--dem={token}"),
+                password.clone(),
+                "plain".to_string(),
+            ];
+            for (echo, at) in [
+                (format!("error: unrecognized subcommand '{token}'"), "'"),
+                (
+                    format!("error: unexpected argument '{token}' found x"),
+                    " found x",
+                ),
+                (format!("invalid value '--dem={token}' for"), " for"),
+                (format!("tip: '-- {password}' y"), "/' y"),
+                (format!("no option named `{token}`"), "`"),
+            ] {
+                let r = redact_among(&echo, &args);
+                assert!(!r.contains("TAILSECRET"), "{ws:?}: {r}");
+                assert!(r.contains("h.example/p/") && r.ends_with(at), "{ws:?}: {r}");
+            }
+        }
+        // An argument with no address in it is left alone, and text with no argument in it is
+        // redacted word by word as before.
+        assert_eq!(
+            redact_among("plain words", &["plain".into()]),
+            "plain words"
+        );
+        assert_eq!(
+            redact_among("see https://h.example/?t=S now", &[]),
+            "see https://h.example/ now"
+        );
     }
 
     #[test]

@@ -690,3 +690,68 @@ fn an_address_given_to_any_other_argument_never_shows_its_token_and_is_never_wri
         assert!(made.is_empty(), "{args:?}: made {made:?}");
     }
 }
+
+#[test]
+fn a_token_holding_a_space_a_tab_or_a_no_break_space_never_shows_its_tail() {
+    let d = project("space-token");
+    let doc = d.join("design/reach-a.owd");
+    let doc = doc.to_str().unwrap();
+    for ws in [' ', '\t', '\u{a0}'] {
+        let address = format!("http://127.0.0.1:9/p/x.tif?tok=AB{ws}WSTAILSECRET");
+        let password = format!("http://me:pa{ws}PWTAILSECRET@127.0.0.1:9/p/");
+        let clean = |o: &Output, what: &str| {
+            for s in ["WSTAILSECRET", "PWTAILSECRET"] {
+                assert!(!err(o).contains(s), "{ws:?} {what}: {}", err(o));
+                assert!(!out(o).contains(s), "{ws:?} {what}: {}", out(o));
+            }
+        };
+        // An address that holds a space is a bad address, refused at once, on every path.
+        let dem = format!("--dem={address}");
+        for args in [
+            vec![address.as_str()],
+            vec![password.as_str()],
+            vec!["schema", &address],
+            vec!["volumes", doc, "--terrain-limit-gib", &address],
+            vec!["option", "list", doc, "--rule-set-file", &address],
+            vec!["volumes", doc, "--dem", &address],
+            vec!["volumes", doc, &dem],
+            vec!["report", doc, "--kind", &address],
+            vec!["option", "delete", doc, &address],
+            vec!["report", &address, "--kind", "run"],
+        ] {
+            let o = owd(&args);
+            assert_eq!(code(&o), 2, "{ws:?} {args:?}: {}", err(&o));
+            assert!(
+                err(&o).contains("is not a whole web address"),
+                "{ws:?} {args:?}: {}",
+                err(&o)
+            );
+            assert!(
+                err(&o).contains("127.0.0.1:9/p/"),
+                "{ws:?} {args:?}: {}",
+                err(&o)
+            );
+            clean(&o, &format!("{args:?}"));
+        }
+        // An address inside other words is not refused, and is still hidden to the end of its
+        // argument wherever the argument is echoed.
+        let words = format!("see {address}");
+        let pw_words = format!("see {password}");
+        for args in [
+            vec![words.as_str()],
+            vec![pw_words.as_str()],
+            vec!["schema", &words],
+            vec!["option", "delete", doc, &words],
+            vec!["report", doc, "--kind", &words],
+        ] {
+            let o = owd(&args);
+            assert_eq!(code(&o), 2, "{ws:?} {args:?}: {}", err(&o));
+            assert!(
+                err(&o).contains("127.0.0.1:9/p/"),
+                "{ws:?} {args:?}: {}",
+                err(&o)
+            );
+            clean(&o, &format!("{args:?}"));
+        }
+    }
+}
