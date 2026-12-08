@@ -518,6 +518,11 @@
     if (canProject) chooseProject(api.projectPick);
     else notice = NO_PROJECT;
   }
+  /** Show another option of the design: it becomes the active one. Nothing runs. */
+  async function switchOption(id: string) {
+    const next = await guard(() => api.activateOption(id));
+    if (next) snap = next;
+  }
   function forgetProject() {
     api.projectForget().catch(() => {}).finally(() => (lastProject = null));
   }
@@ -1025,7 +1030,7 @@
           <StartCard {canProject} lastProject={project ? null : lastProject} busy={fileBusy} onProject={() => chooseProject(api.projectPick)} onRiver={startFromRiver} onExample={() => openDoc(api.openExample)} onReopen={() => chooseProject(api.projectReopen)} onForget={forgetProject} onOpenFile={() => openDoc(api.openFile)} onClose={() => (startOpen = false)} />
         {/if}
         {#if stepsShown}
-          <StepsPanel bind:open={stepOpen} bind:minimised={stepsMinimised} bind:inset={stepsInset} status={statusOf} summary={summaryOf} needs={needsOf} {gears} {switches} onGear={(n, button) => openSettings(n, button)} onHide={() => (stepsShown = false)} onOptionGear={(button) => openSettings("option", button)} {optionDot} option={activeOption(snap)} startOnly={startShowing}>
+          <StepsPanel bind:open={stepOpen} bind:minimised={stepsMinimised} bind:inset={stepsInset} status={statusOf} summary={summaryOf} needs={needsOf} {gears} {switches} onGear={(n, button) => openSettings(n, button)} onHide={() => (stepsShown = false)} onOptionGear={(button) => openSettings("option", button)} {optionDot} option={activeOption(snap)} options={snap?.options ?? []} onOption={switchOption} busy={busy !== null} startOnly={startShowing}>
             {#snippet body(step: Step)}
               {#if step.n === 1 && reachView}
                 <StartFromRiver {map} {snap} onSnap={(next) => openDocDone(next)} onError={(m) => (error = m)} onUseVessel={useVessel} bind:picker={reachPicker} />

@@ -363,6 +363,11 @@ impl Session {
         self.edit(|s| s.run_stale().map(|_| ()))
     }
 
+    /// Make another option active, by its id or name: the run view becomes its part. Nothing runs.
+    pub fn activate_option(&mut self, option: &str) -> Js<String> {
+        self.edit(|s| s.activate_option(option))
+    }
+
     /// Run the due stages of one option, by its id (spec 0033, B4). The active option stays.
     pub fn run_option(&mut self, option: &str) -> Js<String> {
         self.edit(|s| s.run_option(option).map(|_| ()))

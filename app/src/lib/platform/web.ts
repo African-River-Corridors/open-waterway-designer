@@ -566,6 +566,7 @@ export async function createWebPlatform(): Promise<Platform> {
     check_custom_vessel: (a) => json("check_custom_vessel", JSON.stringify(a.fields)),
     stretches_geojson: () => json("stretches_geojson"),
     run_stale: () => change("run_stale"),
+    activate_option: (a) => change("activate_option", a.option),
     map_geometry: () => json("map_geometry"),
     option_table: () => json("option_table"),
     hillshade: () => json("hillshade"),

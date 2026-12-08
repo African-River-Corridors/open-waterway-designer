@@ -25,6 +25,7 @@ declare module "*/wasm-pkg/owd_web.js" {
     check_custom_vessel(fields: string): string;
     stretches_geojson(): string;
     run_stale(): string;
+    activate_option(option: string): string;
     load_input(role: string, name: string, bytes: Uint8Array, layer?: string): string;
     load_dem(name: string, bytes: Uint8Array): string;
     load_dem_file(name: string, len: number, read: (start: number, len: number) => Uint8Array): string;

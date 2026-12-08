@@ -824,6 +824,14 @@ fn run_stale(window: Window, state: State<Shared>) -> Reply {
     finish(&window, &guard)
 }
 
+/// Make another option active, by its id or name: the run view becomes its part. Nothing runs.
+#[tauri::command]
+fn activate_option(window: Window, state: State<Shared>, option: String) -> Reply {
+    let mut guard = lock(&state)?;
+    guard.activate_option(&option)?;
+    finish(&window, &guard)
+}
+
 /// Run the due stages of one option, by its id (spec 0033, B4). The active option stays.
 #[tauri::command]
 fn run_option(window: Window, state: State<Shared>, option: String) -> Reply {
@@ -1291,6 +1299,7 @@ pub fn run() {
             check_custom_vessel,
             stretches_geojson,
             run_stale,
+            activate_option,
             run_option,
             run_all_options,
             map_geometry,

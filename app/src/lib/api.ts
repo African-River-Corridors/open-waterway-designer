@@ -276,6 +276,8 @@ export interface Snapshot {
   active_option?: { id: string; name: string } | null;
   /** The preferred option, the one the report and drawings show; null: none preferred. */
   preferred_option?: { id: string; name: string } | null;
+  /** Every option, in file order. */
+  options?: { id: string; name: string }[];
 }
 /** The planned route and the files it needs, as the session gives them. */
 export interface ReachView {
@@ -423,6 +425,8 @@ export const setCustomVessel = (fields: CustomFields) => invoke<Snapshot>("set_c
 /** Check a custom vessel's fields: nothing changes. */
 export const checkCustomVessel = (fields: CustomFields) => invoke<CustomCheck>("check_custom_vessel", { fields });
 export const runStale = () => invoke<Snapshot>("run_stale");
+/** Make another option active, by its id: the steps then show its stages. Nothing runs. */
+export const activateOption = (option: string) => invoke<Snapshot>("activate_option", { option });
 
 export type LonLat = [number, number];
 export interface MapOption {
