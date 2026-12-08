@@ -1,0 +1,101 @@
+{
+  "crs_epsg": 32630,
+  "interpolated_bias_m": 0.5,
+  "measured": 2047,
+  "interpolated": 2904,
+  "files": {
+    "soundings.laz": {
+      "version": "1.4",
+      "point_format": 6,
+      "compressed": true,
+      "point_count": 4951,
+      "synthetic_count": 2904,
+      "point_source_ids": {
+        "1": 2047,
+        "2": 2904
+      },
+      "bounds": [
+        500052.213,
+        599718.179,
+        -1.92,
+        501833.953,
+        600281.877,
+        14.326
+      ],
+      "sum_level_mm": -694969
+    },
+    "soundings-geokeys.las": {
+      "version": "1.2",
+      "point_format": 1,
+      "compressed": false,
+      "point_count": 4951,
+      "synthetic_count": 2904,
+      "point_source_ids": {
+        "1": 4951
+      },
+      "bounds": [
+        500052.213,
+        599718.179,
+        -1.92,
+        501833.953,
+        600281.877,
+        14.326
+      ],
+      "sum_level_mm": -694969
+    },
+    "soundings-source-id.laz": {
+      "version": "1.2",
+      "point_format": 1,
+      "compressed": true,
+      "point_count": 4951,
+      "synthetic_count": 0,
+      "point_source_ids": {
+        "1": 2047,
+        "2": 2904
+      },
+      "bounds": [
+        500052.213,
+        599718.179,
+        -1.92,
+        501833.953,
+        600281.877,
+        14.326
+      ],
+      "sum_level_mm": -694969
+    },
+    "soundings.csv": {
+      "point_count": 4951,
+      "sum_level_mm": -694969
+    },
+    "soundings-measured.txt": {
+      "point_count": 2047,
+      "sum_level_mm": -679278
+    },
+    "soundings-interpolated.txt": {
+      "point_count": 2904,
+      "sum_level_mm": -15691
+    }
+  },
+  "probes": [
+    {
+      "easting": 500936.7,
+      "northing": 599816.805,
+      "level": -1.74,
+      "kind": "measured"
+    },
+    {
+      "easting": 500929.705,
+      "northing": 599796.966,
+      "level": 1.649,
+      "kind": "interpolated"
+    }
+  ],
+  "sha256": {
+    "soundings-geokeys.las": "9aee70ab0a6269347e8293cad79badb524bd3517b4136c50cce426655e33d08c",
+    "soundings-interpolated.txt": "efe31819d83353b1cf05db6c19f66c0b20ec015d94e7082c8cbaa60aac7eae3e",
+    "soundings-measured.txt": "ddaf90772279e13115e14390b3ee51f3bab25ff713fb4d860a5eb47e62dfe4c3",
+    "soundings-source-id.laz": "e542b573bad3efc3dfd18fe99ce369ac8b9bbcff28c88df06ed1a811076decff",
+    "soundings.csv": "ca5395acec16f435a249d90df0a03e612739c5e98c9979b190d99f56e647c823",
+    "soundings.laz": "82004663355c164dd9eabe4df6a77b2575678c6da8f07e77ac795fe9910c1cc8"
+  }
+}
