@@ -78,12 +78,13 @@ pub fn report(flags: ReportFlags) -> Result {
             kind,
             option: flags.option.clone(),
             control: control.clone(),
-            requested_by: Some(
-                std::iter::once("owd".to_string())
+            // The command as typed, every address in it without its token.
+            requested_by: Some(owd_format::remote::redact(
+                &std::iter::once("owd".to_string())
                     .chain(std::env::args().skip(1))
                     .collect::<Vec<_>>()
                     .join(" "),
-            ),
+            )),
         };
         let report = owd_report::build_with(&text, dem.as_ref(), &req, &extras)
             .map_err(|e| input_error(e.to_string()))?;
