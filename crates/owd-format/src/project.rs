@@ -209,15 +209,16 @@ impl Project {
         if let Some(design) = text_of(&raw, "design", "design")? {
             check_path("design", &design)?;
             if !is_design(&design) {
-                return refuse(format!("the design file `design` names must end in `.owd`"));
+                return refuse("the design file `design` names must end in `.owd`".to_string());
             }
         }
         if let Some(dem) = text_of(&raw, "dem", "dem")? {
             check_path("dem", &dem)?;
             if !is_dem(&dem) {
-                return refuse(format!(
+                return refuse(
                     "the DEM `dem` names must be a GeoTIFF, ending in `.tif` or `.tiff`"
-                ));
+                        .to_string(),
+                );
             }
         }
         match raw.get("inputs") {
@@ -293,7 +294,7 @@ impl Project {
         if let Some(p) = path {
             check_path("design", p)?;
             if !is_design(p) {
-                return refuse(format!("the design file `design` names must end in `.owd`"));
+                return refuse("the design file `design` names must end in `.owd`".to_string());
             }
         }
         self.raw.insert("design".into(), json!(path));
@@ -305,9 +306,10 @@ impl Project {
         if let Some(p) = path {
             check_path("dem", p)?;
             if !is_dem(p) {
-                return refuse(format!(
+                return refuse(
                     "the DEM `dem` names must be a GeoTIFF, ending in `.tif` or `.tiff`"
-                ));
+                        .to_string(),
+                );
             }
         }
         self.raw.insert("dem".into(), json!(path));
