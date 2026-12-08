@@ -130,6 +130,11 @@ impl<K: Hash + Eq + Copy, V: Weigh + Clone> Lru<K, V> {
         self.map.len()
     }
 
+    /// Whether `k` is held, without counting a hit or a miss or changing its age.
+    pub fn contains(&self, k: &K) -> bool {
+        self.map.contains_key(k)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }

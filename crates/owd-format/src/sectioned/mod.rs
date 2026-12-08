@@ -1,6 +1,7 @@
 //! Terrain read in sections (COG-1): a large DEM read a block at a time, at the detail asked for.
 //!
 //! - [`source`]: random access to a file's bytes ([`ByteSource`]): memory, a file, a browser file.
+//! - [`http`]: a file over the web, read by HTTP range.
 //! - [`layout`]: the TIFF's directories (BigTIFF too) and one block decoded at a time, any number
 //!   of bands.
 //! - [`cache`]: a least-recently-used cache of decoded blocks within a memory budget.
@@ -11,6 +12,7 @@
 //! - [`write`]: a sectioned copy of a raster, in the cloud-optimised order (`owd dem prepare`).
 
 pub mod cache;
+pub mod http;
 pub mod identity;
 pub mod layout;
 pub mod memory;
@@ -130,6 +132,12 @@ impl ByteSource for DemFile {
     }
     fn shared(&self) -> Option<SharedSource> {
         Some(self.source.clone())
+    }
+    fn prefetch(&self, ranges: &[(u64, u64)]) -> Result<(), String> {
+        self.source.prefetch(ranges)
+    }
+    fn prefetch_budget(&self) -> u64 {
+        self.source.prefetch_budget()
     }
 }
 

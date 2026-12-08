@@ -1,6 +1,6 @@
 //! Random access to the bytes of a file (COG-1): the one thing the sectioned reader needs from where
 //! a file lives. Three sources now: bytes in memory, a file on disk, and (in `owd-web`) a browser
-//! `File` read inside the worker. A later source reads the same byte ranges over HTTP.
+//! `File` read inside the worker; and a file over the web, read by HTTP range ([`super::http`]).
 
 use std::sync::Arc;
 
@@ -39,6 +39,18 @@ pub trait ByteSource: Send + Sync {
     /// reader opened from it holds.
     fn shared(&self) -> Option<SharedSource> {
         None
+    }
+
+    /// Fetch these byte ranges (`(offset, length)`) ahead of the reads that follow, in as few
+    /// requests as the source can. Only a source over the web does anything ([`super::http`]).
+    fn prefetch(&self, _ranges: &[(u64, u64)]) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// The most bytes one [`ByteSource::prefetch`] should ask for; 0 when the source gains nothing
+    /// from it (memory, a file on disk, a browser file), so a reader asks nothing ahead.
+    fn prefetch_budget(&self) -> u64 {
+        0
     }
 }
 
@@ -111,6 +123,12 @@ impl<T: ByteSource + ?Sized> ByteSource for Arc<T> {
     fn shared(&self) -> Option<SharedSource> {
         (**self).shared()
     }
+    fn prefetch(&self, ranges: &[(u64, u64)]) -> Result<(), String> {
+        (**self).prefetch(ranges)
+    }
+    fn prefetch_budget(&self) -> u64 {
+        (**self).prefetch_budget()
+    }
 }
 
 impl<T: ByteSource + ?Sized> ByteSource for &T {
@@ -128,6 +146,12 @@ impl<T: ByteSource + ?Sized> ByteSource for &T {
     }
     fn shared(&self) -> Option<SharedSource> {
         (**self).shared()
+    }
+    fn prefetch(&self, ranges: &[(u64, u64)]) -> Result<(), String> {
+        (**self).prefetch(ranges)
+    }
+    fn prefetch_budget(&self) -> u64 {
+        (**self).prefetch_budget()
     }
 }
 
@@ -207,5 +231,11 @@ impl<S: ByteSource> ByteSource for CountingSource<S> {
         self.reads.fetch_add(1, Relaxed);
         self.bytes.fetch_add(buf.len() as u64, Relaxed);
         self.inner.read_at(offset, buf)
+    }
+    fn prefetch(&self, ranges: &[(u64, u64)]) -> Result<(), String> {
+        self.inner.prefetch(ranges)
+    }
+    fn prefetch_budget(&self) -> u64 {
+        self.inner.prefetch_budget()
     }
 }
