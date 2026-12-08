@@ -841,7 +841,7 @@
       tiles = (await api.basemapTiles()) ?? BASEMAP_TILES;
       choices = await api.sizingChoices();
       snap = await api.snapshot();
-      // A project named in the page's own address (`?project=`, a shared link) opens at once.
+      // A project named in the page's own address (`#project=`, a shared link) opens at once.
       if (isWeb) {
         const given = await api.pageProject();
         if (given) await openWebProject((say) => api.projectOpenAddress(given, false, say));

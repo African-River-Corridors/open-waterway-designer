@@ -993,8 +993,8 @@ export const projectOpenAddress = (address: string, remember: boolean, onProgres
   invoke<(Snapshot & { project_note?: string | null }) | null>("project_open_address", { address, remember, onProgress });
 /** Open the web project remembered in this browser. */
 export const projectReopenWeb = (onProgress: (line: string) => void) => invoke<(Snapshot & { project_note?: string | null }) | null>("project_reopen_web", { onProgress });
-/** The project address in the page's own address (`?project=`), read once; the history entry is
- * replaced by one without the token. null: none. */
+/** The project address in the page's own address (`#project=`, or an old link's `?project=`), read
+ * once; the history entry is replaced by `#project=` without the token. null: none. */
 export const pageProject = () => invoke<string | null>("page_project");
 /** The web DEM's numbers: requests, bytes, and the first refusal that stopped it, if any. */
 export const webStatus = () => invoke<{ requests: number; bytes: number; retries: number; length: number; etag: string | null; problem: string | null } | null>("web_status");

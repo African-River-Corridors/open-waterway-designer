@@ -5,7 +5,7 @@
 import { Host as WorkerHost } from "./host";
 import type { FileDropEvent, Platform, ReachProgress, StageProgress } from "./types";
 import { PROJECT_FILE, allowed, forget, handleFolder, itemState, listing, readAll, remember, remembered, type DirHandleLike, type ProjectFolder } from "../project";
-import { pageAddress, readBody, type WebFile, type WebPlan } from "../webProject";
+import { pageAddress, queryWithoutProject, readBody, type WebFile, type WebPlan } from "../webProject";
 
 /** The design worker, and the requests waiting on it (host.ts). */
 const newHost = (onProgress: (p: StageProgress) => void, onReach: (p: ReachProgress) => void) => new WorkerHost(() => new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }), onProgress, onReach);
@@ -843,23 +843,24 @@ export async function createWebPlatform(): Promise<Platform> {
       if (!last?.address) throw "No project address is remembered in this browser.";
       return openAddress(last.address, last.address !== last.folder, typeof a.onProgress === "function" ? (a.onProgress as (line: string) => void) : () => {});
     },
-    /** The project named in the page's own address (`?project=`), read once: the history entry is
-     * replaced at once with the address without its token, so neither the address bar nor the
-     * history keeps it. */
+    /** The project named in the page's own address (`#project=`, or an old link's `?project=`), read
+     * once. The history entry is replaced at once, before anything is asked, with no project in it, then
+     * with `#project=` and the address without its token: neither the address bar nor the history keeps
+     * the token, and an old link moves to the fragment, which no request holds. */
     page_project: async () => {
-      const given = pageAddress(window.location.search);
+      const search = window.location.search;
+      const given = pageAddress(search, window.location.hash);
       if (!given) return null;
-      let shown = "";
-      try {
-        shown = (await json<WebPlan>("remote_project", given)).shown;
-      } finally {
+      const tidy = (shown: string) => {
         try {
-          const q = shown ? `?project=${encodeURIComponent(shown)}` : "";
-          window.history.replaceState(window.history.state, "", `${window.location.pathname}${q}${window.location.hash}`);
+          const h = shown ? `#project=${encodeURIComponent(shown)}` : "";
+          window.history.replaceState(window.history.state, "", `${window.location.pathname}${queryWithoutProject(search)}${h}`);
         } catch {
           /* no history to tidy */
         }
-      }
+      };
+      tidy("");
+      tidy((await json<WebPlan>("remote_project", given)).shown);
       return given;
     },
     web_status: () => json("web_status"),

@@ -28,13 +28,15 @@ Both open the same project. OWD then:
 3. opens the DEM by range: it reads the header and the tables first, then the blocks as they are needed;
 4. checks which other files the project names are there, with one small request each, and reads an input in full only when you press its **Load** button.
 
-**A link to share.** Add the address to the app's own address as `project=`:
+**A link to share.** Add the address to the app's own address after `#project=`:
 
 ```
-https://www.africanrivercorridors.com/owd/app?project=https://data.example.org/rivers/reach-a/
+https://www.africanrivercorridors.com/owd/app#project=https://data.example.org/rivers/reach-a/
 ```
 
-Whoever opens the link gets the project, read only. Encode the address (`encodeURIComponent`) if it has its own query string. If you do not, put `project=` last.
+Whoever opens the link gets the project, read only. The address goes after `#`, in the part of a link the browser keeps to itself: it is never sent to the app's host, in the page request or in any other. Encode the address (`encodeURIComponent`) if you like; an address with its own query string (a token) also works as it is.
+
+**Old links with `?project=`.** A link made before this release puts the address after `?project=`. It still opens the project, but the browser has already sent the whole address, token and all, to the app's host with the page request, so the token can land in that host's access logs. OWD then moves the address to `#project=`, without its token, at once. Share links in the `#project=` form, and make a new token for an old link that held one.
 
 **On the command line.** Give the address wherever a project folder is taken. The command line reads the same way, and never writes to the address:
 
@@ -82,7 +84,7 @@ OWD adds the same query string to every file it reads from that folder:
 https://data.example.org/rivers/reach-a/terrain/reach-a-dem.tif?sv=2025-01-05&sp=r&sig=AbC123
 ```
 
-**The token stays private.** OWD keeps it in memory for as long as the page is open. It never writes it into the design, an export, a log line, an error message or the page title. Every message shows the address without its query string. A link opened with `?project=…` and a token is replaced in the address bar and the history at once, without the token.
+**The token stays private.** OWD keeps it in memory for as long as the page is open. It never writes it into the design, an export, a log line, an error message or the page title. Every message shows the address without its query string. A link opened with `#project=…` and a token is replaced in the address bar and the history at once, without the token. The app's page sends no `Referer`, so no request it makes names the page's own address.
 
 **Remember on this computer.** Tick it in the dialog, and OWD keeps the address, token and all, in this browser for **Reopen**. Without the tick, an address with a token is not remembered at all, and a reload asks for the link again.
 

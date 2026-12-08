@@ -1,5 +1,5 @@
 // A project read over the web, as the page reaches it: the address in the page's own address
-// (`?project=`), and a file read whole with progress. Which addresses are allowed, what each file's
+// (`#project=`), and a file read whole with progress. Which addresses are allowed, what each file's
 // address is, and the words of every refusal are the engine's (`owd_format::remote` and
 // `owd_format::sectioned::http`), never decided here.
 //
@@ -29,11 +29,26 @@ export interface WebPlan {
   items: { key: string; label: string; path: string | null; url?: string; shown?: string }[];
 }
 
-/** The project address given in the page's own query string as `project=…`, or null. The address
- * may be encoded (`https%3A%2F%2F…`) or not: unencoded, its own query string (a token, with `&`
- * in it) runs to the end of the page's query, so `project=` is read to the end. */
-export function pageAddress(search: string): string | null {
-  const q = search.startsWith("?") ? search.slice(1) : search;
+/** The project address given in the page's own address, or null: `#project=…` in the fragment,
+ * which no request and no Referer holds, else an old link's `?project=…` in the query, which the
+ * browser has already sent to the app's host with the page request. */
+export function pageAddress(search: string, hash = ""): string | null {
+  return projectParam(hash.replace(/^#/, "")) ?? projectParam(search.replace(/^\?/, ""));
+}
+
+/** The page's query without an old link's `project=` (and what follows it, which is the address's
+ * own query when it was not encoded): `?a=1`, or empty. */
+export function queryWithoutProject(search: string): string {
+  const parts = search.replace(/^\?/, "").split("&");
+  const at = parts.findIndex((p) => p.startsWith("project="));
+  const kept = (at < 0 ? parts : parts.slice(0, at)).filter((p) => p);
+  return kept.length ? `?${kept.join("&")}` : "";
+}
+
+/** `project=…` in a query or a fragment (`q`, without its `?` or `#`), or null. The address may be
+ * encoded (`https%3A%2F%2F…`) or not: unencoded, its own query string (a token, with `&` in it) runs
+ * to the end, so `project=` is read to the end. */
+function projectParam(q: string): string | null {
   const at = q.split("&").findIndex((p) => p.startsWith("project="));
   if (at < 0) return null;
   const raw = q.split("&").slice(at).join("&").slice("project=".length);
