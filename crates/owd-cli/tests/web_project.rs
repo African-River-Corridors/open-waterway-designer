@@ -483,15 +483,21 @@ fn a_token_holding_a_quote_mark_never_shows_its_tail() {
             out_dir.to_str().unwrap(),
             "--json",
         ]);
-        assert_eq!(code(&o), 0, "{q}: {}", err(&o));
         clean(&o, "report");
-        let stem = json(&o)["reports"][0]["number"]
-            .as_str()
-            .unwrap()
-            .to_lowercase();
-        let text = std::fs::read_to_string(out_dir.join(format!("{stem}.html"))).unwrap();
-        assert!(text.contains("Asked for by"), "{q}");
-        assert!(!text.contains("QTAILSECRET"), "{q}: report");
+        // The web reader refuses `"`, `<` and `>` in an address (each must be written with %):
+        // the refusal is checked above; a token it sends is checked in the report.
+        if matches!(q, '"' | '<' | '>') {
+            assert_eq!(code(&o), 2, "{q}: {}", err(&o));
+        } else {
+            assert_eq!(code(&o), 0, "{q}: {}", err(&o));
+            let stem = json(&o)["reports"][0]["number"]
+                .as_str()
+                .unwrap()
+                .to_lowercase();
+            let text = std::fs::read_to_string(out_dir.join(format!("{stem}.html"))).unwrap();
+            assert!(text.contains("Asked for by"), "{q}");
+            assert!(!text.contains("QTAILSECRET"), "{q}: report");
+        }
         // clap's refusal of an unknown subcommand.
         let o = owd(&[&address]);
         assert_eq!(code(&o), 2, "{q}: {}", err(&o));
