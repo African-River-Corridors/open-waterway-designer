@@ -104,7 +104,7 @@ pub fn report(flags: ReportFlags) -> Result {
                 .render(format)
                 .map_err(|e| input_error(e.to_string()))?;
             for w in &r.warnings {
-                eprintln!("owd: warning: {}: {w}", report.number);
+                say!("owd: warning: {}: {w}", report.number);
             }
             warnings.extend(r.warnings);
             let name = format!("{}.{}", report.stem(), extension(format));

@@ -1298,6 +1298,18 @@ enum DemSub {
 
 /// Parse the arguments, run the command and give the exit code. The `owd` binary calls this.
 pub fn main() -> ExitCode {
+    // Every argument that holds an address is noted before anything parses it: from here on each
+    // error, report and log line shows it as `shown` gives it, hidden whole to the end of the
+    // argument, whatever its token holds.
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    owd_format::remote::note_args(args.iter().cloned());
+    if let Some(why) = args.iter().find_map(|a| spaced_address(a)) {
+        eprintln!("owd: {}", owd_format::remote::redact(&why));
+        return ExitCode::from(2);
+    }
     let matches = match Cli::command().try_get_matches() {
         Ok(m) => m,
         Err(e) => return usage_error(e),
@@ -1987,6 +1999,19 @@ pub fn main() -> ExitCode {
             ExitCode::from(e.code)
         }
     }
+}
+
+/// The refusal of an argument that is an address holding a space, a tab or a line break (given
+/// alone or as `--flag=ADDRESS`): a bad address, refused before anything runs.
+fn spaced_address(arg: &str) -> Option<String> {
+    let value = match arg.split_once('=') {
+        Some((flag, value)) if flag.starts_with('-') => value,
+        _ => arg,
+    };
+    let spaced = value.chars().any(|c| c.is_whitespace() || c.is_control());
+    (spaced && owd_format::remote::is_address(value))
+        .then(|| owd_format::remote::check_address(value).err())
+        .flatten()
 }
 
 /// The words of an argument clap refused, with no address token in them. A design argument given

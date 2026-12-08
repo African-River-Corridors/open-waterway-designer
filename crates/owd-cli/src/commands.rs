@@ -30,7 +30,7 @@ pub(crate) fn option_checks_outcome(failed: &str) -> Result {
     if STRICT.load(std::sync::atomic::Ordering::Relaxed) {
         Err(Failure { message, code: 1 })
     } else {
-        eprintln!("owd: {message}");
+        say!("owd: {message}");
         Ok(())
     }
 }
@@ -82,7 +82,7 @@ pub(crate) fn touched_text(option: &Value) -> String {
 fn print_sanity(name: &str, v: &Value) {
     for w in v["sanity"]["warnings"].as_array().into_iter().flatten() {
         if let Some(w) = w.as_str() {
-            eprintln!("owd: warning: {name}: {w}");
+            say!("owd: warning: {name}: {w}");
         }
     }
 }
@@ -235,7 +235,7 @@ fn open_unconfirmed(path: &str) -> core::result::Result<Session, Failure> {
     // A file from an older format says what opening it changed (spec 0017: one design line).
     if !QUIET.load(std::sync::atomic::Ordering::Relaxed) {
         for n in session.open_notes() {
-            eprintln!("owd: note: {path}: {n}");
+            say!("owd: note: {path}: {n}");
         }
     }
     load_rule_set_files(&mut session)?;
@@ -265,7 +265,7 @@ fn attach_structures_layer(doc: &str, session: &mut Session) {
     if let Some(line) = said
         && !quiet
     {
-        eprintln!("owd: {line}");
+        say!("owd: {line}");
     }
 }
 
@@ -284,14 +284,14 @@ fn attach_features(doc: &str, session: &mut Session) {
             && let Err(e) = session.attach_features(input, b)
         {
             if !QUIET.load(std::sync::atomic::Ordering::Relaxed) {
-                eprintln!("owd: warning: {e}");
+                say!("owd: warning: {e}");
             }
             continue;
         }
         if let Some(w) = warning
             && !QUIET.load(std::sync::atomic::Ordering::Relaxed)
         {
-            eprintln!("owd: warning: {w}");
+            say!("owd: warning: {w}");
         }
     }
 }
@@ -305,7 +305,7 @@ fn attach_multiplier(doc: &str, session: &mut Session) {
     };
     let warn = |w: String| {
         if !QUIET.load(std::sync::atomic::Ordering::Relaxed) {
-            eprintln!("owd: warning: {w}");
+            say!("owd: warning: {w}");
         }
     };
     let at = doc_dir(doc).join(&p);
@@ -383,9 +383,9 @@ fn with_dem(
         _ => None,
     };
     if let Some(why) = refused {
-        eprintln!("owd: warning: the DEM could not be read over the web: {why}");
+        say!("owd: warning: the DEM could not be read over the web: {why}");
     } else if let Some(w) = session.dem_warning(bytes.as_ref()) {
-        eprintln!("owd: warning: {w}");
+        say!("owd: warning: {w}");
     }
     Ok((session, bytes))
 }
@@ -2492,7 +2492,7 @@ pub fn draw(doc: &str, flags: DrawFlags, json_mode: bool) -> Result {
     for sheet in &sheets {
         let output = drawing::render(sheet).map_err(from_draw)?;
         for w in &output.warnings {
-            eprintln!("owd: warning: sheet {}: {w}", output.number);
+            say!("owd: warning: sheet {}: {w}", output.number);
         }
         let mut names = Vec::new();
         for (name, data) in output.files() {
@@ -3145,7 +3145,7 @@ pub fn reach_with(
         .filter(|_| flags.edge_fit)
         .and_then(owd_reach::edgefit::edge_fit_skip_reason);
     if let Some(why) = &skipped {
-        eprintln!("owd: note: {why}");
+        say!("owd: note: {why}");
     }
     let fitted = match &banks {
         Some(b) if flags.edge_fit && skipped.is_none() => {

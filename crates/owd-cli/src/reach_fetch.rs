@@ -82,7 +82,7 @@ pub fn stderr_reporter() -> impl Fn(&owd_reach::Step) {
         }
         count.set(count.get() + 1);
         if s.total > 0 || new_kind || count.get().is_multiple_of(25) {
-            eprintln!("  {}", s.line());
+            say!("  {}", s.line());
         }
     }
 }

@@ -54,6 +54,7 @@ If a file cannot be read (an expired token, a host that is down, a server error)
 
 - Only `https:` addresses. Plain `http:` is accepted only to your own computer (`localhost`, `127.0.0.1`), for tests.
 - No user name or password in the address. Use a token or pre-signed addresses (below).
+- No space, tab or line break in the address: it is refused at once as a bad address. Write a space as `%20`.
 - A redirect is followed only to an `https:` address, and only as the server gave it. A redirect from `https:` to plain `http:` is refused, whatever the host, so a server on the web cannot send OWD to your own computer. A test server on your own computer over plain `http:` may send OWD on to another such address. OWD never adds your token to an address on another host.
 
 ## Three ways to share
@@ -84,7 +85,7 @@ OWD adds the same query string to every file it reads from that folder:
 https://data.example.org/rivers/reach-a/terrain/reach-a-dem.tif?sv=2025-01-05&sp=r&sig=AbC123
 ```
 
-**The token stays private.** OWD keeps it in memory for as long as the page is open. It never writes it into the design, an export, a log line, an error message or the page title. Every message shows the address without its query string. A link opened with `#project=…` and a token is replaced in the address bar and the history at once, without the token. The app's page sends only its origin as the `Referer` (`https://host/`, never its path, query or fragment), so no request it makes names the page's own address, and an imagery key limited to the app's site still works.
+**The token stays private.** OWD keeps it in memory for as long as the page is open. It never writes it into the design, an export, a log line, an error message or the page title. Every message shows the address without its query string. On the command line, any argument that holds an address is hidden whole from its first `?` or `#` to the end of the argument, even when the token holds a space. A link opened with `#project=…` and a token is replaced in the address bar and the history at once, without the token. The app's page sends only its origin as the `Referer` (`https://host/`, never its path, query or fragment), so no request it makes names the page's own address, and an imagery key limited to the app's site still works.
 
 **Remember on this computer.** Tick it in the dialog, and OWD keeps the address, token and all, in this browser for **Reopen**. Without the tick, an address with a token is not remembered at all, and a reload asks for the link again.
 

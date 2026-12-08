@@ -77,10 +77,69 @@ pub fn shown(url: &str) -> String {
     hide(url)
 }
 
-/// `text` with every web address in it as [`shown`] gives it: a message, a log line. Each word
-/// (a run of text between spaces) is taken on its own: from the first `?` or `#` after an address
-/// starts, the rest of the word is hidden, whatever it holds (a quote mark too).
+/// The arguments this run was given that hold an address (`://`), noted by [`note_args`].
+static GIVEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Note the arguments of this run, before anything parses them. From then on [`redact`] hides each
+/// argument that holds an address whole, to its end, wherever it is echoed: an argument parser's
+/// refusal prints one as given, and a token in it may hold a space.
+pub fn note_args(args: impl IntoIterator<Item = String>) {
+    let mut given = GIVEN.lock().unwrap_or_else(|e| e.into_inner());
+    given.extend(args.into_iter().filter(|a| a.contains("://")));
+}
+
+/// `text` with every web address in it as [`shown`] gives it: a message, a log line. Each
+/// argument noted by [`note_args`] is hidden whole first (see [`redact_among`]).
 pub fn redact(text: &str) -> String {
+    let given = GIVEN.lock().unwrap_or_else(|e| e.into_inner());
+    redact_among(text, &given)
+}
+
+/// `text` with each of `args` that holds an address hidden whole: from the address's scheme to
+/// the end of the argument, it is shown as [`shown`] gives it (scheme, host and path up to the first
+/// `?` or `#`), whatever it holds (a space, a tab, a quote mark). What [`shown`] leaves out of it (a
+/// user name and password, a query string) is then taken out of the text wherever else it stands.
+/// Any other address in the text is then shown word by word (a word is a run of text between
+/// spaces): from the first `?` or `#` after an address starts, the rest of the word is hidden.
+pub fn redact_among(text: &str, args: &[String]) -> String {
+    let mut spans: Vec<(&str, String)> = Vec::new();
+    let mut secrets: Vec<&str> = Vec::new();
+    for arg in args {
+        let Some(at) = arg.find("://") else { continue };
+        let start = arg[..at]
+            .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+            .map_or(0, |n| n + 1);
+        let span = &arg[start..];
+        spans.push((span, hide(span)));
+        // The parts left out: everything from the first `?` or `#`, and each user name and password.
+        let mut rest = span;
+        while let Some(at) = rest.find("://") {
+            let tail = &rest[at + 3..];
+            let authority = &tail[..tail.find('/').unwrap_or(tail.len())];
+            if let Some(n) = authority.rfind('@') {
+                secrets.push(&authority[..n]);
+            }
+            rest = &tail[authority.len()..];
+        }
+        if let Some(n) = span.find(['?', '#']) {
+            secrets.push(&span[n..]);
+        }
+    }
+    // The longest first, so an argument that holds another is hidden whole.
+    spans.sort_by_key(|(span, _)| std::cmp::Reverse(span.len()));
+    secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    let mut out = text.to_string();
+    for (span, shown) in &spans {
+        out = out.replace(span, shown);
+    }
+    for secret in secrets.into_iter().filter(|s| s.chars().count() > 1) {
+        out = out.replace(secret, "");
+    }
+    redact_words(&out)
+}
+
+/// `text` with every web address in it shown word by word: see [`redact_among`].
+fn redact_words(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while !rest.is_empty() {
@@ -93,11 +152,6 @@ pub fn redact(text: &str) -> String {
         rest = &rest[space..];
     }
     out
-}
-
-/// `text` with every argument in `args` that holds an address hidden whole (not yet: word by word).
-pub fn redact_among(text: &str, _args: &[String]) -> String {
-    redact(text)
 }
 
 /// A command line, every address in it as [`shown`] gives it. Each argument is taken whole, so a
