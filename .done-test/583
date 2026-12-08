@@ -1,0 +1,4 @@
+until: #583
+crates/owd-cli/tests/survey_points_cli.rs
+app/e2e/survey-points.test.mjs
+app/e2e/web-survey-points.test.mjs

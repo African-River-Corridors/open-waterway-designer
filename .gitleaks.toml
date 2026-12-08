@@ -1,0 +1,17 @@
+# gitleaks settings for the release-guard secrets check. All the default rules apply.
+[extend]
+useDefault = true
+
+# The examples' expected.json files list the SHA-256 of each fixture file. A file name such
+# as "soundings-geokeys.las" next to a 64-hex hash looks like a generic API key. The allowlist
+# needs both the path and the value to match: any other value in those files, and any hash
+# anywhere else, is still checked. (gitleaks 8.21 honours `condition` only on a rule's own
+# allowlist, not on the global one.)
+[[rules]]
+id = "generic-api-key"
+[rules.allowlist]
+description = "SHA-256 file hashes in example fixtures"
+condition = "AND"
+paths = ['''^examples/.+/expected\.json$''']
+regexTarget = "secret"
+regexes = ['''^[0-9a-f]{64}$''']
