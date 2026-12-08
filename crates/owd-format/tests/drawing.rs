@@ -263,7 +263,7 @@ fn the_design_must_be_ready_and_the_dem_must_be_there() {
     )
     .unwrap_err()
     .to_string();
-    assert!(e.contains("no design line `nope`"), "{e}");
+    assert!(e.contains("there is no option \"nope\""), "{e}");
     // A design whose volumes are stale is not drawn.
     let mut s = Session::open(&text).unwrap();
     s.set_water_profile(&[[0.0, 1.0]]).unwrap();
@@ -310,7 +310,6 @@ fn a_tight_bend_adds_a_section_at_its_middle() {
         "the example needs a tight bend for this test"
     );
     let o = DrawOptions {
-        option: Some("centreline".to_string()),
         ..DrawOptions::default()
     };
     let sheets = drawing::sheets(&s, &t as TerrainSampler, &o).unwrap();
@@ -468,7 +467,6 @@ fn the_gallery_reads_its_spacing_and_extra_sections_from_the_style() {
     let count_bends = |style: Style| {
         let o = DrawOptions {
             style,
-            option: Some("centreline".to_string()),
             ..DrawOptions::default()
         };
         drawing::sheets(&s, &t as TerrainSampler, &o)

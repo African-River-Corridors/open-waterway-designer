@@ -664,6 +664,21 @@ impl Session {
         self.preferred.as_deref()
     }
 
+    /// The option the drawings and the report show when none is named: the preferred one, else
+    /// the active one (spec 0028).
+    pub fn shown_option(&self) -> &str {
+        self.preferred.as_deref().unwrap_or(&self.active)
+    }
+
+    /// This design with `option` (its id or name) active, so its document is that option's run
+    /// view: for the readers of one option, such as the drawings, the report and the trace. `self`
+    /// does not change. An unknown option is refused with the names listed.
+    pub fn with_option(&self, option: &str) -> Result<Session, DesignError> {
+        let mut s = self.clone();
+        s.activate_option(option)?;
+        Ok(s)
+    }
+
     /// The name of the option with id `id`, if there is one. Cheap: unlike `options`, it copies
     /// no option's part, so a snapshot can read it on every change.
     pub fn option_name(&self, id: &str) -> Option<&str> {

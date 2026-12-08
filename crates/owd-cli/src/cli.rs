@@ -807,7 +807,7 @@ enum Command {
         /// Print the drawing documents only, as one JSON object keyed by drawing number.
         #[arg(long, conflicts_with = "out")]
         document: bool,
-        /// The design line, by id or name (default: the design line; a design has one).
+        /// The option to draw, by id or name (default: the preferred option, else the active one).
         #[arg(long, value_name = "NAME")]
         option: Option<String>,
         /// The kinds of sheet, comma separated: xs (cross sections), ts (typical section), so (setting-out table and CSV), pl (plan sheets), ls (long section). Default: all.
@@ -866,7 +866,8 @@ enum Command {
         /// The format: `pdf`, `html`, `docx` or `all`.
         #[arg(long, value_name = "FORMAT", default_value = "pdf")]
         format: String,
-        /// The design line, by id or name (default: the design line; a design has one).
+        /// The option to report on, by id or name (default: the preferred option, else the active
+        /// one).
         #[arg(long, value_name = "NAME")]
         option: Option<String>,
         /// Write the reports into this folder (default: beside the design).
@@ -1196,8 +1197,9 @@ enum Command {
         /// The channel design. `-` is stdin.
         #[arg(value_parser = crate::project::design_arg)]
         doc: String,
-        /// The design line, by id: read the station Rules at its stations (default: one per reach).
-        #[arg(long)]
+        /// The option, by id or name: read the station Rules at the stations of its design line.
+        /// Default: the active option, one station per reach.
+        #[arg(long, value_name = "NAME")]
         option: Option<String>,
         /// With --option: the station spacing, metres.
         #[arg(long, value_name = "M", default_value_t = 10.0)]

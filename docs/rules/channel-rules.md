@@ -146,8 +146,8 @@ notice that the result is a screening result and that the Rules are unverified.
 ### The full Rule Trace: `owd trace`
 
 ```
-owd trace design.owd                         # one station per reach
-owd trace design.owd --option rolling-circle --json
+owd trace design.owd                         # the active option, one station per reach
+owd trace design.owd --option "Option 1" --json   # that option, at stations along its design line
 ```
 
 The trace lists every Rule of every selected set at every object, with its value, limit, margin, outcome,

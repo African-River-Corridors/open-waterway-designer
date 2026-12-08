@@ -965,10 +965,36 @@ pub fn trace(doc: &str, option: Option<&str>, station_m: f64, json_mode: bool) -
             "--station-m must be a positive number of metres",
         ));
     }
+    // the active option, one station per reach; a named option, at the stations of its line
     let session = open(doc)?;
-    let t = session.rule_trace(option, station_m).map_err(from_design)?;
+    let session = match option {
+        Some(o) => session.with_option(o).map_err(from_design)?,
+        None => session,
+    };
+    let name = session
+        .option_name(session.active_option())
+        .unwrap_or_default()
+        .to_string();
+    let line = match option {
+        Some(_) => Some(
+            session
+                .design_lines()
+                .first()
+                .and_then(|l| l["id"].as_str())
+                .map(str::to_string)
+                .ok_or_else(|| {
+                    input_error(format!(
+                        "the option {name} has no design line to trace: run `owd align` first"
+                    ))
+                })?,
+        ),
+        None => None,
+    };
+    let t = session
+        .rule_trace(line.as_deref(), station_m)
+        .map_err(from_design)?;
     let mut human = format!(
-        "# {}\n# {}\n# sets: {}\n# vessel: {}\n",
+        "# {}\n# {}\n# option: {name}\n# sets: {}\n# vessel: {}\n",
         t["notice"].as_str().unwrap_or(""),
         t["rules_notice"].as_str().unwrap_or(""),
         t["sets"]

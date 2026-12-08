@@ -162,9 +162,9 @@
        the heading's option the preferred one (sheetOption). -->
   <SheetList line={selectedId} option={sheetOption(snap)} {table} open={isOpen} onOpen={onSheet} />
   <p class="row sheets-row">
-    <button data-testid="step-sheets" aria-pressed={sheetsOpen} disabled={!table?.rows.length} onclick={onSheets} title="The drawing sheets of the active option, as owd draw makes them">{sheetsOpen ? "Hide the sheets" : "Show the sheets"}</button>
+    <button data-testid="step-sheets" aria-pressed={sheetsOpen} disabled={!table?.rows.length} onclick={onSheets} title="The drawing sheets of the preferred option, else the active one, as owd draw makes them">{sheetsOpen ? "Hide the sheets" : "Show the sheets"}</button>
   </p>
-  <Step7Actions design={snap !== null} line={selectedId} lineName={table?.rows.find((r) => r.id === selectedId)?.name ?? null} rows={table?.rows.length ?? 0} busy={busy !== null} {onExport} {onNotice} {onError} />
+  <Step7Actions design={snap !== null} line={selectedId} option={sheetOption(snap)?.id ?? null} lineName={table?.rows.find((r) => r.id === selectedId)?.name ?? null} rows={table?.rows.length ?? 0} busy={busy !== null} {onExport} {onNotice} {onError} />
 {/if}
 
 <style>

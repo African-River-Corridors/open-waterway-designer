@@ -9,6 +9,7 @@
   let {
     design,
     line,
+    option,
     lineName,
     rows,
     busy,
@@ -20,6 +21,8 @@
     design: boolean;
     /** The design line the report and the sheets show (the table's row id); null: none yet. */
     line: string | null;
+    /** The option the report and the sheets show, by id: the preferred one, else the active one. */
+    option: string | null;
     /** The design line's name, as the table shows it. */
     lineName: string | null;
     /** The quantity table's rows: the exports need one. */
@@ -51,13 +54,13 @@
   }
   const makeReport = () =>
     run("report", async () => {
-      const saved = await api.exportReport(line, reportAsk({ kind, format }, new Date()));
+      const saved = await api.exportReport(option, reportAsk({ kind, format }, new Date()));
       if (saved) onNotice(doneNote("report", saved));
     });
   const downloadSheets = () =>
     run("sheets", async () => {
-      if (!line) return;
-      const saved = await api.exportSheets(line);
+      if (!line || !option) return;
+      const saved = await api.exportSheets(option);
       if (saved) onNotice(doneNote("sheets", saved));
     });
   const exportAs = (k: "geojson" | "csv") => run(k, () => onExport(k));

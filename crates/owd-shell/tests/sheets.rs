@@ -19,7 +19,7 @@ fn opened() -> AppState {
 #[test]
 fn the_view_gets_every_sheet_with_its_svg() {
     let state = opened();
-    let option = "rolling-circle";
+    let option = "opt-1";
     let pages = state.sheets_job(option).pages().unwrap();
     let pages = pages.as_array().unwrap();
     // the same sheets as `owd draw` makes
@@ -50,16 +50,16 @@ fn the_view_gets_every_sheet_with_its_svg() {
 #[test]
 fn exported_pdfs_are_byte_identical_to_owd_draw() {
     let state = opened();
-    let pdfs = state.sheets_job("rolling-circle").pdfs().unwrap();
+    let pdfs = state.sheets_job("opt-1").pdfs().unwrap();
     let dir = std::env::temp_dir().join(format!("owd-sheets-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    // `owd draw FILE --option rolling-circle --out DIR`, through the command itself
+    // `owd draw FILE --option opt-1 --out DIR`, through the command itself
     owd_cli::commands::draw(
         example().to_str().unwrap(),
         owd_cli::commands::DrawFlags {
             out: Some(dir.to_string_lossy().into_owned()),
             documents_only: false,
-            option: Some("rolling-circle".into()),
+            option: Some("opt-1".into()),
             sheets: None,
             revision: None,
             date: None,

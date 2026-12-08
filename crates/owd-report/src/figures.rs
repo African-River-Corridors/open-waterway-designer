@@ -18,11 +18,9 @@ pub struct SheetFigure {
 
 /// The sheets of `kind` for the report's option, or why there are none.
 pub fn sheets(ctx: &Context, kind: SheetKind) -> Result<Vec<SheetFigure>, String> {
+    // the session is the report's option's run view, so its active option is the one to draw
     let options = DrawOptions {
-        option: ctx
-            .option
-            .as_ref()
-            .and_then(|o| o["id"].as_str().map(String::from)),
+        option: Some(ctx.session.active_option().to_string()),
         sheets: vec![kind],
         ..DrawOptions::default()
     };

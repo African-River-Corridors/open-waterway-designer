@@ -16,7 +16,7 @@
   }: {
     /** The design line the sheets draw (the table's row id); null: none yet. */
     line: string | null;
-    /** The option the heading names. */
+    /** The option the heading names and the sheets draw: the preferred one, else the active one. */
     option: StudyOption | null;
     /** The design line's table: a new one after each run, so the sheets are drawn again. */
     table: OptionTable | null;
@@ -28,18 +28,18 @@
 
   let pages = $state<SheetPage[] | null>(null);
   let error = $state<string | null>(null);
-  let drawnFor: { line: string; table: OptionTable | null } | null = null;
+  let drawnFor: { line: string; option: string | null; table: OptionTable | null } | null = null;
   let asked = 0;
 
   $effect(() => {
-    const [id, t] = [line, table];
-    if (!open || (drawnFor && drawnFor.line === id && drawnFor.table === t)) return;
+    const [id, t, o] = [line, table, option?.id ?? null];
+    if (!open || (drawnFor && drawnFor.line === id && drawnFor.option === o && drawnFor.table === t)) return;
     const ask = ++asked;
     pages = null;
     error = null;
-    drawnFor = id ? { line: id, table: t } : null;
-    if (!id) return;
-    api.sheets(id).then(
+    drawnFor = id ? { line: id, option: o, table: t } : null;
+    if (!id || !o) return;
+    api.sheets(o).then(
       (p) => {
         if (ask === asked) pages = p;
       },

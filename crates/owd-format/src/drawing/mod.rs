@@ -88,7 +88,7 @@ impl SheetKind {
 /// What `draw` is asked for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawOptions {
-    /// The design line option, by id or name. `None` is the first option.
+    /// The option, by id or name (spec 0033). `None` is the preferred option, else the active one.
     pub option: Option<String>,
     /// The kinds of sheet to draw.
     pub sheets: Vec<SheetKind>,
@@ -204,7 +204,8 @@ impl From<DesignError> for DrawError {
     }
 }
 
-/// The drawing documents of a design line option, checked against the design's results.
+/// The drawing documents of an option (`options.option`; default the preferred one, else the
+/// active one), checked against the design's results.
 pub fn sheets(
     session: &Session,
     terrain: TerrainSampler,
@@ -220,7 +221,9 @@ pub fn sheets_with(
     options: &DrawOptions,
     background: &Background,
 ) -> Result<Vec<Sheet>, DrawError> {
-    let option_id = resolve_option(session, options.option.as_deref())?;
+    let shown = session.with_option(options.option.as_deref().unwrap_or(session.shown_option()))?;
+    let session = &shown;
+    let option_id = line_id(session)?;
     let stations = stations(session, &option_id, terrain, options)?;
     let walk = &stations.walk;
     let mut out = Vec::new();
@@ -345,19 +348,16 @@ pub(super) fn worst_chainages(session: &Session, option_id: &str) -> Vec<f64> {
         .collect()
 }
 
-/// The id of the option asked for: by id or by name, or the first option.
-fn resolve_option(session: &Session, asked: Option<&str>) -> Result<String, DrawError> {
-    let list = session.design_lines();
-    let found = match asked {
-        None => list.first(),
-        Some(a) => list.iter().find(|o| o["id"] == a || o["name"] == a),
-    };
-    match (found, asked) {
-        (Some(o), _) => Ok(o["id"].as_str().unwrap_or_default().to_string()),
-        (None, Some(a)) => Err(DrawError::Input(format!("there is no design line `{a}`"))),
-        (None, None) => Err(DrawError::Input(
-            "the design has no design line to draw: run `owd align` first".into(),
-        )),
+/// The id of the design line of the session's option: an option has one.
+fn line_id(session: &Session) -> Result<String, DrawError> {
+    match session.design_lines().first() {
+        Some(o) => Ok(o["id"].as_str().unwrap_or_default().to_string()),
+        None => Err(DrawError::Input(format!(
+            "the option {} has no design line to draw: run `owd align` first",
+            session
+                .option_name(session.active_option())
+                .unwrap_or_default()
+        ))),
     }
 }
 

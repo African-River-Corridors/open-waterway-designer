@@ -113,7 +113,8 @@ impl Control {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     pub kind: Kind,
-    /// The design line option, by id or name (default: the first, as `owd draw`).
+    /// The option, by id or name (spec 0033; default: the preferred one, else the active one, as
+    /// `owd draw`).
     pub option: Option<String>,
     pub control: Control,
     /// What asked for the report (the command line, or the app and its platform), for the run
@@ -255,7 +256,10 @@ pub fn build_with<S: ByteSource + ?Sized>(
     let held = dem;
     let dem: Option<&dyn ByteSource> = held.as_ref().map(|d| d as &dyn ByteSource);
     let session = Session::open(design).map_err(|e| ReportError::Design(e.to_string()))?;
-    let mut ctx = Context::new(&session, dem, req.option.as_deref())?;
+    let session = session
+        .with_option(req.option.as_deref().unwrap_or(session.shown_option()))
+        .map_err(|e| ReportError::Design(e.to_string()))?;
+    let mut ctx = Context::new(&session, dem);
     ctx.building_conflicts = extras.building_conflicts.clone();
     let number = format!("OWD-{}-{}", design_code(&ctx.title), req.kind.code());
     let mut assets = Vec::new();
@@ -327,42 +331,29 @@ pub(crate) struct Context<'a> {
     pub doc: &'a Value,
     pub dem: Option<&'a dyn ByteSource>,
     pub title: String,
-    /// The chosen design line option (from `options`), if the design has one.
+    /// The design line of the chosen option, if it has one. `session` is that option's run view.
     pub option: Option<Value>,
     /// The buildings and the channel (BLD-1), from the caller.
     pub building_conflicts: Option<Value>,
 }
 
 impl<'a> Context<'a> {
-    fn new(
-        session: &'a Session,
-        dem: Option<&'a dyn ByteSource>,
-        asked: Option<&str>,
-    ) -> Result<Context<'a>, ReportError> {
+    fn new(session: &'a Session, dem: Option<&'a dyn ByteSource>) -> Context<'a> {
         let doc = session.document();
-        let list = session.design_lines();
-        let option = match asked {
-            None => list.first().cloned(),
-            Some(a) => Some(
-                list.iter()
-                    .find(|o| o["id"] == a || o["name"] == a)
-                    .cloned()
-                    .ok_or_else(|| ReportError::Design(format!("there is no design line `{a}`")))?,
-            ),
-        };
+        let option = session.design_lines().first().cloned();
         let title = doc["project"]["title"]
             .as_str()
             .filter(|t| !t.trim().is_empty())
             .unwrap_or("Channel design")
             .to_string();
-        Ok(Context {
+        Context {
             session,
             doc,
             dem,
             title,
             option,
             building_conflicts: None,
-        })
+        }
     }
 
     /// The volumes stage's row of the chosen option.
