@@ -193,10 +193,15 @@ describe("OWD web: a project read over the web", () => {
     assert.equal(await b.execute(() => window.location.search), "");
     assert.equal(await b.execute(() => window.location.hash), `#project=${encodeURIComponent(`${data.origin}/files/`)}`, "the history entry has no token");
     // The app's own host: the page and every file of it asked, none with the token in its path, its
-    // query or its Referer (the fragment is never sent, and the page sends no Referer).
+    // query or its Referer (the fragment is never sent, and the page's Referer is its origin only).
     assert.ok(app.seen.length > 5, JSON.stringify(app.seen));
     const leaks = app.seen.filter((s) => s.url.includes(TOKEN) || s.referer.includes(TOKEN));
     assert.deepEqual(leaks, [], "no request to the app's host holds the token");
+    // strict-origin: the page names its origin, so an imagery key limited by referrer still works,
+    // and never its path, query or fragment.
+    const referers = [...new Set(app.seen.map((s) => s.referer).filter(Boolean))];
+    assert.ok(referers.includes(`${app.origin}/`), `the page sends its origin as Referer: ${JSON.stringify(referers)}`);
+    assert.deepEqual(referers.filter((r) => /\/owd\/app([?#]|$)|project=/.test(r)), [], "no Referer names the page's own address");
     assert.ok(!(await b.getUrl()).includes(TOKEN));
     assert.ok(!(await b.getTitle()).includes(TOKEN));
     assert.ok(!(await b.execute(() => document.documentElement.outerHTML)).includes(TOKEN), "the DOM holds no token");
