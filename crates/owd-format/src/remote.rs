@@ -390,4 +390,31 @@ mod tests {
             .unwrap();
         assert!(Files::of(&bad).unwrap_err().contains("files.a.tif"));
     }
+
+    #[test]
+    fn a_files_entry_of_the_wrong_type_is_named_by_its_type_never_its_value() {
+        for (files, kind) in [
+            (
+                r#"{"a.tif": {"url": "https://cdn.example.net/a.tif?X-Amz-Signature=S1"}}"#,
+                "an object",
+            ),
+            (
+                r#"{"a.tif": ["https://cdn.example.net/a.tif?X-Amz-Signature=S1"]}"#,
+                "a list",
+            ),
+            (
+                r#"["https://cdn.example.net/a.tif?X-Amz-Signature=S1"]"#,
+                "a list",
+            ),
+            (
+                r#""https://cdn.example.net/a.tif?X-Amz-Signature=S1""#,
+                "text",
+            ),
+        ] {
+            let p = Project::parse(&format!(r#"{{"owd_project": 1, "files": {files}}}"#)).unwrap();
+            let e = Files::of(&p).unwrap_err();
+            assert!(e.contains(kind), "{files}: {e}");
+            assert!(!e.contains("S1") && !e.contains("cdn.example.net"), "{e}");
+        }
+    }
 }

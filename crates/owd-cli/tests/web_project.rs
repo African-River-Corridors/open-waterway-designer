@@ -358,3 +358,160 @@ fn a_project_from_an_address_lists_its_options_and_writes_none_back() {
     assert_eq!(code(&o), 0, "{}", err(&o));
     assert!(server.seen().iter().all(|s| s.method == "GET"));
 }
+
+/// The project's `owd-project.json` with a `files` map: each path read from the address given.
+fn map_files(d: &Path, files: &[(&str, String)]) {
+    let p = d.join("owd-project.json");
+    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+    v["files"] = files
+        .iter()
+        .map(|(k, u)| (k.to_string(), Value::from(u.as_str())))
+        .collect::<serde_json::Map<_, _>>()
+        .into();
+    std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+}
+
+/// A port on this machine nothing listens on.
+fn dead_port() -> u16 {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    l.local_addr().unwrap().port()
+}
+
+#[test]
+fn a_design_address_that_cannot_be_read_never_shows_its_token() {
+    let d = project("wrong-token");
+    let server = Server::start(d.clone());
+    *server.state.token.lock().unwrap() = Some("RIGHT-T0KEN".into());
+    let copy = Path::new(env!("CARGO_TARGET_TMPDIR")).join("web-wrong-token.owd");
+    // A wrong token, and a host that is down: the command line says why, never the token.
+    for (address, why) in [
+        (
+            format!("{}/files/?sv=1&tok=WRONG-T0KEN", server.origin),
+            "this share link has expired: ask for a new one",
+        ),
+        (
+            format!(
+                "http://127.0.0.1:{}/files/?sv=1&tok=WRONG-T0KEN",
+                dead_port()
+            ),
+            "could not reach 127.0.0.1",
+        ),
+    ] {
+        let o = owd(&["volumes", &address, "-o", copy.to_str().unwrap()]);
+        assert_eq!(code(&o), 2, "{}", err(&o));
+        assert!(err(&o).contains(why), "{}", err(&o));
+        assert!(!err(&o).contains("WRONG-T0KEN"), "{}", err(&o));
+        assert!(!out(&o).contains("WRONG-T0KEN"), "{}", out(&o));
+    }
+}
+
+/// The text of the Word file: its `word/document.xml`.
+fn docx_text(bytes: Vec<u8>) -> String {
+    let url = "file:///report.docx";
+    let r = owd_reach::ReplayFetch::new().with_response(url, bytes.clone());
+    let z = owd_reach::zip::RemoteZip::open(&r, url, bytes.len() as u64).unwrap();
+    String::from_utf8(z.read(&r, z.member("word/document.xml").unwrap()).unwrap()).unwrap()
+}
+
+#[test]
+fn the_run_report_of_a_web_project_records_the_address_without_its_token() {
+    let d = project("report-token");
+    let server = Server::start(d.clone());
+    *server.state.token.lock().unwrap() = Some("SECRET-T0KEN".into());
+    let address = format!("{}/files/?sv=1&tok=SECRET-T0KEN", server.origin);
+    let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("web-report-token");
+    let _ = std::fs::remove_dir_all(&out_dir);
+    for format in ["html", "docx"] {
+        let o = owd(&[
+            "report",
+            &address,
+            "--kind",
+            "run",
+            "--format",
+            format,
+            "--out",
+            out_dir.to_str().unwrap(),
+            "--json",
+        ]);
+        assert_eq!(code(&o), 0, "{}", err(&o));
+        let v = json(&o);
+        let stem = v["reports"][0]["number"].as_str().unwrap().to_lowercase();
+        let file = out_dir.join(format!("{stem}.{format}"));
+        let text = match format {
+            "docx" => docx_text(std::fs::read(&file).unwrap()),
+            _ => std::fs::read_to_string(&file).unwrap(),
+        };
+        assert!(text.contains("Asked for by"), "{format}: {text}");
+        assert!(
+            text.contains(&format!("{}/files/", server.origin)),
+            "{format}"
+        );
+        assert!(!text.contains("SECRET-T0KEN"), "{format}");
+        assert!(!err(&o).contains("SECRET-T0KEN") && !out(&o).contains("SECRET-T0KEN"));
+    }
+}
+
+#[test]
+fn a_report_or_a_dem_fetch_beside_a_web_design_is_refused() {
+    let d = project("beside");
+    let server = Server::start(d.clone());
+    let address = format!("{}/files/", server.origin);
+    // No --out: the reports would go beside the design, which is read only.
+    let o = owd(&["report", &address, "--kind", "run", "--format", "html"]);
+    assert_eq!(code(&o), 2, "{}\n{}", out(&o), err(&o));
+    assert!(err(&o).contains("is read only"), "{}", err(&o));
+    assert!(err(&o).contains("--out"), "{}", err(&o));
+    assert!(!out(&o).contains("wrote"), "{}", out(&o));
+
+    // fetch-dem writes the DEM beside the design: refused before any tile is asked for.
+    struct NoTiles(std::sync::atomic::AtomicUsize);
+    impl owd_cli::fetch::Fetcher for NoTiles {
+        fn get(
+            &self,
+            _: owd_format::design::dem_source::TileId,
+            _: &str,
+        ) -> Result<Vec<u8>, owd_cli::fetch::GetError> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Err(owd_cli::fetch::GetError::Withheld)
+        }
+    }
+    let tiles = NoTiles(Default::default());
+    let doc = owd_cli::project::design_arg(&address).unwrap();
+    let e = owd_cli::commands::fetch_dem_with(&doc, 500.0, None, None, true, &tiles).unwrap_err();
+    owd_cli::remote::clean_up();
+    assert!(e.message.contains("is read only"), "{}", e.message);
+    assert_eq!(tiles.0.load(std::sync::atomic::Ordering::Relaxed), 0);
+    let o = owd(&["fetch-dem", &address]);
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    assert!(err(&o).contains("is read only"), "{}", err(&o));
+}
+
+#[test]
+fn a_dem_that_cannot_be_read_over_the_web_is_said_as_the_server_answered() {
+    let d = project("dem-fails");
+    let server = Server::start(d.clone());
+    let address = format!("{}/files/", server.origin);
+    let copy = Path::new(env!("CARGO_TARGET_TMPDIR")).join("web-dem-fails.owd");
+    let dem = "terrain/reach-a-dem.tif";
+    for (url, why) in [
+        (
+            format!("http://127.0.0.1:{}/{dem}", dead_port()),
+            "could not reach 127.0.0.1",
+        ),
+        (
+            format!("{}/fail500/{dem}", server.origin),
+            "failed (HTTP 500)",
+        ),
+        (
+            format!("{}/redirect/{dem}", server.origin),
+            "which OWD does not follow",
+        ),
+    ] {
+        map_files(&d, &[(dem, url)]);
+        let o = owd(&["volumes", &address, "-o", copy.to_str().unwrap()]);
+        assert_eq!(code(&o), 2, "{}", err(&o));
+        assert!(err(&o).contains(why), "{why}: {}", err(&o));
+        assert!(!err(&o).contains("Put the file back"), "{}", err(&o));
+        assert!(!err(&o).contains("is missing"), "{}", err(&o));
+    }
+}

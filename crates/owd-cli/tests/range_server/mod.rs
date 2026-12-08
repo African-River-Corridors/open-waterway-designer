@@ -6,6 +6,8 @@
 //! - `/norange/<path>`: ignores `Range` and sends the whole file (status 200).
 //! - `/nocr/<path>`: answers a range with 206 but no `Content-Range`.
 //! - `/expired/<path>`: 403, as a store does for an expired signature.
+//! - `/fail500/<path>`: 500, every time, as a server that is down does.
+//! - `/redirect/<path>`: 302 to a plain-http address on another machine, which OWD does not follow.
 //!
 //! With a token set, every request must carry `?tok=<token>` (anywhere in its query) or gets 403.
 //! Every request is noted (method, path, query, range, bytes sent) for the tests to check.
@@ -137,6 +139,7 @@ fn serve(stream: TcpStream, st: &State) -> std::io::Result<()> {
             let reason = match status {
                 200 => "OK",
                 206 => "Partial Content",
+                302 => "Found",
                 403 => "Forbidden",
                 404 => "Not Found",
                 416 => "Range Not Satisfiable",
@@ -166,6 +169,13 @@ fn serve(stream: TcpStream, st: &State) -> std::io::Result<()> {
         if !token_ok || mode == "expired" {
             note.status = 403;
             respond(&mut out, 403, &[], b"<Error>AccessDenied</Error>", false)?;
+        } else if mode == "fail500" {
+            note.status = 500;
+            respond(&mut out, 500, &[], b"<Error>InternalError</Error>", false)?;
+        } else if mode == "redirect" {
+            note.status = 302;
+            let to = ("Location".to_string(), format!("http://example.org/{rel}"));
+            respond(&mut out, 302, &[to], b"", false)?;
         } else if meta.is_none() || rel.contains("..") {
             note.status = 404;
             respond(&mut out, 404, &[], b"<Error>NoSuchKey</Error>", false)?;
