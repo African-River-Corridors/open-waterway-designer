@@ -9,7 +9,7 @@ target="${CARGO_TARGET_DIR:-$(cd .. && pwd)/target}"
 export OWD_CLI="${OWD_CLI:-$target/release/owd}"
 [ -x "$OWD_CLI" ] || { echo "e2e-web: no CLI at $OWD_CLI (cargo build --release -p owd-cli)" >&2; exit 1; }
 npx vite build --config vite.web.config.ts --mode test --outDir dist-web-test
-node --test --test-concurrency=1 e2e/host.test.mjs e2e/words.test.mjs e2e/steps.test.mjs e2e/sheet-list.test.mjs e2e/step7-actions.test.mjs e2e/results.test.mjs e2e/messages.test.mjs e2e/imagery.test.mjs e2e/layers.test.mjs e2e/legend.test.mjs e2e/terrain3d.test.mjs e2e/contours.test.mjs e2e/channel.test.mjs e2e/project.test.mjs e2e/structures.test.mjs e2e/features.test.mjs e2e/roads.test.mjs e2e/vessel.test.mjs e2e/structures-layer.test.mjs e2e/sea-charts.test.mjs
+node --test --test-concurrency=1 e2e/host.test.mjs e2e/host-cancel.test.mjs e2e/words.test.mjs e2e/words-cancel.test.mjs e2e/steps.test.mjs e2e/steps-refine-wait.test.mjs e2e/sheet-list.test.mjs e2e/step7-actions.test.mjs e2e/results.test.mjs e2e/messages.test.mjs e2e/imagery.test.mjs e2e/layers.test.mjs e2e/legend.test.mjs e2e/terrain3d.test.mjs e2e/contours.test.mjs e2e/channel.test.mjs e2e/project.test.mjs e2e/structures.test.mjs e2e/features.test.mjs e2e/roads.test.mjs e2e/vessel.test.mjs e2e/structures-layer.test.mjs e2e/sea-charts.test.mjs
 # Every browser test file starts Chrome through e2e/browser.mjs, which gives each Chrome a profile folder
 # of its own and removes it. A Chrome started any other way gets chromedriver's scoped_dir folder, which on
 # a Mac goes to the shared temp folder, where the count below cannot see it.
@@ -40,6 +40,8 @@ web() {
 web --test-timeout=120000 e2e/web-launch.test.mjs
 web --test-timeout=300000 e2e/web-smoke.test.mjs
 web --test-timeout=300000 e2e/web-project.test.mjs
+web --test-timeout=300000 e2e/web-cancel.test.mjs
+web --test-timeout=300000 e2e/web-imagery-panel.test.mjs
 web --test-timeout=600000 e2e/web-menu.test.mjs
 web --test-timeout=900000 e2e/web-steps.test.mjs
 web --test-timeout=600000 e2e/web-step7.test.mjs

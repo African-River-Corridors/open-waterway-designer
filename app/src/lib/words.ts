@@ -1,5 +1,6 @@
 // Plain words for the screen: pure functions, so a test can reach them without a browser.
 // The engine's messages stay as they are; the app says them in the words a reader needs.
+import { STEPS } from "./steps.ts";
 
 /** The last part of a path, either slash: the file name. */
 export function fileNameOf(path: string): string {
@@ -23,6 +24,7 @@ export function sectionReason(error: string, stages: { name: string; status: str
 /** A warning from the engine about the DEM file, with the file name instead of the stored path and
  * what to do. Any other warning comes back as it was. */
 export function plainWarning(w: string): string {
+  if (w === "cancelled" || w === "cancelled: the design is as it was") return CANCELLED;
   const stop = /^the DEM `(.+)` is missing: the (\w+) stage cannot run without it$/.exec(w);
   if (stop) return `The DEM file ${fileNameOf(stop[1])} was not found, so the ${stop[2]} stage cannot run. Load the DEM with its Load button.`;
   const m = /^the DEM `(.+)` (is missing|has changed since its hash was recorded): the volumes may no longer hold$/.exec(w);
@@ -31,6 +33,16 @@ export function plainWarning(w: string): string {
   return m[2] === "is missing"
     ? `The DEM file ${name} was not found. Load the DEM with its Load button; until then the volumes may not hold.`
     : `The DEM file ${name} has changed since it was loaded. Load the DEM again with its Load button; until then the volumes may not hold.`;
+}
+
+/** What a call cut off by Cancel says (#584), in place of the engine's bare "cancelled". */
+const CANCELLED = "Cancelled: the work stopped before it finished, and the design is as it was. Start it again when you are ready.";
+
+/** A step's run that was cancelled (#584): what stopped, that the design is as it was, and what to do next. */
+export function cancelledRun(stage: string): string {
+  const step = STEPS.find((s) => s.stage === stage);
+  const what = step ? `Step ${step.n}, ${step.name},` : `The ${stage} run`;
+  return `${what} was cancelled. The design is as it was before you pressed Run. Press Run to start it again.`;
 }
 
 /** An engine note as a sentence on the screen: a capital first letter, a full stop, and names
