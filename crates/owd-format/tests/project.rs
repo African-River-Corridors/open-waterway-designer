@@ -119,7 +119,8 @@ fn an_absolute_path_is_refused_with_the_key_and_what_to_write() {
     ] {
         let m = refused(&json!({"owd_project": 1, "dem": path}).to_string());
         assert!(m.contains("`dem`"), "{m}");
-        assert!(m.contains(path), "{m}");
+        // The key, never the value: a value may be a pre-signed address.
+        assert!(!m.contains(path), "{m}");
         assert!(m.contains("absolute path"), "{m}");
         assert!(m.contains("from the project folder"), "{m}");
     }

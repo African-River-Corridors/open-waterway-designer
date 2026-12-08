@@ -391,7 +391,8 @@ impl Address {
     /// The address of a file of the project, by its path from the folder: the `files` map's address
     /// as given, else the folder's address and the path, with the token.
     pub fn file(&self, path: &str) -> Result<String, String> {
-        check_path(path, path).map_err(|e| e.to_string())?;
+        // Named by what it is, never by its text: it may come from the project's file.
+        check_path("path", path).map_err(|e| e.to_string())?;
         Ok(match self.files.get(path) {
             Some(url) => url.to_string(),
             None => self.in_folder(path),

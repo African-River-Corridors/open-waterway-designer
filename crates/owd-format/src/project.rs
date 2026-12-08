@@ -73,12 +73,11 @@ fn refuse<T>(message: String) -> Result<T, ProjectError> {
     Err(ProjectError(crate::remote::redact(&message)))
 }
 
-/// Check one path of the text file. `key` names it in the message (`dem`, `inputs.centreline`).
-/// A path that is a web address is named as [`shown`](crate::remote::shown) gives it.
+/// Check one path of the text file. `key` names it in the message (`dem`, `inputs.centreline`);
+/// the path itself is never shown, as it may be a pre-signed address.
 pub fn check_path(key: &str, path: &str) -> Result<(), ProjectError> {
     let example = "such as `terrain/reach-a-dem.tif`";
     let key = &crate::remote::redact_arg(key);
-    let said = &crate::remote::redact_arg(path);
     if path.trim().is_empty() {
         return refuse(format!(
             "`{key}` is empty: give a path inside the project folder, or null for none"
@@ -86,24 +85,24 @@ pub fn check_path(key: &str, path: &str) -> Result<(), ProjectError> {
     }
     if path.contains('\\') {
         return refuse(format!(
-            "`{key}` is `{said}`: write the path with forward slashes (`/`), {example}"
+            "`{key}` holds a back slash: write the path with forward slashes (`/`), {example}"
         ));
     }
     let bytes = path.as_bytes();
     let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
     if path.starts_with('/') || path.starts_with('~') || drive || path.contains("://") {
         return refuse(format!(
-            "`{key}` is `{said}`, an absolute path: give the path from the project folder, {example}"
+            "`{key}` is an absolute path or a web address: give the path from the project folder, {example}"
         ));
     }
     if path.split('/').any(|part| part == "..") {
         return refuse(format!(
-            "`{key}` is `{said}`: a path may not leave the project folder (`..`)"
+            "`{key}` holds `..`: a path may not leave the project folder (`..`)"
         ));
     }
     if path.split('/').any(|part| part.is_empty() || part == ".") {
         return refuse(format!(
-            "`{key}` is `{said}`: write it as plain folder and file names with one `/` between them, {example}"
+            "`{key}` holds an empty or `.` part: write it as plain folder and file names with one `/` between them, {example}"
         ));
     }
     Ok(())
@@ -195,8 +194,12 @@ impl Project {
                     ));
                 }
                 _ => {
+                    let kind = match v {
+                        Value::Number(_) => "another number",
+                        other => crate::remote::kind_of(other),
+                    };
                     return refuse(format!(
-                        "`owd_project` must be the number {PROJECT_VERSION}, not `{v}`"
+                        "`owd_project` must be the number {PROJECT_VERSION}, not {kind}"
                     ));
                 }
             },
@@ -206,16 +209,14 @@ impl Project {
         if let Some(design) = text_of(&raw, "design", "design")? {
             check_path("design", &design)?;
             if !is_design(&design) {
-                return refuse(format!(
-                    "`design` is `{design}`: the design file must end in `.owd`"
-                ));
+                return refuse(format!("the design file `design` names must end in `.owd`"));
             }
         }
         if let Some(dem) = text_of(&raw, "dem", "dem")? {
             check_path("dem", &dem)?;
             if !is_dem(&dem) {
                 return refuse(format!(
-                    "`dem` is `{dem}`: the DEM must be a GeoTIFF, ending in `.tif` or `.tiff`"
+                    "the DEM `dem` names must be a GeoTIFF, ending in `.tif` or `.tiff`"
                 ));
             }
         }
@@ -292,9 +293,7 @@ impl Project {
         if let Some(p) = path {
             check_path("design", p)?;
             if !is_design(p) {
-                return refuse(format!(
-                    "`design` is `{p}`: the design file must end in `.owd`"
-                ));
+                return refuse(format!("the design file `design` names must end in `.owd`"));
             }
         }
         self.raw.insert("design".into(), json!(path));
@@ -307,7 +306,7 @@ impl Project {
             check_path("dem", p)?;
             if !is_dem(p) {
                 return refuse(format!(
-                    "`dem` is `{p}`: the DEM must be a GeoTIFF, ending in `.tif` or `.tiff`"
+                    "the DEM `dem` names must be a GeoTIFF, ending in `.tif` or `.tiff`"
                 ));
             }
         }

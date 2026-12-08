@@ -215,7 +215,7 @@ pub fn design_arg(given: &str) -> Result<String, String> {
     };
     let text = read_file(&address, design)?.ok_or_else(|| {
         format!(
-            "the project at {} names the design `{design}`, but it is not there",
+            "the project at {} names a design (its `design` key), but it is not there",
             address.shown()
         )
     })?;
