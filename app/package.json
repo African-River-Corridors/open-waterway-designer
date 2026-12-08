@@ -23,12 +23,12 @@
     "@tauri-apps/cli": "^2.12.2",
     "@tsconfig/svelte": "^5.0.8",
     "@types/geojson": "^7946.0.16",
-    "@wdio/utils": "10.0.1",
+    "@wdio/utils": "^10.2.0",
     "svelte": "^5.57.2",
     "svelte-check": "^4.7.6",
     "typescript": "^6.0.3",
     "vite": "^8.3.4",
-    "webdriverio": "^10.0.2"
+    "webdriverio": "^10.2.0"
   },
   "overrides": {
     "minimatch": "^11.0.1"
