@@ -51,3 +51,5 @@ The design records which DEM it was made on. A small file is recorded by the SHA
 Load…, drag and drop and Open project give the browser's worker the file itself, not its bytes. It reads the blocks it needs from the file as you work, so the page never waits for the whole file.
 
 After a page reload the worker has lost the file. **Open project** gets it back once you allow the folder again (the browser asks; that is its rule). A file you dropped or picked with Load… cannot be read again after a reload: load it again.
+
+A DEM in a project kept on the web is read the same way, by byte range over the network: see [Sharing a project from an object store](remote-projects.md).

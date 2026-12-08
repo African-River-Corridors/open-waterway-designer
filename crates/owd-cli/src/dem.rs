@@ -20,11 +20,7 @@ fn open(path: &str) -> core::result::Result<(FileSource, Layout), Failure> {
 }
 
 /// Whether OWD reads the file in sections, and why not when it does not.
-fn sectioned_verdict(path: &str) -> (bool, String) {
-    let shared: owd_format::sectioned::SharedSource = match FileSource::open(Path::new(path)) {
-        Ok(f) => Arc::new(f),
-        Err(e) => return (false, e),
-    };
+fn sectioned_verdict(shared: owd_format::sectioned::SharedSource) -> (bool, String) {
     match SectionedDem::open(shared, 1 << 20) {
         Ok(_) => (true, "yes: it is in tiles, read a block at a time".into()),
         Err(e) => (false, format!("no: {e}")),
@@ -49,11 +45,24 @@ fn describe(img: &Image) -> Value {
     })
 }
 
-/// `owd dem info FILE`.
+/// `owd dem info FILE`. FILE may be an address: the file is then read by range over the
+/// web, its header and directories only, and its `ETag` is shown when the server gives one.
 pub fn info(path: &str, json_mode: bool) -> Result {
-    let (src, layout) = open(path)?;
+    let (src, layout, web) = if owd_format::remote::is_address(path) {
+        let http = Arc::new(crate::remote::http_source(path).map_err(input_error)?);
+        let layout =
+            Layout::read(&*http).map_err(|e| input_error(format!("{}: {e}", http.shown())))?;
+        let src: owd_format::sectioned::SharedSource = http.clone();
+        (src, layout, Some(http))
+    } else {
+        let (src, layout) = open(path)?;
+        let src: owd_format::sectioned::SharedSource = Arc::new(src);
+        (src, layout, None)
+    };
+    // An address is shown without its query string (a token).
+    let path = &web.as_ref().map_or(path.to_string(), |w| w.shown());
     let full = &layout.images[0];
-    let (ok, why) = sectioned_verdict(path);
+    let (ok, why) = sectioned_verdict(src.clone());
     let geo = layout.geo.as_ref().ok();
     let gt = geo.map(|g| g.geotransform);
     let overviews: Vec<Value> = layout.images[1..]
@@ -83,6 +92,8 @@ pub fn info(path: &str, json_mode: bool) -> Result {
         "overviews": overviews,
         "sectioned": ok,
         "sectioned_note": why,
+        "etag": web.as_ref().and_then(|w| w.etag()),
+        "requests": web.as_ref().map(|w| w.stats().get().0),
     });
     let mut h = vec![
         format!("file: {path}"),
@@ -143,6 +154,14 @@ pub fn info(path: &str, json_mode: bool) -> Result {
         h.push(format!("overviews: {} ({})", sizes.len(), sizes.join(", ")));
     }
     h.push(format!("read in sections by OWD: {why}"));
+    if let Some(w) = &web {
+        let (requests, bytes, _) = w.stats().get();
+        h.push(format!(
+            "read over the web from {}: ETag {}; {requests} request(s), {bytes} bytes",
+            w.host(),
+            w.etag().unwrap_or("none given")
+        ));
+    }
     say(false, json_mode, &h.join("\n"), value);
     Ok(())
 }

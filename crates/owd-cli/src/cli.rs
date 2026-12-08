@@ -1296,7 +1296,10 @@ enum DemSub {
 
 /// Parse the arguments, run the command and give the exit code. The `owd` binary calls this.
 pub fn main() -> ExitCode {
-    let matches = Cli::command().get_matches();
+    let matches = match Cli::command().try_get_matches() {
+        Ok(m) => m,
+        Err(e) => return usage_error(e),
+    };
     let from_env =
         matches.value_source("terrain_limit_gib") == Some(clap::parser::ValueSource::EnvVariable);
     let cli = match Cli::from_arg_matches(&matches) {
@@ -1306,7 +1309,7 @@ pub fn main() -> ExitCode {
     match terrain_limit(cli.terrain_limit_gib.as_deref(), from_env) {
         Ok(limit) => owd_format::geotiff::set_grid_limit(limit),
         Err(e) => {
-            eprintln!("owd: {}", e.message);
+            eprintln!("owd: {}", owd_format::remote::redact(&e.message));
             return ExitCode::from(e.code);
         }
     }
@@ -1965,6 +1968,8 @@ pub fn main() -> ExitCode {
             } => crate::dem::prepare(&input, &output, keep_type, force, json),
         },
     };
+    // A project read over the web left its design in a folder of this run's: gone now.
+    crate::remote::clean_up();
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -1975,10 +1980,40 @@ pub fn main() -> ExitCode {
                     ". Raise the limit with `--terrain-limit-gib GIB`, or set OWD_TERRAIN_LIMIT_GIB",
                 );
             }
-            eprintln!("owd: {message}");
+            // Every address in it as shown: a token given in any argument never reaches stderr.
+            eprintln!("owd: {}", owd_format::remote::redact(&message));
             ExitCode::from(e.code)
         }
     }
+}
+
+/// The words of an argument clap refused, with no address token in them. A design argument given
+/// as an address that could not be read (an expired token, a host that is down) is said in its
+/// own plain line: clap's "invalid value '…'" would print the address, token and all.
+fn usage_error(e: clap::Error) -> ExitCode {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+    use std::error::Error;
+    crate::remote::clean_up();
+    if e.kind() == ErrorKind::ValueValidation
+        && let Some(ContextValue::String(given)) = e.get(ContextKind::InvalidValue)
+        && owd_format::remote::is_address(given)
+        && let Some(why) = e.source()
+    {
+        eprintln!("owd: {}", owd_format::remote::redact(&why.to_string()));
+        return ExitCode::from(2);
+    }
+    // Any other refusal that names an address (an unexpected argument, say): the address as shown.
+    let text = e.render().to_string();
+    if !text.contains("://") {
+        e.exit()
+    }
+    let text = owd_format::remote::redact(&text);
+    if e.use_stderr() {
+        eprint!("{text}");
+    } else {
+        print!("{text}");
+    }
+    ExitCode::from(e.exit_code() as u8)
 }
 
 /// A setting's default as the help shows it: a number as Rust prints an `f64`, a list with commas.

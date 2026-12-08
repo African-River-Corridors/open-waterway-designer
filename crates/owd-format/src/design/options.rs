@@ -673,6 +673,14 @@ impl Session {
             .map(|o| o.name.as_str())
     }
 
+    /// Every option's id and name, in file order. Cheap, as `option_name` is.
+    pub fn option_list(&self) -> Vec<(&str, &str)> {
+        self.options
+            .iter()
+            .map(|o| (o.id.as_str(), o.name.as_str()))
+            .collect()
+    }
+
     /// Make a new option named `name`, a copy of the option `from` (its id or name), or of the
     /// active option when `from` is `None`: its inputs, its stage records and its fits. Its view is
     /// the same as the one it copies, so it is as fresh. It takes a new id and the next colour.

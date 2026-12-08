@@ -22,6 +22,9 @@
     onOptionGear,
     optionDot,
     option = null,
+    options = [],
+    onOption = () => {},
+    busy = false,
     startOnly = false,
     body,
     actions,
@@ -46,6 +49,12 @@
     optionDot: boolean;
     /** The active option the picker names (steps.ts `activeOption`); none with no design open. */
     option?: StudyOption | null;
+    /** Every option of the design, in file order (format 0.6). */
+    options?: StudyOption[];
+    /** Make another option active, by its id. */
+    onOption?: (id: string) => void;
+    /** A stage is running: the option stays until it ends. */
+    busy?: boolean;
     /** The start card is showing (spec 0018): the step names only, all "not started". */
     startOnly?: boolean;
     /** What an open step shows. */
@@ -124,12 +133,12 @@
         <button class="small" data-testid="steps-minimise" aria-label="Minimise the steps panel" title="Minimise to a strip of step numbers" onclick={() => (minimised = true)}>–</button>
         <button class="small" data-testid="steps-hide" aria-label="Hide the steps panel" title="Hide; the Panels menu brings it back" onclick={onHide}>Hide</button>
       </header>
-      <!-- The option picker (spec 0028): one fixed design until options are built. -->
+      <!-- The option picker: every option of the design; picking one makes it active. -->
       <div class="option" data-testid="option-row-picker">
         <label>
           Option
-          <select data-testid="option-picker" aria-label="Option" disabled title="Options come later: for now a study has one design">
-            <option value={option?.id ?? "design"}>{option?.name ?? "Design"}</option>
+          <select data-testid="option-picker" aria-label="Option" disabled={options.length < 2 || busy} title={options.length < 2 ? "This design has one option" : "Show another option: its steps, line and results"} value={option?.id ?? "design"} onchange={(e) => onOption(e.currentTarget.value)}>
+            {#each options.length ? options : [option ?? { id: "design", name: "Design" }] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
           </select>
         </label>
         <button class="gear" data-testid="option-gear" aria-label="The run's objective, limits and target level" title="The run's objective, limits and target level" onclick={(e) => onOptionGear(e.currentTarget)}>⚙{#if optionDot}<span class="gdot" data-testid="option-gear-dot">●</span>{/if}</button>

@@ -108,6 +108,8 @@ After that:
 
 Nothing is uploaded. The folder is read and written by your browser, on your machine.
 
+**A project on the web.** A project folder kept in an object store or behind a CDN opens from its address, read only: see [Sharing a project from an object store](remote-projects.md).
+
 ## On the command line
 
 ```

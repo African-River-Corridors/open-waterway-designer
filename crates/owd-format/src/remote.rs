@@ -1,0 +1,472 @@
+//! A project read over the web: the addresses of its files, and the rules that keep a
+//! shared-access token private.
+//!
+//! A project is given by the address of its folder (`https://host/path/`) or of its
+//! `owd-project.json`. Every file of the project is then the folder's address and the file's path
+//! from the folder, with the address's query string added (a shared-access token: every request
+//! carries it). An `owd-project.json` may also carry a `files` map from a path to a full address
+//! (pre-signed addresses, each signed for one object): those are used exactly as given.
+//!
+//! Only `https:` addresses are accepted, and `http:` to this machine (`localhost`, `127.0.0.1`,
+//! `[::1]`) for tests. An address with a user name or password in it is refused.
+//!
+//! **The token.** A query string is secret: it is never shown. [`shown`] gives an address without
+//! its query string and fragment, and every message, log line and title uses it. A token is added
+//! only to the files of the project's own folder, never to an address of the `files` map, and never
+//! to the target of a redirect (the reader follows a redirect to the address as the server gave it).
+
+use crate::project::{PROJECT_FILE, Project, check_path};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+/// Whether `text` looks like a web address rather than a path on this machine.
+pub fn is_address(text: &str) -> bool {
+    let t = text.trim_start().to_ascii_lowercase();
+    t.starts_with("https://") || t.starts_with("http://")
+}
+
+/// The parts of an address: `(scheme, authority, path, query)`. The path starts with `/` (an empty
+/// path is `/`); the query has no `?`; a fragment is dropped.
+fn split(url: &str) -> Result<(String, String, String, Option<String>), String> {
+    let url = url.trim();
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return Err(format!(
+            "`{}` is not a web address: give one that starts with https://",
+            shown(url)
+        ));
+    };
+    let scheme = scheme.to_ascii_lowercase();
+    let rest = rest.split('#').next().unwrap_or("");
+    let (before_query, query) = match rest.split_once('?') {
+        Some((b, q)) => (b, (!q.is_empty()).then(|| q.to_string())),
+        None => (rest, None),
+    };
+    let (authority, path) = match before_query.find('/') {
+        Some(i) => (&before_query[..i], &before_query[i..]),
+        None => (before_query, "/"),
+    };
+    Ok((scheme, authority.to_string(), path.to_string(), query))
+}
+
+/// The host of an address, without a port: `bucket.example.org`.
+pub fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit('@').next().unwrap_or(authority);
+    if let Some(v6) = authority.strip_prefix('[') {
+        return format!("[{}]", v6.split(']').next().unwrap_or(""));
+    }
+    authority
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+/// The origin of an address (`https://host:port`), what a browser compares.
+pub fn origin_of(url: &str) -> String {
+    match split(url) {
+        Ok((s, a, _, _)) => format!("{s}://{}", a.to_ascii_lowercase()),
+        Err(_) => String::new(),
+    }
+}
+
+/// An address as it may be shown: no query string (a token or a signature), no fragment, no user
+/// name or password. Every message names a file of a web project this way.
+pub fn shown(url: &str) -> String {
+    let base = url.split(['?', '#']).next().unwrap_or("");
+    match base.split_once("://") {
+        Some((scheme, rest)) => {
+            let (authority, path) = match rest.find('/') {
+                Some(i) => (&rest[..i], &rest[i..]),
+                None => (rest, ""),
+            };
+            let authority = authority.rsplit('@').next().unwrap_or(authority);
+            format!("{scheme}://{authority}{path}")
+        }
+        None => base.to_string(),
+    }
+}
+
+/// `text` with every web address in it as [`shown`] gives it: a command line, a message, a log
+/// line. An address runs from `http://` or `https://` to the next space or quote.
+pub fn redact(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    loop {
+        let lower = rest.to_ascii_lowercase();
+        let at = [lower.find("https://"), lower.find("http://")]
+            .into_iter()
+            .flatten()
+            .min();
+        let Some(at) = at else {
+            out.push_str(rest);
+            return out;
+        };
+        out.push_str(&rest[..at]);
+        let end = rest[at..]
+            .find(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '`' | '<' | '>'))
+            .map_or(rest.len(), |n| at + n);
+        out.push_str(&shown(&rest[at..end]));
+        rest = &rest[end..];
+    }
+}
+
+/// Whether `host` is this machine: plain `http:` is allowed to it, for tests.
+fn is_local(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]") || host.ends_with(".localhost")
+}
+
+/// Check an address OWD may read: `https:`, or `http:` to this machine; a host; no user name or
+/// password in it.
+pub fn check_address(url: &str) -> Result<(), String> {
+    let (scheme, authority, _, _) = split(url)?;
+    let host = host_of(url);
+    if authority.contains('@') {
+        return Err(format!(
+            "`{}` has a user name or password in it: OWD does not send those. Use a shared-access \
+             token in the query string, or pre-signed addresses",
+            shown(url)
+        ));
+    }
+    if host.is_empty() {
+        return Err(format!("`{}` names no host", shown(url)));
+    }
+    match scheme.as_str() {
+        "https" => Ok(()),
+        "http" if is_local(&host) => Ok(()),
+        "http" => Err(format!(
+            "`{}` is a plain http address: OWD reads a project only over https (http is allowed \
+             only to this machine, for tests)",
+            shown(url)
+        )),
+        other => Err(format!(
+            "`{}` is a {other}: address: OWD reads a project over https only",
+            shown(url)
+        )),
+    }
+}
+
+/// Percent-encode one part of a path: everything but the unreserved characters.
+fn encode(part: &str) -> String {
+    let mut out = String::new();
+    for b in part.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// The `files` map of a project's text file: each path from the folder to a full address. Paths are
+/// checked as every path of the file is; addresses as [`check_address`] does.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Files(BTreeMap<String, String>);
+
+impl Files {
+    /// The map in `project`, or none. A map OWD cannot use is refused in plain words.
+    pub fn of(project: &Project) -> Result<Files, String> {
+        match &project.to_value()["files"] {
+            Value::Null => Ok(Files::default()),
+            Value::Object(m) => {
+                let mut out = BTreeMap::new();
+                for (path, url) in m {
+                    check_path(&format!("files.{path}"), path).map_err(|e| e.to_string())?;
+                    let Some(url) = url.as_str() else {
+                        return Err(format!(
+                            "`files.{path}` must be the file's address in quotes, not {}",
+                            kind_of(url)
+                        ));
+                    };
+                    check_address(url).map_err(|e| format!("`files.{path}`: {e}"))?;
+                    out.insert(path.clone(), url.to_string());
+                }
+                Ok(Files(out))
+            }
+            other => Err(format!(
+                "`files` must be an object from each path to its address, \
+                 `{{ \"terrain/x.tif\": \"https://...\" }}`, not {}",
+                kind_of(other)
+            )),
+        }
+    }
+
+    pub fn get(&self, path: &str) -> Option<&str> {
+        self.0.get(path).map(String::as_str)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+}
+
+/// The type of a JSON value, in words: a message names it, never the value, which may be a
+/// pre-signed address.
+fn kind_of(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Bool(_) => "true or false",
+        Value::Number(_) => "a number",
+        Value::String(_) => "text",
+        Value::Array(_) => "a list",
+        Value::Object(_) => "an object",
+    }
+}
+
+/// The address of a project folder, read only.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Address {
+    /// `https://host[:port]`.
+    origin: String,
+    /// The folder's path, starting and ending with `/`.
+    folder: String,
+    /// The query string every file of the folder carries (secret), without the `?`.
+    query: Option<String>,
+    files: Files,
+}
+
+/// Never print the token: a debug print shows the address as [`shown`] does.
+impl core::fmt::Debug for Address {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Address")
+            .field("folder", &self.shown())
+            .field("token", &self.query.is_some())
+            .field("files", &self.files.len())
+            .finish()
+    }
+}
+
+impl Address {
+    /// The project at `text`: the address of its folder, or of its `owd-project.json`.
+    pub fn project(text: &str) -> Result<Address, String> {
+        check_address(text)?;
+        let (scheme, authority, path, query) = split(text)?;
+        let mut folder = path;
+        let is_text_file = folder
+            .strip_suffix(PROJECT_FILE)
+            .is_some_and(|dir| dir.ends_with('/'));
+        if is_text_file {
+            folder.truncate(folder.len() - PROJECT_FILE.len());
+        } else if crate::project::is_design(&folder) || crate::project::is_dem(&folder) {
+            return Err(format!(
+                "`{}` is the address of a file, not of a project: give the address of the \
+                 project folder or of its {PROJECT_FILE}",
+                shown(text)
+            ));
+        }
+        if !folder.ends_with('/') {
+            folder.push('/');
+        }
+        Ok(Address {
+            origin: format!("{scheme}://{}", authority.to_ascii_lowercase()),
+            folder,
+            query,
+            files: Files::default(),
+        })
+    }
+
+    /// The same address with the `files` map of the project's text file.
+    pub fn with_files(mut self, files: Files) -> Address {
+        self.files = files;
+        self
+    }
+
+    /// The `files` map in use.
+    pub fn files(&self) -> &Files {
+        &self.files
+    }
+
+    /// Whether the address carries a query string (a token).
+    pub fn has_token(&self) -> bool {
+        self.query.is_some()
+    }
+
+    /// The folder's address as it may be shown: no token.
+    pub fn shown(&self) -> String {
+        format!("{}{}", self.origin, self.folder)
+    }
+
+    /// The host of the folder.
+    pub fn host(&self) -> String {
+        host_of(&self.origin)
+    }
+
+    /// The hosts this project reads from: the folder's, and those of the `files` map.
+    pub fn hosts(&self) -> Vec<String> {
+        let mut h = vec![self.host()];
+        for url in self.files.0.values() {
+            let x = host_of(url);
+            if !h.contains(&x) {
+                h.push(x);
+            }
+        }
+        h
+    }
+
+    /// The full address of the folder's own file `name` (with the token), never from the map.
+    fn in_folder(&self, path: &str) -> String {
+        let enc: Vec<String> = path.split('/').map(encode).collect();
+        let mut url = format!("{}{}{}", self.origin, self.folder, enc.join("/"));
+        if let Some(q) = &self.query {
+            url.push('?');
+            url.push_str(q);
+        }
+        url
+    }
+
+    /// The address of `owd-project.json`, with the token.
+    pub fn project_file(&self) -> String {
+        self.in_folder(PROJECT_FILE)
+    }
+
+    /// The address of a file of the project, by its path from the folder: the `files` map's address
+    /// as given, else the folder's address and the path, with the token.
+    pub fn file(&self, path: &str) -> Result<String, String> {
+        check_path(path, path).map_err(|e| e.to_string())?;
+        Ok(match self.files.get(path) {
+            Some(url) => url.to_string(),
+            None => self.in_folder(path),
+        })
+    }
+
+    /// Whether `path` is given an address of its own (the `files` map).
+    pub fn is_mapped(&self, path: &str) -> bool {
+        self.files.get(path).is_some()
+    }
+}
+
+/// A file of a project read over the web, by its path from the folder: the address of a design, a
+/// DEM or an input, as shown (no token).
+pub fn shown_file(address: &Address, path: &str) -> String {
+    address.file(path).map(|u| shown(&u)).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_or_its_text_file_gives_the_same_project_and_the_token_rides_on_each_file() {
+        let a =
+            Address::project("https://Data.Example.org/rivers/reach-a/?sv=1&sig=SECRET").unwrap();
+        let b = Address::project(
+            "https://data.example.org/rivers/reach-a/owd-project.json?sv=1&sig=SECRET",
+        )
+        .unwrap();
+        let c =
+            Address::project("https://data.example.org/rivers/reach-a?sv=1&sig=SECRET").unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a, c);
+        assert_eq!(a.shown(), "https://data.example.org/rivers/reach-a/");
+        assert_eq!(a.host(), "data.example.org");
+        assert_eq!(
+            a.file("terrain/reach a.tif").unwrap(),
+            "https://data.example.org/rivers/reach-a/terrain/reach%20a.tif?sv=1&sig=SECRET"
+        );
+        assert!(!format!("{a:?}").contains("SECRET"));
+        assert!(a.file("../x.tif").is_err());
+    }
+
+    #[test]
+    fn only_https_and_this_machine_are_read() {
+        assert!(check_address("https://h.example/x").is_ok());
+        assert!(check_address("http://localhost:8080/x").is_ok());
+        assert!(check_address("http://127.0.0.1:9/x").is_ok());
+        assert!(check_address("http://[::1]:9/x").is_ok());
+        assert!(
+            check_address("http://h.example/x")
+                .unwrap_err()
+                .contains("only over https")
+        );
+        assert!(check_address("ftp://h.example/x").is_err());
+        let e = check_address("https://me:pw@h.example/x").unwrap_err();
+        assert!(
+            e.contains("user name or password") && !e.contains("pw"),
+            "{e}"
+        );
+        assert!(Address::project("https://h.example/p/design/a.owd").is_err());
+    }
+
+    #[test]
+    fn shown_drops_the_query_the_fragment_and_any_password() {
+        assert_eq!(
+            shown("https://u:p@h.example:8443/a/b.tif?X-Amz-Signature=abc#z"),
+            "https://h.example:8443/a/b.tif"
+        );
+        assert_eq!(host_of("https://H.example:8443/a?x"), "h.example");
+        assert_eq!(
+            origin_of("https://H.example:8443/a?x"),
+            "https://h.example:8443"
+        );
+    }
+
+    #[test]
+    fn redact_shows_every_address_in_a_text_without_its_token() {
+        assert_eq!(
+            redact(
+                "owd report https://h.example/p/?sv=1&sig=S1 --dem=HTTP://127.0.0.1:9/a.tif?tok=T2 \
+                 'https://u:pw@cdn.example.net/x?y' done"
+            ),
+            "owd report https://h.example/p/ --dem=HTTP://127.0.0.1:9/a.tif \
+             'https://cdn.example.net/x' done"
+        );
+        assert_eq!(redact("no address here"), "no address here");
+    }
+
+    #[test]
+    fn the_files_map_is_used_as_given_and_never_carries_the_token() {
+        let p = Project::parse(
+            r#"{"owd_project": 1, "dem": "terrain/a.tif",
+                "files": {"terrain/a.tif": "https://cdn.example.net/a.tif?X-Amz-Signature=S1"}}"#,
+        )
+        .unwrap();
+        let a = Address::project("https://h.example/p/?tok=T")
+            .unwrap()
+            .with_files(Files::of(&p).unwrap());
+        assert_eq!(
+            a.file("terrain/a.tif").unwrap(),
+            "https://cdn.example.net/a.tif?X-Amz-Signature=S1"
+        );
+        assert_eq!(
+            a.file("design/d.owd").unwrap(),
+            "https://h.example/p/design/d.owd?tok=T"
+        );
+        assert_eq!(a.hosts(), vec!["h.example", "cdn.example.net"]);
+        let bad = Project::parse(r#"{"owd_project": 1, "files": {"a.tif": "http://h.example/a"}}"#)
+            .unwrap();
+        assert!(Files::of(&bad).unwrap_err().contains("files.a.tif"));
+    }
+
+    #[test]
+    fn a_files_entry_of_the_wrong_type_is_named_by_its_type_never_its_value() {
+        for (files, kind) in [
+            (
+                r#"{"a.tif": {"url": "https://cdn.example.net/a.tif?X-Amz-Signature=S1"}}"#,
+                "an object",
+            ),
+            (
+                r#"{"a.tif": ["https://cdn.example.net/a.tif?X-Amz-Signature=S1"]}"#,
+                "a list",
+            ),
+            (
+                r#"["https://cdn.example.net/a.tif?X-Amz-Signature=S1"]"#,
+                "a list",
+            ),
+            (
+                r#""https://cdn.example.net/a.tif?X-Amz-Signature=S1""#,
+                "text",
+            ),
+        ] {
+            let p = Project::parse(&format!(r#"{{"owd_project": 1, "files": {files}}}"#)).unwrap();
+            let e = Files::of(&p).unwrap_err();
+            assert!(e.contains(kind), "{files}: {e}");
+            assert!(!e.contains("S1") && !e.contains("cdn.example.net"), "{e}");
+        }
+    }
+}
