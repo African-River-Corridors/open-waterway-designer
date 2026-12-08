@@ -54,7 +54,7 @@ If a file cannot be read (an expired token, a host that is down, a server error)
 
 - Only `https:` addresses. Plain `http:` is accepted only to your own computer (`localhost`, `127.0.0.1`), for tests.
 - No user name or password in the address. Use a token or pre-signed addresses (below).
-- A redirect is followed only to an `https:` address, and only as the server gave it. OWD never adds your token to an address on another host.
+- A redirect is followed only to an `https:` address, and only as the server gave it. A redirect from `https:` to plain `http:` is refused, whatever the host, so a server on the web cannot send OWD to your own computer. A test server on your own computer over plain `http:` may send OWD on to another such address. OWD never adds your token to an address on another host.
 
 ## Three ways to share
 

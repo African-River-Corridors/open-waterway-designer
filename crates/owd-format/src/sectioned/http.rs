@@ -205,15 +205,11 @@ pub mod say {
     pub fn refused(url: &str, status: u16) -> String {
         format!("the server refused {} (HTTP {status})", shown(url))
     }
-    pub fn redirect(url: &str, to: &str) -> String {
+    pub fn redirect(url: &str, to: &str, why: &str) -> String {
         format!(
-            "{} sends OWD on to {}, which OWD does not follow: {}",
+            "{} sends OWD on to {}, which OWD does not follow: {why}",
             shown(url),
             shown(to),
-            match crate::remote::check_address(to) {
-                Err(e) => e,
-                Ok(()) => "too many redirects".into(),
-            }
         )
     }
 }
@@ -235,7 +231,8 @@ fn retryable(status: u16) -> bool {
 }
 
 /// One GET with the rules every request of a web project keeps: redirects followed only to an
-/// address OWD may read (as the server gave it, never with a token added), no answer and a busy
+/// address OWD may read, never from https to plain http (as the server gave it, never with a token
+/// added), no answer and a busy
 /// server tried again, 403 and 404 said plainly. Returns the final answer, any status.
 pub fn get_with_retries(
     transport: &dyn Transport,
@@ -283,8 +280,13 @@ pub fn get_with_retries(
                     to
                 };
                 hops += 1;
-                if hops > 5 || check_address(&to).is_err() {
-                    return Err(say::redirect(&at, &to));
+                let why = match crate::remote::check_redirect(url, &at, &to) {
+                    Err(e) => Some(e),
+                    Ok(()) if hops > 5 => Some("too many redirects".into()),
+                    Ok(()) => None,
+                };
+                if let Some(why) = why {
+                    return Err(say::redirect(&at, &to, &why));
                 }
                 at = to;
                 continue;

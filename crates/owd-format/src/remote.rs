@@ -190,6 +190,25 @@ pub fn check_address(url: &str) -> Result<(), String> {
     }
 }
 
+/// Whether a redirect from `at` on to `to` may be followed, in a reading that began at `first`: to
+/// an address OWD reads ([`check_address`]), and never from https down to plain http, whatever the
+/// host (a server on the web must not send OWD to this machine). Plain http to this machine is
+/// followed only when the reading itself began there (a test).
+pub fn check_redirect(first: &str, at: &str, to: &str) -> Result<(), String> {
+    check_address(to)?;
+    let scheme = |u: &str| split(u).map(|(s, ..)| s).unwrap_or_default();
+    if scheme(to) == "http"
+        && (scheme(at) != "http" || scheme(first) != "http" || !is_local(&host_of(first)))
+    {
+        return Err(format!(
+            "`{}` is a plain http address, and OWD goes on to plain http only from a plain http \
+             address on this machine (a test)",
+            shown(to)
+        ));
+    }
+    Ok(())
+}
+
 /// Percent-encode one part of a path: everything but the unreserved characters.
 fn encode(part: &str) -> String {
     let mut out = String::new();
